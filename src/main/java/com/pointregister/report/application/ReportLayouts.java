@@ -195,6 +195,10 @@ public final class ReportLayouts {
             n("Assets", 9), n("Keep", 8), n("Repair", 8), n("Dispose", 8), n("Missing", 8), t("Approved", 8));
     public static final Layout PS_SURVEY_ITEMS = landscape("ps_survey_items", t("Code", 12), t("Asset", 24), t("Embossed no.", 10), t("Condition", 9),
             t("Finding", 13), t("Recommendation", 16), t("Note", 16));
+    /** The Religious pack: a letter of appreciation's items, a hire receipt, a posting's handover. */
+    public static final Layout REL_LETTER_ITEMS = portrait("rel_letter_items", t("Item", 40), t("Code", 18), t("Received", 18), n("Value", 24));
+    public static final Layout REL_RECEIPT = portrait("rel_receipt", t("Item", 65), n("Amount", 35));
+    public static final Layout REL_POSTING_ITEMS = portrait("rel_posting_items", t("Code", 18), t("Item", 42), t("From", 20), t("To", 20));
 
     private ReportLayouts() {
     }

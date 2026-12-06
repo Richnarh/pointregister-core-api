@@ -83,6 +83,10 @@ class DemoSeedSmokeTest {
         assertThat(made.get("land_hearing")).isPositive();
         assertThat(made.get("land_encroachment")).isPositive();
         assertThat(made.get("land_payment")).isPositive();
+        assertThat(made.get("rel_letter")).isPositive();
+        assertThat(made.get("rel_rental_payment")).isPositive();
+        assertThat(made.get("rel_posting_item")).isPositive();
+        assertThat(made.get("approved resolutions")).as("the Religious pilot's trustees' approved lease").isPositive();
         assertThat(made.get("lowbed moves")).as("the Mining pilot's moves between pits").isPositive();
     }
 
@@ -105,7 +109,8 @@ class DemoSeedSmokeTest {
                     "mining_component_fit", "lowbed moves:movement WHERE reference LIKE 'LB-%'", "licence_seat", "data_wipe",
                     "ps_embossing_check", "approved boards:ps_board_survey WHERE status = 'APPROVED'",
                     "depreciated public assets:asset_book ab JOIN asset a ON a.id = ab.asset_id WHERE a.sector_code = 'PUBLIC_SECTOR' AND ab.accumulated > 0",
-                    "land_hearing", "land_encroachment", "land_payment"}) {
+                    "land_hearing", "land_encroachment", "land_payment", "rel_letter", "rel_rental_payment", "rel_posting_item",
+                    "approved resolutions:rel_resolution WHERE status = 'APPROVED'"}) {
                 String[] k = table.split(":");
                 String name = k.length == 2 ? k[1] : k[0];
                 try (ResultSet r = s.executeQuery("SELECT count(*) FROM " + name)) {

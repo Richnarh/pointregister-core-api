@@ -51,12 +51,13 @@ class DemoSectorPacks {
     private final DemoBanking banking;
     private final DemoPublicSector publicSector;
     private final DemoLand land;
+    private final DemoReligious religious;
     private final int assets;
 
     DemoSectorPacks(DemoOrganisations orgs, DemoVolume volume, PlatformDb platform, com.pointregister.fleet.application.FleetService fleet,
                     com.pointregister.realestate.application.RealEstateService estate,
                     com.pointregister.location.application.LocationService locations, com.pointregister.asset.application.ConditionService condition,
-                    DemoHealthcare healthcare, DemoManufacturing manufacturing, DemoMining mining, DemoBanking banking, DemoPublicSector publicSector, DemoLand land, @Value("${pointregister.demo.pack-pilot-assets:120}") int assets) {
+                    DemoHealthcare healthcare, DemoManufacturing manufacturing, DemoMining mining, DemoBanking banking, DemoPublicSector publicSector, DemoLand land, DemoReligious religious, @Value("${pointregister.demo.pack-pilot-assets:120}") int assets) {
         this.estate = estate;
         this.locations = locations;
         this.condition = condition;
@@ -66,6 +67,7 @@ class DemoSectorPacks {
         this.banking = banking;
         this.publicSector = publicSector;
         this.land = land;
+        this.religious = religious;
         this.orgs = orgs;
         this.fleet = fleet;
         this.volume = volume;
@@ -93,6 +95,7 @@ class DemoSectorPacks {
         DemoSeeder.part("the Banking pilot's IT estate, licences and data wipes", () -> banking.build(PILOTS[5][1]));
         DemoSeeder.part("the Public Sector pilot's PFM register, GV vehicles, embossing and boards of survey", () -> publicSector.build(PILOTS[6][1]));
         DemoSeeder.part("the Land pilot's parcels, leases, hearings, patrols and documents", () -> land.build(PILOTS[7][1]));
+        DemoSeeder.part("the Religious pilot's tree, gifts and letters, hires, postings and trustees", () -> religious.build(PILOTS[8][1]));
     }
 
     /**

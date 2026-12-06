@@ -270,6 +270,12 @@ overdue; eight suits with their hearings (adjourned into the coming weeks, one j
 with encroachments found (a kiosk, farming, sand winning, a fence, dumping), warning letters served and some resolved
 with the police; and each parcel's indenture, site plan, title and searches.
 
+The Religious pilot (`owner@religious.pilot.test`) has its faith tree (Headquarters, two Areas, four Districts, twelve
+Local assemblies); some sixty gifts from twenty donors (instruments, sound, pews, projectors, a bus) with letters of
+appreciation to most of them; chapels, mission houses and plots, most vested in the trustees; chairs, canopies and
+tables for hire with four months of hires (paid, half paid or owed) and some to come; three postings with the
+ministers' items handed over; and five trustees, a lease of a chapel hall approved and a sale awaiting their vote.
+
 ### Load-test organisations
 
 `DEMO_LOAD_ORGS` organisations (3 by default) named after made-up Ghanaian businesses with "(Load test)", each with
