@@ -31,6 +31,8 @@ import java.util.UUID;
 @NullMarked
 @Tag(name = "Land")
 public class LandController {
+    static final String TRUNCATED = "X-Result-Truncated";
+
     private final LandService land;
 
     public LandController(LandService land) {
@@ -73,7 +75,7 @@ public class LandController {
                                                                                 @RequestParam(required = false) LandDocument.@Nullable DocType docType,
                                                                                 @RequestParam(required = false) @Nullable Integer expiringWithin,
                                                                                 @RequestParam(required = false) @Nullable UUID branchId) {
-        return ResponseEntity.ok(ApiResponse.success("Documents retrieved successfully", HttpStatus.OK, land.documents(parcelId, docType, expiringWithin, branchId)));
+        return listed("Documents retrieved successfully", land.documents(parcelId, docType, expiringWithin, branchId));
     }
 
     @PostMapping("/land/documents")
@@ -91,7 +93,7 @@ public class LandController {
                                                                               @RequestParam(required = false) LandPayment.@Nullable Kind kind,
                                                                               @RequestParam(required = false) @Nullable Integer year,
                                                                               @RequestParam(required = false) @Nullable UUID branchId) {
-        return ResponseEntity.ok(ApiResponse.success("Payments retrieved successfully", HttpStatus.OK, land.payments(parcelId, kind, year, branchId)));
+        return listed("Payments retrieved successfully", land.payments(parcelId, kind, year, branchId));
     }
 
     @PostMapping("/land/parcels/{id}/payments")
@@ -109,7 +111,7 @@ public class LandController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate to,
             @RequestParam(required = false) @Nullable UUID parcelId, @RequestParam(required = false) @Nullable UUID branchId) {
-        return ResponseEntity.ok(ApiResponse.success("Hearings retrieved successfully", HttpStatus.OK, land.hearings(from, to, parcelId, branchId)));
+        return listed("Hearings retrieved successfully", land.hearings(from, to, parcelId, branchId));
     }
 
     @PostMapping("/land/parcels/{id}/hearings")
@@ -140,7 +142,7 @@ public class LandController {
     public ResponseEntity<ApiResponse<List<LandService.EncroachmentView>>> encroachments(
             @RequestParam(required = false) LandEncroachment.@Nullable Status status, @RequestParam(required = false) @Nullable UUID parcelId,
             @RequestParam(required = false) @Nullable UUID branchId) {
-        return ResponseEntity.ok(ApiResponse.success("Encroachments retrieved successfully", HttpStatus.OK, land.encroachments(status, parcelId, branchId)));
+        return listed("Encroachments retrieved successfully", land.encroachments(status, parcelId, branchId));
     }
 
     @PostMapping("/land/encroachments/{id}/actions")
@@ -149,5 +151,12 @@ public class LandController {
             + "note?, resolve?}")
     public ResponseEntity<ApiResponse<LandService.EncroachmentView>> act(@PathVariable UUID id, @RequestBody LandService.ActionIn request) {
         return ResponseEntity.ok(ApiResponse.success("Action recorded", HttpStatus.OK, land.act(id, request)));
+    }
+
+    /** A list, with {@code X-Result-Truncated: true} when it reached {@link LandService#MAX_ROWS} and was cut off. */
+    private static <T> ResponseEntity<ApiResponse<List<T>>> listed(String message, List<T> rows) {
+        ResponseEntity.BodyBuilder ok = ResponseEntity.ok();
+        if (rows.size() >= LandService.MAX_ROWS) ok.header(TRUNCATED, "true");
+        return ok.body(ApiResponse.success(message, HttpStatus.OK, rows));
     }
 }

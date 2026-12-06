@@ -43,7 +43,8 @@ import java.util.*;
 public class LandService {
     public static final String DOCUMENT_TARGET = "land_document";
     public static final String PATROL_TARGET = "land_patrol";
-    private static final int MAX_ROWS = 5000;
+    /** The most rows a list answers; a list that reaches it is cut off (the controller says so with X-Result-Truncated). */
+    public static final int MAX_ROWS = 5000;
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String PARCELS = "(SELECT c.id FROM asset_category c JOIN asset_category top ON c.path <@ top.path"
             + " WHERE top.sector_code = 'LAND' AND top.code = 'PARCELS' AND top.deleted_at IS NULL)";
@@ -76,7 +77,8 @@ public class LandService {
                              String suitNumber, LocalDate nextCourtDate, LocalDate lastInspected, int openEncroachments, List<LandRules.Flag> flags) {
     }
 
-    public record Parcels(int parcels, BigDecimal acres, Map<LandRules.Flag, Integer> flagged, PagedResult<ParcelLine> page) {
+    /** {@code truncated}: the parcels reached MAX_ROWS, so the counts and totals cover only those. */
+    public record Parcels(int parcels, BigDecimal acres, Map<LandRules.Flag, Integer> flagged, boolean truncated, PagedResult<ParcelLine> page) {
     }
 
     public record ParcelDetail(ParcelLine parcel, List<LandRules.Point> boundary, List<DocumentView> documents, List<PaymentView> payments,
@@ -143,7 +145,7 @@ public class LandService {
                 .filter(l -> like == null || java.util.stream.Stream.of(l.code(), l.name(), l.parcelNumber(), l.titleNumber(), l.digitalAddress(), l.lessee())
                         .anyMatch(v -> v != null && v.toLowerCase(Locale.ROOT).contains(like)))
                 .toList();
-        return new Parcels(all.size(), acres, flagged, Pagination.page(shown, pageable));
+        return new Parcels(all.size(), acres, flagged, all.size() >= MAX_ROWS, Pagination.page(shown, pageable));
     }
 
     /** {@code GET /land/parcels/{id}}: a parcel with its boundary, documents, payments, hearings, patrols and encroachments. */
@@ -445,6 +447,9 @@ public class LandService {
         if (in.lawyer() != null) h.setLawyer(LandRules.text(in.lawyer(), 160, "TEXT_TOO_LONG"));
         if (h.getStatus() == LandHearing.Status.ADJOURNED) {
             if (in.adjournedTo() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Give the date it was adjourned to.", "ADJOURNED_TO_REQUIRED");
+            if (!in.adjournedTo().isAfter(h.getHearingOn())) {
+                throw new ApiError(HttpStatus.BAD_REQUEST, "It is adjourned to a day after the hearing (" + h.getHearingOn() + ").", "ADJOURNED_TO_INVALID");
+            }
             if (!in.adjournedTo().equals(h.getAdjournedTo())) {
                 h.setAdjournedTo(in.adjournedTo());
                 LandHearing next = new LandHearing();
@@ -580,21 +585,30 @@ public class LandService {
         lock(e, in == null ? null : in.version());
         if (e.getStatus() == LandEncroachment.Status.RESOLVED) throw new ApiError(HttpStatus.CONFLICT, "This encroachment is resolved.", "ENCROACHMENT_RESOLVED");
         LocalDate on = in.on() == null ? AppTime.today() : in.on();
+        if (on.isAfter(AppTime.today()) || (e.getFoundOn() != null && on.isBefore(e.getFoundOn()))) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "The date falls between the day it was found (" + e.getFoundOn() + ") and today.", "DATE_INVALID");
+        }
+        String note = LandRules.text(in.note(), 500, "TEXT_TOO_LONG");
+        boolean resolve = Boolean.TRUE.equals(in.resolve());
+        ArrayNode list = (ArrayNode) JSON.readTree(e.getActions());
         if (in.action() != null) {
             String action = in.action().strip().toUpperCase(Locale.ROOT);
             if (!ACTIONS.contains(action)) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose one of " + new TreeSet<>(ACTIONS) + ".", "ACTION_INVALID");
-            ArrayNode list = (ArrayNode) JSON.readTree(e.getActions());
             ObjectNode a = list.addObject();
             a.put("on", on.toString());
             a.put("action", action);
-            String note = LandRules.text(in.note(), 500, "TEXT_TOO_LONG");
             if (note != null) a.put("note", note);
-            e.setActions(JSON.writeValueAsString(list));
         }
-        if (Boolean.TRUE.equals(in.resolve())) {
+        if (resolve) {
+            // resolving is logged too, with its note when no other action carried it
+            ObjectNode r = list.addObject();
+            r.put("on", on.toString());
+            r.put("action", "RESOLVED");
+            if (note != null && in.action() == null) r.put("note", note);
             e.setStatus(LandEncroachment.Status.RESOLVED);
             e.setResolvedOn(on);
         }
+        e.setActions(JSON.writeValueAsString(list));
         cs.save(e);
         cs.flush();
         setFields(e.getAssetId(), Map.of("encroachment", openEncroachments(e.getAssetId()) > 0), List.of());

@@ -94,7 +94,7 @@ public class SecurityConfig {
         cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With", "Idempotency-Key", "X-Request-Id",
                 "X-Device-Id", "X-App-Version"));
         cors.setExposedHeaders(List.of("Idempotency-Replayed", "Retry-After", "X-Request-Id", "Content-Disposition",
-                "X-Label-Count", "X-Page-Count"));
+                "X-Label-Count", "X-Page-Count", "X-Result-Truncated"));
         cors.setAllowCredentials(true);
         cors.setMaxAge(3600L);
 

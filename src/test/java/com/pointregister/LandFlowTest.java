@@ -60,6 +60,7 @@ class LandFlowTest extends FlowTestSupport {
     void parcelsWithTheirFlagsAndTheirMap() {
         JsonNode p = ok(api.get("/land/parcels", owner.token())).data();
         assertThat(p.path("parcels").asInt()).isEqualTo(2);
+        assertThat(p.path("truncated").asBoolean()).isFalse();
         assertThat(p.path("acres").decimalValue()).isEqualByComparingTo("13");
         assertThat(p.path("flagged").path("LEASE_ENDING").asInt()).isEqualTo(1);
         assertThat(p.path("flagged").path("GROUND_RENT_OVERDUE").asInt()).isEqualTo(1);
@@ -111,6 +112,8 @@ class LandFlowTest extends FlowTestSupport {
         JsonNode next = ok(api.get("/land/hearings?parcelId=" + farm, owner.token())).data().get(1);
         assertThat(api.patch("/land/hearings/" + next.path("id").asString(), owner.token(), map("version", next.path("version").asLong(),
                 "status", "ADJOURNED")).error()).isEqualTo("ADJOURNED_TO_REQUIRED");
+        assertThat(api.patch("/land/hearings/" + next.path("id").asString(), owner.token(), map("version", next.path("version").asLong(),
+                "status", "ADJOURNED", "adjournedTo", LocalDate.now().plusDays(37).toString())).error()).isEqualTo("ADJOURNED_TO_INVALID");
         ok(api.patch("/land/hearings/" + next.path("id").asString(), owner.token(), map("version", next.path("version").asLong(),
                 "status", "JUDGMENT", "outcome", "Judgment for the family")));
         JsonNode done = parcel(farm).path("parcel");
@@ -133,8 +136,16 @@ class LandFlowTest extends FlowTestSupport {
         assertThat(warned.path("actions").size()).isEqualTo(1);
         assertThat(api.post("/land/encroachments/" + e.path("id").asString() + "/actions", owner.token(), map("version", warned.path("version").asLong(),
                 "action", "PRAYER")).error()).isEqualTo("ACTION_INVALID");
-        ok(api.post("/land/encroachments/" + e.path("id").asString() + "/actions", owner.token(), map("version", warned.path("version").asLong(),
-                "action", "DEMOLITION", "resolve", true)));
+        assertThat(api.post("/land/encroachments/" + e.path("id").asString() + "/actions", owner.token(), map("version", warned.path("version").asLong(),
+                "action", "POLICE", "on", LocalDate.now().plusDays(1).toString())).error()).isEqualTo("DATE_INVALID");
+        assertThat(api.post("/land/encroachments/" + e.path("id").asString() + "/actions", owner.token(), map("version", warned.path("version").asLong(),
+                "action", "POLICE", "on", LocalDate.now().minusDays(1).toString())).error()).isEqualTo("DATE_INVALID");
+        // resolved with a note alone: the note is kept on a RESOLVED entry
+        JsonNode resolved = ok(api.post("/land/encroachments/" + e.path("id").asString() + "/actions", owner.token(), map("version", warned.path("version").asLong(),
+                "note", "Kiosk removed by its owner", "resolve", true))).data();
+        assertThat(resolved.path("status").asString()).isEqualTo("RESOLVED");
+        assertThat(resolved.path("actions").get(1).path("action").asString()).isEqualTo("RESOLVED");
+        assertThat(resolved.path("actions").get(1).path("note").asString()).isEqualTo("Kiosk removed by its owner");
         assertThat(parcel(plot).path("parcel").path("flags").toString()).doesNotContain("ENCROACHED");
         assertThat(ok(api.get("/land/map", owner.token())).data().path("features").get(0).path("properties").path("state").asString()).isEqualTo("LEASED");
     }

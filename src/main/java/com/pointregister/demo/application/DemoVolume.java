@@ -42,6 +42,8 @@ import java.util.*;
 @Component
 @ConditionalOnProperty(name = "pointregister.demo.enabled", havingValue = "true")
 class DemoVolume {
+    private static final java.util.Set<String> LAND_PARCELS = java.util.Set.of("RESIDENTIAL_PLOTS", "COMMERCIAL_PLOTS", "AGRICULTURAL_LAND", "UNDEVELOPED_LAND");
+
     private static final Logger log = LoggerFactory.getLogger(DemoVolume.class);
     static final String[] FIRST = {"Kwabena", "Akua", "Yaa", "Kojo", "Esi", "Kwesi", "Adwoa", "Kwaku", "Afua", "Fiifi", "Ekow", "Aba",
             "Selorm", "Delali", "Elikem", "Mawuli", "Sena", "Abdul", "Fuseini", "Amina", "Zainab", "Ibrahim", "Naa", "Nii", "Dede", "Lamptey"};
@@ -375,6 +377,9 @@ class DemoVolume {
         if (c.contains("PICKUP") || c.contains("VAN")) {
             return new Profile(120_000, 420_000, 84, new String[]{"Toyota Hilux", "Nissan Navara", "Mitsubishi L200", "Hyundai H100 van", "Toyota HiAce van"});
         }
+        // the Land pack's structures and boundary markers
+        if (c.equals("STRUCTURES")) return new Profile(40_000, 600_000, 300, new String[]{"Perimeter wall", "Gatehouse", "Caretaker's lodge", "Borehole and tank stand", "Storage shed"});
+        if (c.equals("BOUNDARY_MARKERS")) return new Profile(300, 2_500, 600, new String[]{"Concrete boundary pillar", "Survey beacon", "Corner pillar", "Signboard"});
         // the Mining pack's fleet
         if (c.equals("EXCAVATORS")) return new Profile(1_800_000, 6_500_000, 120, new String[]{"CAT 336 excavator", "Komatsu PC450 excavator", "Liebherr R 9200 excavator", "Hitachi EX1200 excavator"});
         if (c.equals("HAUL_TRUCKS")) return new Profile(3_500_000, 12_000_000, 120, new String[]{"CAT 777 haul truck", "Komatsu HD785 dump truck", "Bell B40E articulated dumper", "Volvo A45G hauler"});
@@ -430,6 +435,8 @@ class DemoVolume {
         Map<UUID, CategoryService.CategoryView> byId = new HashMap<>();
         for (String sector : sectors.enabledCodes()) {
             for (CategoryService.CategoryView c : d.leaves(sector)) {
+                // parcels come from the Land pilot with their boundaries, tenure and leases, not as generic stock
+                if (sector.equals("LAND") && LAND_PARCELS.contains(c.code())) continue;
                 categories.add(new String[]{sector, c.id().toString()});
                 byId.put(c.id(), c);
             }
