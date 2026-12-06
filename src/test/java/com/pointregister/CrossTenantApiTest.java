@@ -228,6 +228,8 @@ class CrossTenantApiTest {
         // the Public Sector pack: a board of survey and its item B has none of
         idsOfB.put("public-sector/id", UUID.randomUUID().toString());
         idsOfB.put("public-sector/itemId", UUID.randomUUID().toString());
+        // the Land pack: a parcel is an asset (B's); a hearing or an encroachment B has none of
+        idsOfB.put("land/id", idsOfB.get("assets/id"));
         idsOfB.put("biological-groups/id", api.post("/biological-groups", tokenB, Map.of("code", "BR-FLOCK", "name", "Bravo flock",
                 "kind", "POULTRY", "branchId", headB)).data().path("id").asString());
         assertThat(secret).isNotBlank();

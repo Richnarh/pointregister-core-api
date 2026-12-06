@@ -263,6 +263,13 @@ insurance and roadworthy on a few; two rounds of embossing checks (last year's o
 mismatches, illegible and missing numbers); last year's board of survey approved with its auction, scrap and write-off
 disposals raised as drafts; and this year's board under way.
 
+The Land pilot (`owner@land.pilot.test`) has a family land bank around Koforidua: sixty parcels with their boundaries
+(a few not yet surveyed, a few whose recorded area disagrees with the survey), tenure, use and GhanaPost addresses;
+leases to lessees (some ending within months, two expired) with two years of ground rent and rates paid and some
+overdue; eight suits with their hearings (adjourned into the coming weeks, one judgment given); patrols over the year
+with encroachments found (a kiosk, farming, sand winning, a fence, dumping), warning letters served and some resolved
+with the police; and each parcel's indenture, site plan, title and searches.
+
 ### Load-test organisations
 
 `DEMO_LOAD_ORGS` organisations (3 by default) named after made-up Ghanaian businesses with "(Load test)", each with

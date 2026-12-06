@@ -18,7 +18,7 @@ public final class MediaRules {
 
     /** The target types media can be attached to; each is owned by a module that implements {@link MediaTargets}. */
     public static final Set<String> TARGET_TYPES = Set.of("asset", "asset_event", "movement", "work_order", "fault_request", "value_adjustment",
-            "service_contract", "disposal", "inspection", "re_document", "data_wipe");
+            "service_contract", "disposal", "inspection", "re_document", "data_wipe", "land_document", "land_patrol");
 
     private MediaRules() {
     }

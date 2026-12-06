@@ -50,12 +50,13 @@ class DemoSectorPacks {
     private final DemoMining mining;
     private final DemoBanking banking;
     private final DemoPublicSector publicSector;
+    private final DemoLand land;
     private final int assets;
 
     DemoSectorPacks(DemoOrganisations orgs, DemoVolume volume, PlatformDb platform, com.pointregister.fleet.application.FleetService fleet,
                     com.pointregister.realestate.application.RealEstateService estate,
                     com.pointregister.location.application.LocationService locations, com.pointregister.asset.application.ConditionService condition,
-                    DemoHealthcare healthcare, DemoManufacturing manufacturing, DemoMining mining, DemoBanking banking, DemoPublicSector publicSector, @Value("${pointregister.demo.pack-pilot-assets:120}") int assets) {
+                    DemoHealthcare healthcare, DemoManufacturing manufacturing, DemoMining mining, DemoBanking banking, DemoPublicSector publicSector, DemoLand land, @Value("${pointregister.demo.pack-pilot-assets:120}") int assets) {
         this.estate = estate;
         this.locations = locations;
         this.condition = condition;
@@ -64,6 +65,7 @@ class DemoSectorPacks {
         this.mining = mining;
         this.banking = banking;
         this.publicSector = publicSector;
+        this.land = land;
         this.orgs = orgs;
         this.fleet = fleet;
         this.volume = volume;
@@ -90,6 +92,7 @@ class DemoSectorPacks {
         DemoSeeder.part("the Mining pilot's engine hours, components, breakdowns and moves between pits", () -> mining.build(PILOTS[4][1]));
         DemoSeeder.part("the Banking pilot's IT estate, licences and data wipes", () -> banking.build(PILOTS[5][1]));
         DemoSeeder.part("the Public Sector pilot's PFM register, GV vehicles, embossing and boards of survey", () -> publicSector.build(PILOTS[6][1]));
+        DemoSeeder.part("the Land pilot's parcels, leases, hearings, patrols and documents", () -> land.build(PILOTS[7][1]));
     }
 
     /**

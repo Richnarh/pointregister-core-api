@@ -128,6 +128,20 @@ public class ApiExceptionHandler {
         return buildErrorResponse("Not found", HttpStatus.NOT_FOUND, null, null);
     }
 
+    /** A path that exists, called with a method it does not take (a GET on a PATCH-only route): 405, not a 500. */
+    @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiResponse<Object>> handleMethodNotAllowed(org.springframework.web.HttpRequestMethodNotSupportedException ex) {
+        logger.debug("Method not allowed: {}", ex.getMethod());
+        return buildErrorResponse("This address does not take " + ex.getMethod() + ".", HttpStatus.METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED", null);
+    }
+
+    /** A body sent in a type the endpoint does not read (not JSON): 415, not a 500. */
+    @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ApiResponse<Object>> handleMediaType(org.springframework.web.HttpMediaTypeNotSupportedException ex) {
+        logger.debug("Unsupported media type: {}", ex.getContentType());
+        return buildErrorResponse("Send the request as JSON.", HttpStatus.UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE", null);
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Object>> handleAllExceptions(Exception ex) {
         // a write in a read-only support session: the database refused it (SQLSTATE 25006)
