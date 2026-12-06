@@ -77,6 +77,8 @@ class DemoSeedSmokeTest {
         assertThat(made.get("mining_component_fit")).isPositive();
         assertThat(made.get("licence_seat")).isPositive();
         assertThat(made.get("data_wipe")).isPositive();
+        assertThat(made.get("ps_embossing_check")).isPositive();
+        assertThat(made.get("approved boards")).as("the Public Sector pilot's approved board of survey").isPositive();
         assertThat(made.get("lowbed moves")).as("the Mining pilot's moves between pits").isPositive();
     }
 
@@ -96,7 +98,8 @@ class DemoSeedSmokeTest {
         try (Connection c = TestDatabases.connectAsOwner(dbUrl); Statement s = c.createStatement()) {
             for (String table : new String[]{"organisations:organisation", "assets:asset", "work_order", "re_lease", "fleet_driver", "machine_part",
                     "plan_asset_state", "downtime", "meter_reading", "service_contract",
-                    "mining_component_fit", "lowbed moves:movement WHERE reference LIKE 'LB-%'", "licence_seat", "data_wipe"}) {
+                    "mining_component_fit", "lowbed moves:movement WHERE reference LIKE 'LB-%'", "licence_seat", "data_wipe",
+                    "ps_embossing_check", "approved boards:ps_board_survey WHERE status = 'APPROVED'"}) {
                 String[] k = table.split(":");
                 String name = k.length == 2 ? k[1] : k[0];
                 try (ResultSet r = s.executeQuery("SELECT count(*) FROM " + name)) {

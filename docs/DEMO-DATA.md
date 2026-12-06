@@ -255,6 +255,14 @@ FortiCare, Bloomberg) with their seats given to devices and people, one expiring
 and eight old laptops wiped (overwritten, purged or shredded) with their certificates and evidence. The CISD report
 has all of it.
 
+The Public Sector pilot (`owner@public-sector.pilot.test`) has its register in the PFM Act's classes with funding
+sources (GoG, IGF, DACF, donor) and embossed numbers: its pilot assets classed, and more of each class (26 GV vehicles
+and motorbikes, land with titles and gazettes, office blocks and bungalows, feeder roads, markets and boreholes, refuse
+trucks, desktops, photocopiers and a hundred items of furniture); GV plates with one plate on two vehicles and lapsed
+insurance and roadworthy on a few; two rounds of embossing checks (last year's on half, this year's on a third, with
+mismatches, illegible and missing numbers); last year's board of survey approved with its auction, scrap and write-off
+disposals raised as drafts; and this year's board under way.
+
 ### Load-test organisations
 
 `DEMO_LOAD_ORGS` organisations (3 by default) named after made-up Ghanaian businesses with "(Load test)", each with

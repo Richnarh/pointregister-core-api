@@ -33,7 +33,7 @@ class RowLevelSecurityTest {
             "finance_settings", "book", "category_finance", "tax_pool", "asset_book", "period", "depreciation_run", "depreciation_line",
             "value_adjustment", "tax_pool_year", "disposal", "disposal_item", "gl_mapping", "journal_export", "journal_line",
             "notification_settings", "notification", "delivery", "notification_preference", "sms_consent", "tracked_date", "reminder_rule", "store_count", "store_count_line", "asset_position", "map_feature", "inspection_template", "inspection", "inspection_answer", "booking", "booking_item", "customer_site", "site_placement", "site_audit", "site_audit_line", "bio_group", "bio_movement", "bio_count", "bio_valuation",
-            "opening_balance_job", "sector_pilot", "fleet_driver", "fleet_fuel", "fleet_trip", "fleet_accident", "re_lease", "re_document", "machine_part", "mining_component_fit", "licence_seat", "data_wipe");
+            "opening_balance_job", "sector_pilot", "fleet_driver", "fleet_fuel", "fleet_trip", "fleet_accident", "re_lease", "re_document", "machine_part", "mining_component_fit", "licence_seat", "data_wipe", "ps_embossing_check", "ps_board_survey", "ps_board_survey_item");
 
     /** Transfers between organisations: no organisation_id; each side sees its own (V41, V44), a third sees nothing. */
     private static final List<String> TRANSFER_TABLES = List.of("org_transfer", "org_transfer_item", "org_transfer_file",

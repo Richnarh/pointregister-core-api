@@ -178,6 +178,23 @@ public final class ReportLayouts {
     public static final Layout BANK_CISD_WIPES = landscape("bank_cisd_wipes", t("Certificate", 14), t("Date", 10), t("Code", 12), t("Device", 24),
             t("Method", 10), t("Performed by", 18), t("Verified", 12));
     public static final Layout BANK_WIPE_CERTIFICATE = portrait("bank_wipe_certificate", t("Item", 32), t("Detail", 68));
+    /** The Public Sector pack: the PFM Act register, the Auditor-General's audit pack and the board of survey report. */
+    public static final Layout PS_PFM_REGISTER = landscape("ps_pfm_register", t("Code", 10), t("Description", 16), t("Embossed no.", 9),
+            t("Location", 12), t("Acquired", 8), t("Funding", 6), n("Cost", 9), n("Depreciation", 9), n("NBV", 9), t("Condition", 6), t("Custodian", 6));
+    public static final Layout PS_PFM_SUMMARY = landscape("ps_pfm_summary", t("PFM class", 30), n("Assets", 10), n("Cost", 20), n("Depreciation", 20),
+            n("NBV", 20));
+    public static final Layout PS_AUDIT_ADDITIONS = landscape("ps_audit_additions", t("Code", 12), t("Asset", 26), t("PFM class", 16), t("Branch", 14),
+            t("Acquired", 10), t("Funding", 10), n("Cost", 12));
+    public static final Layout PS_AUDIT_DISPOSALS = landscape("ps_audit_disposals", t("Number", 12), t("Date", 10), t("Code", 12), t("Asset", 24),
+            t("Method", 12), n("Proceeds", 14), t("Status", 16));
+    public static final Layout PS_AUDIT_MOVEMENTS = landscape("ps_audit_movements", t("Number", 13), t("Dispatched", 11), t("From", 17), t("To", 17),
+            t("Received", 11), n("Assets", 9), t("Status", 22));
+    public static final Layout PS_AUDIT_EXCEPTIONS = landscape("ps_audit_exceptions", t("Code", 12), t("Asset", 26), t("Branch", 15), t("Issue", 30),
+            t("Since", 17));
+    public static final Layout PS_AUDIT_SURVEYS = landscape("ps_audit_surveys", t("Number", 13), t("Convened", 11), t("Branch", 16), t("Status", 11),
+            n("Assets", 9), n("Keep", 8), n("Repair", 8), n("Dispose", 8), n("Missing", 8), t("Approved", 8));
+    public static final Layout PS_SURVEY_ITEMS = landscape("ps_survey_items", t("Code", 12), t("Asset", 24), t("Embossed no.", 10), t("Condition", 9),
+            t("Finding", 13), t("Recommendation", 16), t("Note", 16));
 
     private ReportLayouts() {
     }
