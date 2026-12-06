@@ -31,8 +31,10 @@ class DemoPublicSector {
     private final DemoOrganisations orgs;
     private final AssetService assets;
     private final PublicSectorService ps;
+    private final DemoFinance finance;
 
-    DemoPublicSector(DemoOrganisations orgs, AssetService assets, PublicSectorService ps) {
+    DemoPublicSector(DemoOrganisations orgs, AssetService assets, PublicSectorService ps, DemoFinance finance) {
+        this.finance = finance;
         this.orgs = orgs;
         this.assets = assets;
         this.ps = ps;
@@ -106,8 +108,8 @@ class DemoPublicSector {
                     if (!m[0].equals("LAND") && !m[0].equals("ROADS_BRIDGES")) attrs.put("embossed_number", number);
                     if (m[0].equals("VEHICLES")) {
                         // one plate on two vehicles; insurance and roadworthy lapsed on a few
-                        attrs.put("gv_plate", "GV " + (n == 3 ? 3100 : 3100 + n) + "-" + (19 + n % 6));
-                        attrs.put("chassis_number", "MR0FB8CD" + (5000000 + n * 31));
+                        attrs.put("gv_plate", n == 3 ? "GV 3100-19" : "GV " + (3100 + n) + "-" + (19 + n % 6));
+                        attrs.put("chassis_number", "MR0FB8CD" + (5000000 + (n == 5 ? 1 : n) * 31));
                         attrs.put("insurance_expiry", AppTime.today().plusDays(n % 5 == 2 ? -20 : 90 + n * 7).toString());
                         attrs.put("roadworthy_expiry", AppTime.today().plusDays(n % 7 == 4 ? -45 : 60 + n * 5).toString());
                     }
@@ -130,6 +132,8 @@ class DemoPublicSector {
                 }
             }
         });
+        // the books: depreciation and book values on the register
+        finance.pilotBooks(d, "PUBLIC_SECTOR");
         // embossing checks: last year's round on half, this year's on a third; most match
         d.as("manager", () -> {
             for (int round = 0; round < 2; round++) {
@@ -169,7 +173,7 @@ class DemoPublicSector {
                 BoardSurveyItem.Finding f = k % 10 == 3 ? BoardSurveyItem.Finding.UNSERVICEABLE : k % 10 == 6 ? BoardSurveyItem.Finding.OBSOLETE
                         : k % 15 == 9 ? BoardSurveyItem.Finding.MISSING : k % 7 == 2 ? BoardSurveyItem.Finding.REPAIRABLE : BoardSurveyItem.Finding.SERVICEABLE;
                 ps.recordFinding(s.survey().id(), i.id(), new PublicSectorService.ItemIn(i.version(), f, null,
-                        f == BoardSurveyItem.Finding.MISSING ? null : f == BoardSurveyItem.Finding.SERVICEABLE ? "GOOD" : "POOR", null));
+                        f == BoardSurveyItem.Finding.MISSING ? null : f == BoardSurveyItem.Finding.SERVICEABLE ? "GOOD" : "POOR", null, null));
             }
             long v = ps.survey(s.survey().id()).survey().version();
             ps.submit(s.survey().id(), new PublicSectorService.SurveyIn(v, null, null, null, null, null, null, null,
@@ -189,7 +193,7 @@ class DemoPublicSector {
             int n = 0;
             for (var i : s.items()) {
                 if (n++ % 2 == 1) continue;
-                ps.recordFinding(s.survey().id(), i.id(), new PublicSectorService.ItemIn(i.version(), BoardSurveyItem.Finding.SERVICEABLE, null, "GOOD", null));
+                ps.recordFinding(s.survey().id(), i.id(), new PublicSectorService.ItemIn(i.version(), BoardSurveyItem.Finding.SERVICEABLE, null, "GOOD", null, null));
             }
         }));
         c.report();

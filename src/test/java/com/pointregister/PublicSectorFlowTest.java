@@ -77,6 +77,8 @@ class PublicSectorFlowTest extends FlowTestSupport {
         assertThat(r.path("funding").toString()).contains("DACF").contains("IGF");
         assertThat(ok(api.get("/public-sector/pfm-register?pfmClass=ICT%20equipment", owner.token())).data().path("page").path("count").asLong())
                 .isEqualTo(1);
+        // NONE lists those without a class or a funding source: here none
+        assertThat(ok(api.get("/public-sector/pfm-register?fundingSource=NONE", owner.token())).data().path("page").path("count").asLong()).isZero();
         var pdf = api.get("/public-sector/pfm-register/export", owner.token());
         assertThat(pdf.status()).isEqualTo(200);
         assertThat(pdf.raw().headers().firstValue("Content-Type").orElse("")).contains("application/pdf");
@@ -126,6 +128,10 @@ class PublicSectorFlowTest extends FlowTestSupport {
         finding(s, car, map("finding", "MISSING"));
         finding(s, laptop, map("finding", "OBSOLETE", "conditionSeen", "POOR"));
         finding(s, desk, map("finding", "SERVICEABLE", "conditionSeen", "GOOD"));
+        // a condition recorded by mistake goes back to not recorded
+        finding(s, desk, map("clearConditionSeen", true));
+        assertThat(item(ok(api.get("/public-sector/board-surveys/" + survey, owner.token())).data(), desk).path("conditionSeen").asString(""))
+                .isEmpty();
         assertThat(api.patch("/public-sector/board-surveys/" + survey + "/items/" + item(s, pickup).path("id").asString(), owner.token(),
                 map("version", item(s, pickup).path("version").asLong(), "finding", "UNSERVICEABLE", "recommendation", "KEEP")).error())
                 .isEqualTo("RECOMMENDATION_INVALID");

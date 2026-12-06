@@ -59,9 +59,12 @@ public class PublicSectorService {
     private final OrgCounters counters;
     private final OrganisationService organisations;
     private final DisposalService disposals;
+    private final com.pointregister.finance.application.FinanceSettingsService financeSettings;
 
     public PublicSectorService(CrudService cs, AccessService access, BranchService branches, SectorFeatures features, AssetLedger ledger,
-                               OrgCounters counters, OrganisationService organisations, DisposalService disposals) {
+                               OrgCounters counters, OrganisationService organisations, DisposalService disposals,
+                               com.pointregister.finance.application.FinanceSettingsService financeSettings) {
+        this.financeSettings = financeSettings;
         this.cs = cs;
         this.access = access;
         this.branches = branches;
@@ -122,7 +125,9 @@ public class PublicSectorService {
                            Boolean allAssets, String summary) {
     }
 
-    public record ItemIn(Long version, BoardSurveyItem.Finding finding, BoardSurveyItem.Recommendation recommendation, String conditionSeen, String note) {
+    /** {@code clearConditionSeen}: back to not recorded. The recommendation follows the finding and is not cleared on its own. */
+    public record ItemIn(Long version, BoardSurveyItem.Finding finding, BoardSurveyItem.Recommendation recommendation, String conditionSeen, String note,
+                         Boolean clearConditionSeen) {
     }
 
     public record ItemView(UUID id, UUID assetId, String code, String name, String embossedNumber, BoardSurveyItem.Finding finding,
@@ -152,8 +157,8 @@ public class PublicSectorService {
         require("PFM_REGISTER", "PFM register");
         List<RegisterLine> all = registerLines(branchId, sector, null);
         List<RegisterLine> shown = all.stream()
-                .filter(l -> pfmClass == null || pfmClass.isBlank() || pfmClass.strip().equalsIgnoreCase(l.pfmClass()))
-                .filter(l -> funding == null || funding.isBlank() || funding.strip().equalsIgnoreCase(l.fundingSource()))
+                .filter(l -> matches(pfmClass, l.pfmClass()))
+                .filter(l -> matches(funding, l.fundingSource()))
                 .toList();
         return new PfmRegister(classTotals(all), fundingTotals(all), Pagination.page(shown, pageable));
     }
@@ -163,7 +168,7 @@ public class PublicSectorService {
         require("PFM_REGISTER", "PFM register");
         List<RegisterLine> all = registerLines(branchId, sector, null);
         List<ReportDocument.Table> tables = new ArrayList<>();
-        tables.add(summaryTable(classTotals(all)));
+        tables.add(summaryTable("Summary by PFM class", classTotals(all)));
         Map<String, List<RegisterLine>> byClass = new LinkedHashMap<>();
         all.forEach(l -> byClass.computeIfAbsent(l.pfmClass() == null ? "Not classed" : l.pfmClass(), k -> new ArrayList<>()).add(l));
         for (Map.Entry<String, List<RegisterLine>> e : ordered(byClass).entrySet()) {
@@ -209,6 +214,13 @@ public class PublicSectorService {
                 r.funding(), r.cost(), r.dep(), r.nbv(), r.cond(), r.custodian() == null ? null : names.get(r.custodian()), r.status())).toList();
     }
 
+    /** A filter value: none given matches all; NONE matches those without one ("Not classed", "Not recorded"). */
+    private static boolean matches(String filter, String value) {
+        if (filter == null || filter.isBlank()) return true;
+        if ("NONE".equalsIgnoreCase(filter.strip())) return value == null || value.isBlank();
+        return filter.strip().equalsIgnoreCase(value);
+    }
+
     private static List<ClassTotal> classTotals(List<RegisterLine> all) {
         Map<String, Object[]> t = new LinkedHashMap<>();
         for (String c : PublicSectorRules.PFM_CLASSES) t.put(c, new Object[]{0, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO});
@@ -238,8 +250,8 @@ public class PublicSectorService {
         return out;
     }
 
-    private static ReportDocument.Table summaryTable(List<ClassTotal> classes) {
-        ReportDocument.TableBuilder s = new ReportDocument.TableBuilder("Summary by PFM class", ReportLayouts.PS_PFM_SUMMARY);
+    private static ReportDocument.Table summaryTable(String name, List<ClassTotal> classes) {
+        ReportDocument.TableBuilder s = new ReportDocument.TableBuilder(name, ReportLayouts.PS_PFM_SUMMARY);
         classes.forEach(c -> s.row(c.pfmClass(), c.assets(), c.cost(), c.depreciation(), c.nbv()));
         return s.build();
     }
@@ -471,7 +483,9 @@ public class PublicSectorService {
         if (in.recommendation() != null) i.setRecommendation(in.recommendation());
         else if (in.finding() != null) i.setRecommendation(PublicSectorRules.defaultFor(in.finding()));
         PublicSectorRules.requireFits(i.getFinding(), i.getRecommendation());
-        if (in.conditionSeen() != null) {
+        if (Boolean.TRUE.equals(in.clearConditionSeen())) {
+            i.setConditionSeen(null);
+        } else if (in.conditionSeen() != null) {
             String c = in.conditionSeen().strip().toUpperCase(Locale.ROOT);
             if (!Set.of("NEW", "GOOD", "FAIR", "POOR", "BROKEN").contains(c)) {
                 throw new ApiError(HttpStatus.BAD_REQUEST, "The condition is NEW, GOOD, FAIR, POOR or BROKEN.", "CONDITION_INVALID");
@@ -531,7 +545,7 @@ public class PublicSectorService {
             DisposalService.DisposalView d = disposals.create(new DisposalService.NewDisposal(e.getValue().stream().map(BoardSurveyItem::getAssetId).toList(),
                     Disposal.SourceType.ASSET, null, Disposal.Method.valueOf(e.getKey()),
                     "Board of survey " + s.getNumber() + ": " + label(e.getKey()).toLowerCase(Locale.ROOT) + " as the board recommends", null,
-                    "GHS", null, List.of()));
+                    financeSettings.settings().currency(), null, List.of()));
             for (BoardSurveyItem i : e.getValue()) {
                 i.setDisposalId(d.id());
                 cs.save(i);
@@ -583,8 +597,9 @@ public class PublicSectorService {
         LocalDate from = LocalDate.of(year, 1, 1);
         LocalDate to = LocalDate.of(year, 12, 31);
         List<RegisterLine> register = registerLines(branchId, sector, null);
+        List<RegisterLine> atYearEnd = registerAt(to, branchId, sector);
         List<ReportDocument.Table> tables = new ArrayList<>();
-        tables.add(summaryTable(classTotals(register)));
+        tables.add(summaryTable("Register by PFM class at " + DAY.format(to), classTotals(atYearEnd)));
         // additions: acquired in the year
         ReportDocument.TableBuilder add = new ReportDocument.TableBuilder("Additions in " + year, ReportLayouts.PS_AUDIT_ADDITIONS);
         BigDecimal added = BigDecimal.ZERO;
@@ -631,7 +646,7 @@ public class PublicSectorService {
                 });
         tables.add(mv.build());
         // exceptions: missing, embossing, vehicles
-        ReportDocument.TableBuilder ex = new ReportDocument.TableBuilder("Exceptions", ReportLayouts.PS_AUDIT_EXCEPTIONS);
+        ReportDocument.TableBuilder ex = new ReportDocument.TableBuilder("Exceptions (as they stand now)", ReportLayouts.PS_AUDIT_EXCEPTIONS);
         int exceptions = 0;
         for (RegisterLine l : register) {
             if ("MISSING".equals(l.status())) {
@@ -672,13 +687,51 @@ public class PublicSectorService {
         }
         tables.add(bs.build());
         List<ReportDocument.Fact> facts = List.of(new ReportDocument.Fact("Financial year", String.valueOf(year)), scopeFact(branchId),
-                new ReportDocument.Fact("Assets on the register", String.valueOf(register.size())),
-                new ReportDocument.Fact("Cost", money(sum(register, RegisterLine::cost))),
-                new ReportDocument.Fact("Net book value", money(sum(register, RegisterLine::nbv))),
+                new ReportDocument.Fact("Assets at " + DAY.format(to), String.valueOf(atYearEnd.size())),
+                new ReportDocument.Fact("Cost at " + DAY.format(to), money(sum(atYearEnd, RegisterLine::cost))),
+                new ReportDocument.Fact("Net book value at " + DAY.format(to), money(sum(atYearEnd, RegisterLine::nbv))),
+                new ReportDocument.Fact("Assets on the register now", String.valueOf(register.size())),
                 new ReportDocument.Fact("Additions", additions + " (" + money(added) + ")"),
                 new ReportDocument.Fact("Exceptions", String.valueOf(exceptions)));
         ReportDocument doc = new ReportDocument("Audit pack for the Auditor-General, " + year, organisations.current().getName(), facts, tables);
         return document("audit-pack-" + year, doc, format);
+    }
+
+    /**
+     * The register as it stood at the end of a day: the assets acquired by then and not yet disposed of (no disposal
+     * carried out by that day), with their book's cost and the depreciation charged in posted runs up to that month (the
+     * book's accumulated less what posted runs charged after it).
+     */
+    private List<RegisterLine> registerAt(LocalDate day, UUID branchId, String sector) {
+        Map<String, Object> p = new HashMap<>();
+        String where = scope(branchId, sector, p).replace(" AND a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT')", "");
+        p.put("day", day);
+        p.put("year", day.getYear());
+        p.put("month", day.getMonthValue());
+        return cs.sql("""
+                        SELECT a.id AS id, a.code AS code, a.name AS name, a.attributes ->> 'pfm_class' AS cls, a.branch_id AS branch, b.name AS branch_name,
+                               a.acquisition_date AS acquired, a.attributes ->> 'funding_source' AS funding,
+                               COALESCE(bk.cost, a.acquisition_cost, 0) AS cost,
+                               GREATEST(COALESCE(bk.accumulated, 0) - COALESCE((SELECT sum(dl.amount) FROM depreciation_line dl
+                                    JOIN depreciation_run r ON r.id = dl.run_id JOIN book bb ON bb.id = r.book_id
+                                    WHERE dl.asset_id = a.id AND bb.type = 'ACCOUNTING' AND r.status = 'POSTED' AND r.deleted_at IS NULL
+                                      AND (r.year > :year OR (r.year = :year AND r.month > :month))), 0), 0) AS dep
+                        FROM asset a JOIN branch b ON b.id = a.branch_id
+                        LEFT JOIN LATERAL\s""" + BOOK + """
+                 bk ON true
+                        WHERE a.deleted_at IS NULL AND (a.acquisition_date IS NULL OR a.acquisition_date <= :day)
+                          AND a.status <> 'TRANSFERRED_OUT'
+                          AND NOT EXISTS (SELECT 1 FROM disposal d JOIN disposal_item di ON di.disposal_id = d.id
+                                          WHERE di.asset_id = a.id AND d.deleted_at IS NULL AND d.status = 'EXECUTED'
+                                            AND COALESCE(d.disposal_date, CAST(d.executed_at AS date)) <= :day)""" + where
+                        + " ORDER BY a.code LIMIT " + MAX_ROWS)
+                .params(p)
+                .list(r -> {
+                    BigDecimal cost = (BigDecimal) r.get(8);
+                    BigDecimal dep = (BigDecimal) r.get(9);
+                    return new RegisterLine((UUID) r.get(0), r.getString(1), r.getString(2), r.getString(3), null, (UUID) r.get(4), r.getString(5), null,
+                            localDate(r.get(6)), r.getString(7), cost, dep, nz(cost).subtract(nz(dep)), null, null, null);
+                });
     }
 
     // ---- helpers

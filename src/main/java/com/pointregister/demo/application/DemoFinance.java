@@ -78,7 +78,7 @@ class DemoFinance {
             return;
         }
         DemoVolume.Counter c = new DemoVolume.Counter(d.name + " finance");
-        setUp(d, c, true);
+        setUp(d, c, true, List.of("EDUCATION", "GENERAL_BUSINESS"));
         d.as("finance", () -> openingBalances(d, c));
         postRuns(d, c, 3);
         d.as("finance", () -> adjust(d, c));
@@ -99,12 +99,26 @@ class DemoFinance {
         c.report();
     }
 
+    // ---- a sector pack's pilot
+
+    /**
+     * A pilot's books: settings, its sector's category defaults and the mapping, opening balances for its older assets,
+     * three posted months and a draft; so its registers show depreciation and book values. Once (the caller's guard).
+     */
+    void pilotBooks(DemoContext d, String sector) {
+        DemoVolume.Counter c = new DemoVolume.Counter(d.name + " books");
+        setUp(d, c, false, List.of(sector));
+        d.as(d.people.containsKey("finance") ? "finance" : "owner", () -> openingBalances(d, c));
+        postRuns(d, c, 3);
+        c.report();
+    }
+
     // ---- the load-test organisations
 
     /** Settings, defaults and mapping, three posted months and a draft, and a few disposals. */
     void volume(DemoContext d) {
         DemoVolume.Counter c = new DemoVolume.Counter(d.name + " finance");
-        setUp(d, c, false);
+        setUp(d, c, false, List.of("EDUCATION", "GENERAL_BUSINESS"));
         postRuns(d, c, 3);
         List<AssetService.AssetView> pool = cheapInUse(d, 30);
         d.as("manager", () -> {
@@ -126,7 +140,7 @@ class DemoFinance {
 
     // ---- set-up
 
-    private void setUp(DemoContext d, DemoVolume.Counter c, boolean ridgeview) {
+    private void setUp(DemoContext d, DemoVolume.Counter c, boolean ridgeview, List<String> sectorCodes) {
         d.as("owner", () -> {
             FinanceSettingsService.SettingsView now = settings.settings();
             c.run("settings", () -> settings.update(new FinanceSettingsService.SettingsChange(now.version(), FinanceSettings.Framework.IAS16, 1,
@@ -136,7 +150,7 @@ class DemoFinance {
             // the defaults of every category, by the kind of asset
             Map<UUID, Long> versions = new HashMap<>();
             books.categoryDefaults().forEach(x -> versions.put(x.categoryId(), x.version()));
-            for (String sector : List.of("EDUCATION", "GENERAL_BUSINESS")) {
+            for (String sector : sectorCodes) {
                 List<CategoryService.CategoryView> leaves;
                 try {
                     leaves = d.leaves(sector);
