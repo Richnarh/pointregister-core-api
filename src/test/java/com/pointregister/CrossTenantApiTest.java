@@ -234,6 +234,7 @@ class CrossTenantApiTest {
         idsOfB.put("religious/branchId", headB);
         idsOfB.put("religious/bookingId", idsOfB.get("bookings/id"));
         idsOfB.put("religious/id", UUID.randomUUID().toString());
+        idsOfB.put("agriculture/id", UUID.randomUUID().toString());
         idsOfB.put("biological-groups/id", api.post("/biological-groups", tokenB, Map.of("code", "BR-FLOCK", "name", "Bravo flock",
                 "kind", "POULTRY", "branchId", headB)).data().path("id").asString());
         assertThat(secret).isNotBlank();

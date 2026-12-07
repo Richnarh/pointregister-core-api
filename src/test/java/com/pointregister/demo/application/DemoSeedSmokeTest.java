@@ -87,6 +87,9 @@ class DemoSeedSmokeTest {
         assertThat(made.get("rel_rental_payment")).isPositive();
         assertThat(made.get("rel_posting_item")).isPositive();
         assertThat(made.get("approved resolutions")).as("the Religious pilot's trustees' approved lease").isPositive();
+        assertThat(made.get("harvested seasons")).as("the Agriculture pilot's harvests").isPositive();
+        assertThat(made.get("machine bookings")).as("the Agriculture pilot's tasks booked on its machines").isPositive();
+        assertThat(made.get("farm stock")).as("the Agriculture pilot's flocks and herds").isPositive();
         assertThat(made.get("lowbed moves")).as("the Mining pilot's moves between pits").isPositive();
     }
 
@@ -110,7 +113,9 @@ class DemoSeedSmokeTest {
                     "ps_embossing_check", "approved boards:ps_board_survey WHERE status = 'APPROVED'",
                     "depreciated public assets:asset_book ab JOIN asset a ON a.id = ab.asset_id WHERE a.sector_code = 'PUBLIC_SECTOR' AND ab.accumulated > 0",
                     "land_hearing", "land_encroachment", "land_payment", "rel_letter", "rel_rental_payment", "rel_posting_item",
-                    "approved resolutions:rel_resolution WHERE status = 'APPROVED'"}) {
+                    "approved resolutions:rel_resolution WHERE status = 'APPROVED'", "agr_season", "agr_season_task",
+                    "harvested seasons:agr_season WHERE status = 'HARVESTED'", "machine bookings:agr_season_task WHERE booking_id IS NOT NULL",
+                    "farm stock:bio_group WHERE sector_code = 'AGRICULTURE'"}) {
                 String[] k = table.split(":");
                 String name = k.length == 2 ? k[1] : k[0];
                 try (ResultSet r = s.executeQuery("SELECT count(*) FROM " + name)) {

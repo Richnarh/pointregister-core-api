@@ -276,6 +276,14 @@ appreciation to most of them; chapels, mission houses and plots, most vested in 
 tables for hire with four months of hires (paid, half paid or owed) and some to come; three postings with the
 ministers' items handed over; and five trustees, a lease of a chapel hall approved and a sale awaiting their vote.
 
+The Agriculture pilot (`owner@agriculture.pilot.test`, Northern Grains Farm, Tamale) has fourteen fields (four
+irrigated for rice) with their area, soil and crop; fifteen machines (tractors, combine harvesters, sprayers, implements,
+pumps), some shared with a cooperative; two years of seasons on every field (main and dry, last year's harvested with
+yields, this year's planted with a few still standing past their harvest day, some planted late, one abandoned, next
+year's planned), each with its tasks booked on the machines (past tasks done with their hours, a few left overdue);
+tractors lent to partners at GHS 450 a day; and eight herds, flocks and ponds with a year of births, purchases,
+deaths, sales, monthly counts and quarterly valuations.
+
 ### Load-test organisations
 
 `DEMO_LOAD_ORGS` organisations (3 by default) named after made-up Ghanaian businesses with "(Load test)", each with

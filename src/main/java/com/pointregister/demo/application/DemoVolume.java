@@ -377,6 +377,18 @@ class DemoVolume {
         if (c.contains("PICKUP") || c.contains("VAN")) {
             return new Profile(120_000, 420_000, 84, new String[]{"Toyota Hilux", "Nissan Navara", "Mitsubishi L200", "Hyundai H100 van", "Toyota HiAce van"});
         }
+        // the Agriculture pack's machines, stores and stock
+        if (c.equals("TRACTORS")) return new Profile(180_000, 450_000, 120, new String[]{"John Deere 5055E tractor", "Massey Ferguson 290 tractor", "Kubota M7040 tractor", "Sonalika DI 60 tractor"});
+        if (c.equals("IMPLEMENTS")) return new Profile(12_000, 45_000, 120, new String[]{"Disc plough", "Disc harrow", "Ridger", "Boom slasher", "Seed drill"});
+        if (c.equals("HARVESTERS")) return new Profile(250_000, 900_000, 120, new String[]{"Rice thresher", "Maize sheller", "Combine harvester", "Groundnut picker"});
+        if (c.equals("SPRAYERS")) return new Profile(1_500, 45_000, 60, new String[]{"Knapsack sprayer", "Motorised mist blower", "Boom sprayer"});
+        if (c.equals("IRRIGATION")) return new Profile(4_000, 70_000, 96, new String[]{"Diesel water pump", "Solar borehole pump", "Drip irrigation kit", "Sprinkler set"});
+        if (c.equals("STORAGE")) return new Profile(15_000, 350_000, 240, new String[]{"Grain silo, 50 t", "Maize crib", "Cold room", "Warehouse bay", "Hermetic storage bags, lot"});
+        if (c.equals("PROCESSING")) return new Profile(8_000, 180_000, 120, new String[]{"Grain dryer", "Rice mill", "Hammer mill", "Shea butter press", "Cassava grater"});
+        if (c.equals("LIVESTOCK")) return new Profile(3_000, 60_000, 60, new String[]{"Sanga breeding bull", "Ram, Djallonke", "Boar, Large White", "Cattle kraal"});
+        if (c.equals("POULTRY")) return new Profile(5_000, 80_000, 60, new String[]{"Broiler house", "Layer cages, 500 birds", "Brooder unit", "Feeder and drinker set"});
+        if (c.equals("FISH")) return new Profile(4_000, 60_000, 84, new String[]{"Fish cage, Volta", "Concrete fish pond", "Aerator", "Fish feed mixer"});
+        if (c.equals("PLANTATIONS")) return new Profile(20_000, 300_000, 240, new String[]{"Cashew block", "Mango orchard", "Shea parkland", "Oil palm block"});
         // the Land pack's structures and boundary markers
         if (c.equals("STRUCTURES")) return new Profile(40_000, 600_000, 300, new String[]{"Perimeter wall", "Gatehouse", "Caretaker's lodge", "Borehole and tank stand", "Storage shed"});
         if (c.equals("BOUNDARY_MARKERS")) return new Profile(300, 2_500, 600, new String[]{"Concrete boundary pillar", "Survey beacon", "Corner pillar", "Signboard"});
@@ -439,6 +451,8 @@ class DemoVolume {
                 if (sector.equals("LAND") && LAND_PARCELS.contains(c.code())) continue;
                 // the items for hire are lots with a rate and quantity, made by the Religious pilot
                 if (sector.equals("RELIGIOUS") && c.code().equals("RENTABLE")) continue;
+                // fields come from the Agriculture pilot with their area, soil and crop (and their seasons)
+                if (sector.equals("AGRICULTURE") && c.code().equals("LAND_FIELDS")) continue;
                 categories.add(new String[]{sector, c.id().toString()});
                 byId.put(c.id(), c);
             }

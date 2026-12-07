@@ -31,7 +31,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 class ModuleBoundaryTest {
     static final String ROOT = "com.pointregister";
     /** The business modules; each owns the entities in its {@code domain} package. */
-    static final List<String> MODULES = List.of("identity", "organisation", "access", "reference", "catalogue", "location", "asset", "media", "label", "view", "approval", "movement", "stocktake", "transfer", "maintenance", "finance", "search", "inventory", "report", "audit", "notification", "sync", "geo", "inspection", "booking", "site", "biological", "fleet", "realestate", "healthcare", "manufacturing", "mining", "banking", "publicsector", "land", "religious");
+    static final List<String> MODULES = List.of("identity", "organisation", "access", "reference", "catalogue", "location", "asset", "media", "label", "view", "approval", "movement", "stocktake", "transfer", "maintenance", "finance", "search", "inventory", "report", "audit", "notification", "sync", "geo", "inspection", "booking", "site", "biological", "fleet", "realestate", "healthcare", "manufacturing", "mining", "banking", "publicsector", "land", "religious", "agriculture");
     /** Shared foundations carried over from Bluekios: they know nothing of the business modules. */
     static final String[] FOUNDATIONS = {ROOT + ".exception..", ROOT + ".factory..", ROOT + ".records..", ROOT + ".entities..",
             ROOT + ".utils.."};
