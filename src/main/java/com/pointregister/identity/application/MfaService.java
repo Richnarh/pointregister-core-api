@@ -41,6 +41,7 @@ import java.util.*;
 @Service
 @Transactional(readOnly = true, noRollbackFor = com.pointregister.exception.ApiError.class)
 public class MfaService {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(MfaService.class);
     static final Duration CHALLENGE_TTL = Duration.ofMinutes(5);
     static final int MAX_CHALLENGE_ATTEMPTS = 5;
     static final int RECOVERY_CODES = 10;
@@ -139,7 +140,12 @@ public class MfaService {
         if (factor == null) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "Set up the authenticator app first.", "TOTP_NOT_STARTED");
         }
-        OptionalLong step = Totp.verify(secrets.decrypt(factor.getSecretEncrypted()), code, AppTime.now().toInstant(), null);
+        String pending = readable(factor);
+        if (pending == null) {
+            // stored under another key (a local restart without a fixed key, or a key rotated): start the setup again
+            throw new ApiError(HttpStatus.CONFLICT, "This authenticator setup can no longer be checked. Start the setup again.", "TOTP_RESTART");
+        }
+        OptionalLong step = Totp.verify(pending, code, AppTime.now().toInstant(), null);
         if (step.isEmpty()) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "That code is not right. Check the time on your phone and try again.", "CODE_INVALID");
         }
@@ -552,12 +558,18 @@ public class MfaService {
         if (JavaUtils.trimToNull(code) == null) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "Enter the code from your authenticator app.", "CODE_REQUIRED");
         }
+        boolean unreadable = false;
         for (MfaFactor factor : MfaFactor.query(cs.getEm())
                 .where(MfaFactor._userId, user.getId())
                 .andWhere(MfaFactor._type, MfaFactor.Type.TOTP)
                 .andWhereIsNotNull(MfaFactor._confirmedAt)
                 .list()) {
-            OptionalLong step = Totp.verify(secrets.decrypt(factor.getSecretEncrypted()), code,
+            String secret = readable(factor);
+            if (secret == null) {
+                unreadable = true;
+                continue;
+            }
+            OptionalLong step = Totp.verify(secret, code,
                     AppTime.now().toInstant(), factor.getLastUsedStep());
             if (step.isPresent()) {
                 factor.setLastUsedStep(step.getAsLong());
@@ -584,7 +596,22 @@ public class MfaService {
                 }
             }
         }
+        if (unreadable) {
+            // still an ApiError, so the caller counts it towards the lock like any wrong code
+            throw new ApiError(HttpStatus.UNAUTHORIZED, "Your authenticator app can no longer be checked. Use a recovery code, or ask an "
+                    + "administrator to reset your two-step sign-in, then set the app up again.", "AUTHENTICATOR_UNREADABLE");
+        }
         throw wrongCode();
+    }
+
+    /** The factor's secret, or null when it was stored under another key and cannot be read. */
+    private String readable(MfaFactor factor) {
+        try {
+            return secrets.decrypt(factor.getSecretEncrypted());
+        } catch (IllegalStateException e) {
+            log.warn("An authenticator secret of factor {} cannot be decrypted with the current key", factor.getId());
+            return null;
+        }
     }
 
     private List<String> newRecoveryCodes(UUID userId) {

@@ -41,6 +41,7 @@ class TwoFactorSignInTest {
     @DynamicPropertySource
     static void config(DynamicPropertyRegistry registry) {
         String url = TestDatabases.create("asset_mfa");
+        dbUrl = url;
         registry.add("spring.datasource.url", () -> url);
         registry.add("spring.datasource.username", () -> TestDatabases.APP_USER);
         registry.add("spring.datasource.password", () -> TestDatabases.APP_PASSWORD);
@@ -50,6 +51,8 @@ class TwoFactorSignInTest {
         registry.add("auth.oauth.google.client-ids", () -> GOOGLE_CLIENT);
         registry.add("auth.oauth.google.jwks-uri", IDP::jwksUri);
     }
+
+    static String dbUrl;
 
     @LocalServerPort
     int port;
@@ -228,6 +231,28 @@ class TwoFactorSignInTest {
         Response locked = api.post("/auth/login", null, Map.of("email", "locky@example.test", "password", PASSWORD));
         assertThat(locked.status()).isEqualTo(429);
         assertThat(locked.raw().headers().firstValue("Retry-After")).isPresent();
+    }
+
+    @Test
+    @Order(9)
+    void anAuthenticatorStoredUnderAnotherKeyIsAClearErrorNotA500() {
+        Map<String, Object> body = new HashMap<>(Map.of("idToken", IDP.google("g-garbled", "garbled@example.test"),
+                "organisationName", "Garbled Ltd", "regionCode", "GA"));
+        String token = api.post("/auth/google", null, body).data().path("auth").path("accessToken").asString();
+        String gSecret = api.post("/me/mfa/totp/setup", token, null).data().path("secret").asString();
+        List<String> codes = new java.util.ArrayList<>();
+        api.post("/me/mfa/totp/confirm", token, Map.of("code", Totp.code(gSecret, step(0)))).data().path("recoveryCodes")
+                .forEach(c -> codes.add(c.asString()));
+        // as if the server restarted with another key: the stored secret no longer decrypts
+        TestDatabases.exec(dbUrl, "UPDATE mfa_factor SET secret_encrypted = decode('01' || repeat('00', 40), 'hex')"
+                + " WHERE user_id = (SELECT id FROM app_user WHERE email = 'garbled@example.test')");
+        Response first = api.post("/auth/google", null, Map.of("idToken", IDP.google("g-garbled", "garbled@example.test")));
+        String challenge = first.data().path("auth").path("challengeId").asString();
+        Response refused = api.post("/auth/mfa/verify", null, Map.of("challengeId", challenge, "code", Totp.code(gSecret, step(1))));
+        assertThat(refused.status()).isEqualTo(401);
+        assertThat(refused.error()).isEqualTo("AUTHENTICATOR_UNREADABLE");
+        // a recovery code still signs in
+        assertThat(api.post("/auth/mfa/verify", null, Map.of("challengeId", challenge, "recoveryCode", codes.getFirst())).status()).isEqualTo(200);
     }
 
     private String login(String email) {
