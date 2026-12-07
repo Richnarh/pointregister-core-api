@@ -109,6 +109,32 @@ public class MemberService {
         return m;
     }
 
+    /** A member to pick (a custodian, a minister, a trustee): no role, scope or contact details beyond the email. */
+    public record MemberPick(UUID membershipId, String name, String email, UUID homeBranchId, String homeBranchName) {
+    }
+
+    /**
+     * {@code GET /members/pick?q=}: the organisation's active members by name or email, at most 50, for the pickers of
+     * those who assign custody or appoint people without managing users.
+     */
+    public List<MemberPick> pick(String q) {
+        String like = q == null || q.isBlank() ? null : "%" + q.strip().toLowerCase(Locale.ROOT).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+        Map<String, Object> p = new HashMap<>();
+        p.put("org", CurrentUser.organisationId());
+        String where = "";
+        if (like != null) {
+            where = " AND (lower(COALESCE(u.full_name, '')) LIKE :q OR lower(u.email::text) LIKE :q)";
+            p.put("q", like);
+        }
+        return cs.sql("""
+                        SELECT m.id AS id, COALESCE(NULLIF(btrim(u.full_name), ''), u.email::text) AS name, u.email::text AS email,
+                               m.home_branch_id AS home, b.name AS home_name
+                        FROM membership m JOIN app_user u ON u.id = m.user_id LEFT JOIN branch b ON b.id = m.home_branch_id
+                        WHERE m.organisation_id = :org AND m.status = 'ACTIVE' AND m.deleted_at IS NULL""" + where + " ORDER BY 2 LIMIT 50")
+                .params(p)
+                .list(r -> new MemberPick((UUID) r.get(0), r.getString(1), r.getString(2), (UUID) r.get(3), r.getString(4)));
+    }
+
     /**
      * Members by name, filtered by name or email, status and role; removed members only when asked for.
      * {@code needsHomeBranch}: only those whose home branch is closed or was moved out of their scope.

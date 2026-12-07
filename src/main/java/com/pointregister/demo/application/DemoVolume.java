@@ -437,6 +437,8 @@ class DemoVolume {
             for (CategoryService.CategoryView c : d.leaves(sector)) {
                 // parcels come from the Land pilot with their boundaries, tenure and leases, not as generic stock
                 if (sector.equals("LAND") && LAND_PARCELS.contains(c.code())) continue;
+                // the items for hire are lots with a rate and quantity, made by the Religious pilot
+                if (sector.equals("RELIGIOUS") && c.code().equals("RENTABLE")) continue;
                 categories.add(new String[]{sector, c.id().toString()});
                 byId.put(c.id(), c);
             }

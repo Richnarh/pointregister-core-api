@@ -43,6 +43,13 @@ public class MemberController {
                 memberService.list(Pagination.pageRequest(page, size, MAX_PAGE_SIZE), q, status, role, needsHomeBranch)));
     }
 
+    @GetMapping("/members/pick")
+    @PreAuthorize("@access.can('USER_MANAGE') or @access.can('CUSTODY_MANAGE') or @access.can('ORG_MANAGE')")
+    @Operation(summary = "Active members to pick (?q= name or email), at most 50: {membershipId, name, email, homeBranchId, homeBranchName}")
+    public ResponseEntity<ApiResponse<java.util.List<MemberService.MemberPick>>> pick(@RequestParam(required = false) @Nullable String q) {
+        return ResponseEntity.ok(ApiResponse.success("Members retrieved successfully", HttpStatus.OK, memberService.pick(q)));
+    }
+
     @GetMapping("/members/{id}")
     @PreAuthorize("@access.can('USER_MANAGE')")
     @Operation(summary = "Fetch a member")

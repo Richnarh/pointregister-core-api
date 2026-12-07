@@ -73,9 +73,10 @@ public class ReligiousController {
 
     @GetMapping("/religious/donations/letters")
     @PreAuthorize("@access.can('ASSET_VIEW')")
-    @Operation(summary = "Letters of appreciation (?donor=), latest first")
-    public ResponseEntity<ApiResponse<List<ReligiousService.LetterView>>> letters(@RequestParam(required = false) @Nullable String donor) {
-        return ResponseEntity.ok(ApiResponse.success("Letters retrieved successfully", HttpStatus.OK, rel.letters(donor)));
+    @Operation(summary = "Letters of appreciation (?donor=&branchId=), latest first; only those whose items are all in reach")
+    public ResponseEntity<ApiResponse<List<ReligiousService.LetterView>>> letters(@RequestParam(required = false) @Nullable String donor,
+                                                                                @RequestParam(required = false) @Nullable UUID branchId) {
+        return ResponseEntity.ok(ApiResponse.success("Letters retrieved successfully", HttpStatus.OK, rel.letters(donor, branchId)));
     }
 
     @PostMapping("/religious/donations/letters")
@@ -133,6 +134,14 @@ public class ReligiousController {
     }
 
     // ---- clergy postings
+
+    @GetMapping("/religious/postings/holdings")
+    @PreAuthorize("@access.can('ASSET_VIEW')")
+    @Operation(summary = "What a minister holds at an assembly and those below it (?membershipId=&branchId=): the items a posting hands over by default")
+    public ResponseEntity<ApiResponse<List<ReligiousService.HandedOver>>> holdings(@RequestParam(required = false) @Nullable UUID membershipId,
+                                                                                 @RequestParam(required = false) @Nullable UUID branchId) {
+        return ResponseEntity.ok(ApiResponse.success("Holdings retrieved successfully", HttpStatus.OK, rel.holdings(membershipId, branchId)));
+    }
 
     @GetMapping("/religious/postings")
     @PreAuthorize("@access.can('ASSET_VIEW')")

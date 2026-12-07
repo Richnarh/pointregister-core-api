@@ -43,13 +43,16 @@ class DemoReligious {
     private final CustodyService custody;
     private final BookingService bookings;
     private final ReligiousService rel;
+    private final com.pointregister.organisation.application.BranchService branches;
 
-    DemoReligious(DemoOrganisations orgs, AssetService assets, CustodyService custody, BookingService bookings, ReligiousService rel) {
+    DemoReligious(DemoOrganisations orgs, AssetService assets, CustodyService custody, BookingService bookings, ReligiousService rel,
+                  com.pointregister.organisation.application.BranchService branches) {
         this.orgs = orgs;
         this.assets = assets;
         this.custody = custody;
         this.bookings = bookings;
         this.rel = rel;
+        this.branches = branches;
     }
 
     void build(String pilotName) {
@@ -71,6 +74,13 @@ class DemoReligious {
             for (String k : List.of("north", "depot")) {
                 UUID area = d.branch.get(k);
                 if (area == null) continue;
+                // the pilot's two branches become the Areas, named as a faith body names them
+                c.run("area name", () -> {
+                    var dto = new com.pointregister.organisation.api.BranchDTO();
+                    dto.setVersion(branches.findById(area).getVersion());
+                    dto.setName(k.equals("north") ? "Greater Accra Area" : "Central Area");
+                    branches.update(area, dto);
+                });
                 c.run("level", () -> rel.setLevel(area, new ReligiousService.LevelIn("Area")));
                 c.run("districts", () -> {
                     var tree = rel.addNodes(new ReligiousService.NodesIn(area, "District",

@@ -44,6 +44,7 @@ class ReligiousFlowTest extends FlowTestSupport {
     String chapel;
     String house;
     String booking;
+    Member areaViewer;
 
     @Test
     @Order(1)
@@ -58,7 +59,7 @@ class ReligiousFlowTest extends FlowTestSupport {
                 "names", List.of("Accra Area", "Kumasi Area")))).data();
         assertThat(tree.size()).isEqualTo(3);
         assertThat(tree.toString()).contains("\"level\":\"Headquarters\"").contains("\"level\":\"Area\"");
-        String accra = null;
+        String accra = "";
         for (JsonNode n : tree) if ("Accra Area".equals(n.path("name").asString())) accra = n.path("branchId").asString();
         JsonNode deeper = ok(api.post("/religious/tree/nodes", owner.token(), Map.of("parentId", accra, "level", "District",
                 "names", List.of("Osu District", "Madina District", "Tema District")))).data();
@@ -70,6 +71,7 @@ class ReligiousFlowTest extends FlowTestSupport {
         trustee1 = invite(owner, "trustee1@relflow.test", "VIEWER", head, List.of());
         trustee2 = invite(owner, "trustee2@relflow.test", "VIEWER", head, List.of());
         trustee3 = invite(owner, "trustee3@relflow.test", "VIEWER", head, List.of());
+        areaViewer = invite(owner, "area.viewer@relflow.test", "VIEWER", accra, List.of(accra));
         keyboard = asset(owner, category(owner, "RELIGIOUS", "INSTRUMENTS"), head, "Yamaha keyboard", "8500", "2025-03-02", 60,
                 map("acquired_by", "Donated", "donor_name", "Mr. Kofi Mensah", "donation_date", "2025-03-02")).path("id").asString();
         speakers = asset(owner, category(owner, "RELIGIOUS", "PUBLIC_ADDRESS"), head, "JBL speakers", "12000", "2025-06-01", 60,
@@ -100,6 +102,11 @@ class ReligiousFlowTest extends FlowTestSupport {
         var pdf = api.get("/religious/donations/letters/" + letter.path("id").asString() + "/pdf", owner.token());
         assertThat(pdf.status()).isEqualTo(200);
         assertThat(pdf.raw().headers().firstValue("Content-Type").orElse("")).contains("application/pdf");
+        // the letters follow reach: someone limited to the Accra Area sees no letter for gifts at the head office
+        assertThat(ok(api.get("/religious/donations/letters", owner.token())).data().size()).isEqualTo(1);
+        assertThat(ok(api.get("/religious/donations/letters", areaViewer.token())).data().size()).isZero();
+        assertThat(ok(api.get("/religious/donations/letters?branchId=" + areaViewer.homeBranchId(), owner.token())).data().size()).isZero();
+        assertThat(api.get("/religious/donations/letters/" + letter.path("id").asString() + "/pdf", areaViewer.token()).status()).isEqualTo(404);
     }
 
     @Test
@@ -118,6 +125,12 @@ class ReligiousFlowTest extends FlowTestSupport {
                 "startsAt", from.toString(), "endsAt", to.toString(), "confirm", true, "items", List.of(
                         map("assetId", chairs, "ratePerDay", q.path("lines").get(0).path("lotPerDay").decimalValue()),
                         map("assetId", canopy, "ratePerDay", q.path("lines").get(1).path("lotPerDay").decimalValue()))))).data().path("id").asString();
+        assertThat(q.path("lines").get(0).path("free").asBoolean()).isTrue();
+        // quoted again for the same days: the lots are already booked
+        JsonNode again = ok(api.post("/religious/rentals/quote", owner.token(), map("from", from.plusHours(2).toString(), "to", to.toString(),
+                "items", List.of(map("assetId", chairs, "quantity", 10))))).data();
+        assertThat(again.path("lines").get(0).path("free").asBoolean()).isFalse();
+        assertThat(again.path("lines").get(0).path("conflicts").get(0).path("bookingId").asString()).isEqualTo(booking);
         JsonNode r = ok(api.get("/religious/rentals", owner.token())).data();
         assertThat(r.path("due").decimalValue()).isEqualByComparingTo("1000");
         JsonNode paid = ok(api.post("/religious/rentals/" + booking + "/payments", owner.token(), map("amount", 600, "method", "MOBILE_MONEY",
@@ -137,6 +150,12 @@ class ReligiousFlowTest extends FlowTestSupport {
     void aMinistersItemsHandedOverAtAPosting() {
         assign(keyboard, pastorA);
         assign(house, pastorA);
+        // what the posting will hand over, and the pickers open to those who assign custody
+        assertThat(ok(api.get("/religious/postings/holdings?membershipId=" + pastorA.membershipId() + "&branchId=" + head, owner.token())).data().size())
+                .isEqualTo(2);
+        assertThat(ok(api.get("/members/pick?q=pastor", owner.token())).data().size()).isEqualTo(2);
+        assertThat(ok(api.get("/members/pick?q=pastor", pastorA.token())).data().size()).isEqualTo(2);
+        assertThat(api.get("/members/pick", trustee1.token()).status()).isEqualTo(403);
         JsonNode p = ok(api.post("/religious/postings", owner.token(), map("outgoingMembershipId", pastorA.membershipId(),
                 "incomingMembershipId", pastorB.membershipId(), "branchId", head, "note", "Rev. A posted to Kumasi"))).data();
         assertThat(p.path("number").asString()).matches("POST-\\d{4}-00001");
@@ -163,6 +182,8 @@ class ReligiousFlowTest extends FlowTestSupport {
         JsonNode r = ok(api.post("/religious/resolutions", owner.token(), map("action", "DISPOSE", "assetIds", List.of(chapel),
                 "reason", "The congregation has moved to the new chapel; sell the old one"))).data();
         assertThat(r.path("quorum").asInt()).isEqualTo(2);
+        assertThat(r.path("createdByName").asString("")).isNotEmpty();
+        assertThat(r.path("createdAt").asString("")).isNotEmpty();
         String id = r.path("id").asString();
         assertThat(api.post("/religious/resolutions/" + id + "/vote", owner.token(), map("version", r.path("version").asLong(), "approve", true)).error())
                 .isEqualTo("NOT_A_TRUSTEE");

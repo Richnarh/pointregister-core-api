@@ -188,12 +188,17 @@ class DemoLand {
             for (var e : land.encroachments(LandEncroachment.Status.OPEN, null, null)) {
                 int k = Math.abs(e.id().hashCode());
                 c.run("encroachment action", () -> {
-                    var warned = land.act(e.id(), new LandService.ActionIn(e.version(), e.foundOn().plusDays(3), "WARNING_LETTER", "Served by the caretaker", false));
-                    if (k % 3 == 0) land.act(e.id(), new LandService.ActionIn(warned.version(), e.foundOn().plusDays(20), "POLICE",
+                    var warned = land.act(e.id(), new LandService.ActionIn(e.version(), before(e.foundOn().plusDays(3), today), "WARNING_LETTER", "Served by the caretaker", false));
+                    if (k % 3 == 0) land.act(e.id(), new LandService.ActionIn(warned.version(), before(e.foundOn().plusDays(20), today), "POLICE",
                             "Reported at the district police", true));
                 });
             }
         });
         c.report();
+    }
+
+    /** An action's day: as planned, but not after today (an action is dated between the find and today). */
+    private static LocalDate before(LocalDate planned, LocalDate today) {
+        return planned.isAfter(today) ? today : planned;
     }
 }

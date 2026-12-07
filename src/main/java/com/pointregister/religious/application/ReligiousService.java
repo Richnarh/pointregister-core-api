@@ -6,6 +6,7 @@ import com.pointregister.asset.application.AssetLedger;
 import com.pointregister.asset.application.AssetService;
 import com.pointregister.asset.application.CustodyService;
 import com.pointregister.catalogue.application.SectorFeatures;
+import com.pointregister.booking.application.BookingService;
 import com.pointregister.exception.ApiError;
 import com.pointregister.factory.CrudService;
 import com.pointregister.organisation.api.BranchDTO;
@@ -56,9 +57,11 @@ public class ReligiousService {
     private final CustodyService custody;
     private final OrgCounters counters;
     private final OrganisationService organisations;
+    private final BookingService bookings;
 
     public ReligiousService(CrudService cs, AccessService access, BranchService branches, SectorFeatures features, AssetLedger ledger, AssetService assets,
-                            CustodyService custody, OrgCounters counters, OrganisationService organisations) {
+                            CustodyService custody, OrgCounters counters, OrganisationService organisations,
+                            BookingService bookings) {
         this.cs = cs;
         this.access = access;
         this.branches = branches;
@@ -68,6 +71,7 @@ public class ReligiousService {
         this.custody = custody;
         this.counters = counters;
         this.organisations = organisations;
+        this.bookings = bookings;
     }
 
     // ---- views and requests
@@ -105,7 +109,9 @@ public class ReligiousService {
     }
 
     /** {@code lotPerDay}: the day rate times the quantity, the booking item's {@code ratePerDay}. */
-    public record QuoteLine(UUID assetId, String code, String name, BigDecimal ratePerDay, int quantity, BigDecimal lotPerDay, int days, BigDecimal amount) {
+    /** {@code free}: no confirmed or checked-out booking holds the item in the window; {@code conflicts}: those that do. */
+    public record QuoteLine(UUID assetId, String code, String name, BigDecimal ratePerDay, int quantity, BigDecimal lotPerDay, int days, BigDecimal amount,
+                            boolean free, List<BookingService.Conflict> conflicts) {
     }
 
     public record Quote(int days, List<QuoteLine> lines, BigDecimal total) {
@@ -153,7 +159,8 @@ public class ReligiousService {
     }
 
     public record ResolutionView(UUID id, String number, Resolution.Action action, List<HandedOver> assets, String reason, int quorum, int trustees,
-                                 Resolution.Status status, OffsetDateTime decidedAt, List<VoteView> votes, boolean myVote, String createdBy, long version) {
+                                 Resolution.Status status, OffsetDateTime decidedAt, List<VoteView> votes, boolean myVote, String createdBy,
+                                 String createdByName, OffsetDateTime createdAt, long version) {
     }
 
     public record Document(String fileName, String contentType, byte[] bytes) {
@@ -301,18 +308,34 @@ public class ReligiousService {
         return letterView(l);
     }
 
-    /** {@code GET /religious/donations/letters}: the letters, latest first. */
-    public List<LetterView> letters(String donor) {
+    /**
+     * {@code GET /religious/donations/letters}: the letters, latest first; only those whose every item is in reach
+     * (?branchId= narrows to a branch and those below), so a donor's gifts elsewhere stay out of sight.
+     */
+    public List<LetterView> letters(String donor, UUID branchId) {
         require("DONATIONS", "Donations");
-        return DonorLetter.query(cs.getEm()).whereIsNull(DonorLetter._deletedAt).orderByDesc(DonorLetter._issuedOn).list().stream()
-                .filter(l -> donor == null || donor.isBlank() || l.getDonor().equalsIgnoreCase(donor.strip())).map(this::letterView).toList();
+        List<DonorLetter> all = DonorLetter.query(cs.getEm()).whereIsNull(DonorLetter._deletedAt).orderByDesc(DonorLetter._issuedOn).list().stream()
+                .filter(l -> donor == null || donor.isBlank() || l.getDonor().equalsIgnoreCase(donor.strip())).toList();
+        Set<UUID> seen = inReach(all.stream().flatMap(l -> l.getAssetIds().stream()).collect(java.util.stream.Collectors.toSet()), branchId);
+        return all.stream().filter(l -> seen.containsAll(l.getAssetIds())).map(this::letterView).toList();
+    }
+
+    /** Of these assets, those in reach (branch, sector), deleted ones included: a letter stays readable after a disposal. */
+    private Set<UUID> inReach(Collection<UUID> ids, UUID branchId) {
+        if (ids.isEmpty()) return Set.of();
+        Map<String, Object> p = new HashMap<>();
+        String where = scope(branchId, p);
+        p.put("ids", ids);
+        return new HashSet<>(cs.sql("SELECT a.id FROM asset a WHERE a.id IN (:ids)" + where).params(p).list(r -> (UUID) r.get(0)));
     }
 
     /** {@code GET /religious/donations/letters/{id}/pdf}: the letter of appreciation, to sign. */
     public Document letterPdf(UUID id) {
         require("DONATIONS", "Donations");
         DonorLetter l = DonorLetter.query(cs.getEm()).where(DonorLetter._id, id).andWhereIsNull(DonorLetter._deletedAt).execute();
-        if (l == null) throw new ApiError(HttpStatus.NOT_FOUND, "Letter not found", "LETTER_NOT_FOUND");
+        if (l == null || !inReach(l.getAssetIds(), null).containsAll(l.getAssetIds())) {
+            throw new ApiError(HttpStatus.NOT_FOUND, "Letter not found", "LETTER_NOT_FOUND");
+        }
         String org = organisations.current().getName();
         ReportDocument.TableBuilder t = new ReportDocument.TableBuilder("Your gift", ReportLayouts.REL_LETTER_ITEMS);
         cs.sql("SELECT a.name AS name, a.code AS code, COALESCE(a.attributes ->> 'donation_date', CAST(a.acquisition_date AS text)) AS on_day,"
@@ -363,8 +386,19 @@ public class ReligiousService {
             int qty = i.quantity() != null ? i.quantity() : lot == null ? 1 : lot;
             if (lot != null && qty > lot) throw new ApiError(HttpStatus.BAD_REQUEST, "Only " + lot + " of " + a.name() + ".", "QUANTITY_INVALID");
             BigDecimal amount = ReligiousRules.charge(rate, qty, days);
-            lines.add(new QuoteLine(a.id(), a.code(), a.name(), rate, qty, ReligiousRules.charge(rate, qty, 1), days, amount));
+            lines.add(new QuoteLine(a.id(), a.code(), a.name(), rate, qty, ReligiousRules.charge(rate, qty, 1), days, amount, true, List.of()));
             total = total.add(amount);
+        }
+        // already booked for those days: said on the quote, before the booking is made
+        if (!lines.isEmpty() && in.from() != null && in.to() != null && in.to().isAfter(in.from())) {
+            Map<UUID, BookingService.Availability> free = new HashMap<>();
+            bookings.availability(lines.stream().map(QuoteLine::assetId).distinct().toList(), in.from(), in.to(), null)
+                    .forEach(x -> free.put(x.assetId(), x));
+            lines.replaceAll(l -> {
+                BookingService.Availability x = free.get(l.assetId());
+                return x == null ? l : new QuoteLine(l.assetId(), l.code(), l.name(), l.ratePerDay(), l.quantity(), l.lotPerDay(), l.days(), l.amount(),
+                        x.free(), x.conflicts());
+            });
         }
         return new Quote(days, lines, total);
     }
@@ -515,11 +549,7 @@ public class ReligiousService {
         if (in.assetIds() != null && !in.assetIds().isEmpty()) {
             items = in.assetIds().stream().distinct().toList();
         } else {
-            Map<String, Object> p = new HashMap<>();
-            String where = scope(branch.getId(), p).replace(" AND a.sector_code = 'RELIGIOUS'", "");
-            p.put("who", in.outgoingMembershipId());
-            items = cs.sql("SELECT a.id FROM asset a WHERE a.deleted_at IS NULL AND a.custodian_membership_id = :who" + where + " ORDER BY a.code")
-                    .params(p).list(r -> (UUID) r.get(0));
+            items = held(in.outgoingMembershipId(), branch.getId()).stream().map(HandedOver::assetId).toList();
         }
         if (items.isEmpty()) throw new ApiError(HttpStatus.BAD_REQUEST, "The minister holds nothing at this assembly to hand over.", "NOTHING_TO_HAND_OVER");
         LocalDate on = in.effectiveOn() == null ? AppTime.today() : in.effectiveOn();
@@ -566,6 +596,30 @@ public class ReligiousService {
         }
         cs.flush();
         return postingView(ps);
+    }
+
+    /**
+     * {@code GET /religious/postings/holdings?membershipId=&branchId=}: what this person holds at this assembly and those
+     * below it, as a posting hands it over when no items are named.
+     */
+    public List<HandedOver> holdings(UUID membershipId, UUID branchId) {
+        require("CLERGY_POSTINGS", "Clergy postings");
+        if (membershipId == null || branchId == null) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "Name the minister and the assembly.", "POSTING_INCOMPLETE");
+        }
+        UUID branch = branches.getReachable(branchId).getId();
+        if (!access.memberNames(List.of(membershipId)).containsKey(membershipId)) throw new ApiError(HttpStatus.NOT_FOUND, "Member not found", "MEMBER_NOT_FOUND");
+        return held(membershipId, branch);
+    }
+
+    /** The assets in custody of this person at this branch and those below it (any sector), in reach. */
+    private List<HandedOver> held(UUID membershipId, UUID branchId) {
+        Map<String, Object> p = new HashMap<>();
+        String where = scope(branchId, p).replace(" AND a.sector_code = 'RELIGIOUS'", "");
+        p.put("who", membershipId);
+        return cs.sql("SELECT a.id AS id, a.code AS code, a.name AS name FROM asset a WHERE a.deleted_at IS NULL AND a.custodian_membership_id = :who"
+                        + where + " ORDER BY a.code")
+                .params(p).list(r -> new HandedOver((UUID) r.get(0), r.getString(1), r.getString(2)));
     }
 
     /** {@code GET /religious/postings}: the postings in reach (?branchId=), latest first. */
@@ -757,10 +811,20 @@ public class ReligiousService {
         UUID me = CurrentUser.membershipId();
         return new ResolutionView(r.getId(), r.getNumber(), r.getAction(), items, r.getReason(), r.getQuorum(), trustees().size(), r.getStatus(), r.getDecidedAt(),
                 votes.stream().map(v -> new VoteView(v.getMembershipId(), names.get(v.getMembershipId()), v.isApprove(), v.getNote(), v.getCreatedAt())).toList(),
-                votes.stream().anyMatch(v -> v.getMembershipId().equals(me)), r.getCreatedBy(), r.getVersion());
+                votes.stream().anyMatch(v -> v.getMembershipId().equals(me)), r.getCreatedBy(), personName(r.getCreatedBy()), r.getCreatedAt(), r.getVersion());
     }
 
     // ---- helpers
+
+    /** The name of the member of this organisation with this email (the email when they have no name or left). */
+    private String personName(String email) {
+        if (email == null) return null;
+        String name = cs.sql("""
+                        SELECT COALESCE(NULLIF(btrim(u.full_name), ''), u.email::text) FROM membership m JOIN app_user u ON u.id = m.user_id
+                        WHERE m.organisation_id = :org AND lower(u.email::text) = lower(:email) LIMIT 1""")
+                .param("org", CurrentUser.organisationId()).param("email", email).scalar(String.class);
+        return name == null ? email : name;
+    }
 
     private void lock(com.pointregister.entities.BaseModel row, Long version) {
         if (version == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Send the version you read.", "VERSION_REQUIRED");
