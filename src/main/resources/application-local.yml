@@ -18,6 +18,10 @@ auth:
   refresh-cookie:
     # the local web app runs on http://localhost:4200
     secure: false
+  mfa:
+    # a fixed key for local runs only, so authenticator apps set up locally keep working after a restart (without
+    # one, each start makes a random key); MFA_ENCRYPTION_KEY still wins. Staging and production must set their own.
+    encryption-key: ${MFA_ENCRYPTION_KEY:local-dev-only-mfa-key-not-for-real-data}
 
 notification:
   # codes and links are logged so you can work without Mailpit (never in staging or production)
