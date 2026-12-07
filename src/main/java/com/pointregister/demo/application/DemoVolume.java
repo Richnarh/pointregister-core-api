@@ -389,6 +389,15 @@ class DemoVolume {
         if (c.equals("POULTRY")) return new Profile(5_000, 80_000, 60, new String[]{"Broiler house", "Layer cages, 500 birds", "Brooder unit", "Feeder and drinker set"});
         if (c.equals("FISH")) return new Profile(4_000, 60_000, 84, new String[]{"Fish cage, Volta", "Concrete fish pond", "Aerator", "Fish feed mixer"});
         if (c.equals("PLANTATIONS")) return new Profile(20_000, 300_000, 240, new String[]{"Cashew block", "Mango orchard", "Shea parkland", "Oil palm block"});
+        // the Telecom pack's sites, network, data centre, power and customer equipment
+        if (c.equals("SITES")) return new Profile(250_000, 1_800_000, 300, new String[]{"Greenfield tower, 45 m", "Rooftop site", "Monopole, 30 m", "Street cabinet site"});
+        if (c.equals("RADIO")) return new Profile(40_000, 220_000, 96, new String[]{"Ericsson MINI-LINK 6352", "Huawei RTN 950A", "Nokia Wavence UBT", "Ericsson Radio 4415"});
+        if (c.equals("ROUTERS_SWITCHES")) return new Profile(8_000, 420_000, 84, new String[]{"Cisco ASR 920 router", "Huawei S5735 switch", "Juniper MX204 router", "Cisco Catalyst 9300 switch"});
+        if (c.equals("FIBRE")) return new Profile(5_000, 350_000, 120, new String[]{"Huawei OptiX OSN 1800", "Optical distribution frame", "Nokia 1830 PSS-8", "Fibre splice closure"});
+        if (c.equals("RACKS")) return new Profile(4_000, 20_000, 180, new String[]{"APC NetShelter 42U rack", "Wall cabinet 12U", "Open frame rack 24U"});
+        if (c.equals("BATTERIES")) return new Profile(6_000, 90_000, 60, new String[]{"Narada 48 V battery bank", "Eltek rectifier shelf", "Huawei 48 V lithium battery"});
+        if (c.equals("SOLAR")) return new Profile(15_000, 180_000, 240, new String[]{"Solar array, 6 kWp", "Victron inverter", "Solar charge controller"});
+        if (c.equals("CUSTOMER_PREMISES")) return new Profile(300, 1_500, 48, new String[]{"Huawei HG8245H ONT", "TP-Link Archer router", "ZTE MF286D LTE router", "MultiChoice decoder"});
         // the Land pack's structures and boundary markers
         if (c.equals("STRUCTURES")) return new Profile(40_000, 600_000, 300, new String[]{"Perimeter wall", "Gatehouse", "Caretaker's lodge", "Borehole and tank stand", "Storage shed"});
         if (c.equals("BOUNDARY_MARKERS")) return new Profile(300, 2_500, 600, new String[]{"Concrete boundary pillar", "Survey beacon", "Corner pillar", "Signboard"});

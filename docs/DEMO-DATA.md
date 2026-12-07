@@ -284,6 +284,16 @@ year's planned), each with its tasks booked on the machines (past tasks done wit
 tractors lent to partners at GHS 450 a day; and eight herds, flocks and ponds with a year of births, purchases,
 deaths, sales, monthly counts and quarterly valuations.
 
+The Telecom pilot (`owner@telecom.pilot.test`, Sunrise Towers Ghana, Sunyani) has four racks (two 42U racks in its
+Sunyani data centre, one nearly full; a 24U exchange cabinet and a 12U street cabinet) with core routers, switches,
+firewalls, an OLT, DWDM shelves, patch panels, servers and storage mounted at their units, front, rear or full depth;
+fourteen microwave links and transmission nodes at its tower sites; vendor support on all of them ended, ending within
+months, years away or not recorded, with up to eighteen plans (replace, extend support, retire, accept the risk), a few
+carried out; and 150 items of customer equipment (fibre ONTs, Wi-Fi and LTE routers, decoders), 130 of them at homes
+and shops around Sunyani, Techiman, Berekum and Dormaa with the customer's account, address and position: contracts
+running, ending within the month, ended and overdue, thirteen recoveries asked for (some past due), twenty-one recovered and
+five lost (the recovered ones back in store with the twenty that never went out).
+
 ### Load-test organisations
 
 `DEMO_LOAD_ORGS` organisations (3 by default) named after made-up Ghanaian businesses with "(Load test)", each with

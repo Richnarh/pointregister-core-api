@@ -90,6 +90,10 @@ class DemoSeedSmokeTest {
         assertThat(made.get("harvested seasons")).as("the Agriculture pilot's harvests").isPositive();
         assertThat(made.get("machine bookings")).as("the Agriculture pilot's tasks booked on its machines").isPositive();
         assertThat(made.get("farm stock")).as("the Agriculture pilot's flocks and herds").isPositive();
+        assertThat(made.get("rack_mount")).as("the Telecom pilot's racked equipment").isPositive();
+        assertThat(made.get("customer equipment out")).as("the Telecom pilot's equipment at customers").isPositive();
+        assertThat(made.get("customer equipment recovered")).as("the Telecom pilot's recovered equipment").isPositive();
+        assertThat(made.get("eol_plan")).as("the Telecom pilot's end-of-life plans").isPositive();
         assertThat(made.get("lowbed moves")).as("the Mining pilot's moves between pits").isPositive();
     }
 
@@ -115,7 +119,9 @@ class DemoSeedSmokeTest {
                     "land_hearing", "land_encroachment", "land_payment", "rel_letter", "rel_rental_payment", "rel_posting_item",
                     "approved resolutions:rel_resolution WHERE status = 'APPROVED'", "agr_season", "agr_season_task",
                     "harvested seasons:agr_season WHERE status = 'HARVESTED'", "machine bookings:agr_season_task WHERE booking_id IS NOT NULL",
-                    "farm stock:bio_group WHERE sector_code = 'AGRICULTURE'"}) {
+                    "farm stock:bio_group WHERE sector_code = 'AGRICULTURE'", "rack_mount", "eol_plan",
+                    "customer equipment out:cpe_install WHERE status IN ('INSTALLED', 'RECOVERY_DUE')",
+                    "customer equipment recovered:cpe_install WHERE status = 'RECOVERED'"}) {
                 String[] k = table.split(":");
                 String name = k.length == 2 ? k[1] : k[0];
                 try (ResultSet r = s.executeQuery("SELECT count(*) FROM " + name)) {
