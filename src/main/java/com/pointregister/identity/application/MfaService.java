@@ -124,11 +124,8 @@ public class MfaService {
                 .andWhere(MfaFactor._type, MfaFactor.Type.TOTP)
                 .andWhereIsNotNull(MfaFactor._confirmedAt)
                 .list();
-        if (!current.isEmpty()) {
-            if (JavaUtils.trimToNull(currentCode) == null) {
-                throw new ApiError(HttpStatus.BAD_REQUEST, "Enter a code from your current authenticator, or a recovery code.", "CURRENT_CODE_REQUIRED");
-            }
-            requireCodeOrRecovery(user, currentCode, ctx.organisationId());
+        if (!current.isEmpty() && JavaUtils.trimToNull(currentCode) == null) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "Enter a code from your current authenticator, or a recovery code.", "CURRENT_CODE_REQUIRED");
         }
         MfaFactor factor = MfaFactor.query(cs.getEm())
                 .where(MfaFactor._userId, user.getId())
@@ -149,6 +146,8 @@ public class MfaService {
         if (step.isEmpty()) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "That code is not right. Check the time on your phone and try again.", "CODE_INVALID");
         }
+        // the current code last: it is spent when used (a recovery code, an authenticator step), so only once the rest holds
+        if (!current.isEmpty()) requireCodeOrRecovery(user, currentCode, ctx.organisationId());
         factor.setConfirmedAt(AppTime.now());
         factor.setLastUsedStep(step.getAsLong());
         factor.setLastUsedAt(AppTime.now());

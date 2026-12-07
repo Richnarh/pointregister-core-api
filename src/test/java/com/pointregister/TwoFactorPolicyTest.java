@@ -163,6 +163,8 @@ class TwoFactorPolicyTest {
         String newSecret = api.post("/me/mfa/totp/setup", admin, null).data().path("secret").asString();
         assertThat(api.post("/me/mfa/totp/confirm", admin, Map.of("code", Totp.code(newSecret, step(0)))).error())
                 .isEqualTo("CURRENT_CODE_REQUIRED");
+        // a wrong new code does not spend the recovery code: it works on the retry
+        assertThat(api.post("/me/mfa/totp/confirm", admin, Map.of("code", "000000", "currentCode", recovery)).error()).isEqualTo("CODE_INVALID");
         Response replaced = api.post("/me/mfa/totp/confirm", admin, Map.of("code", Totp.code(newSecret, step(0)), "currentCode", recovery));
         assertThat(replaced.status()).isEqualTo(200);
         assertThat(replaced.data().has("recoveryCodes")).isFalse();
