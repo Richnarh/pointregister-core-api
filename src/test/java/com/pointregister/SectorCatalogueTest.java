@@ -69,9 +69,9 @@ class SectorCatalogueTest {
         assertThat(education.has("monthlyPrice")).isFalse();
         assertThat(education.path("currency").asString()).isEqualTo("GHS");
         assertThat(education.path("trialDays").asInt()).isEqualTo(30);
-        assertThat(education.path("templateVersion").asInt()).isEqualTo(1);
-        assertThat(education.path("categoryCount").asInt()).isEqualTo(19);
-        assertThat(education.path("fieldCount").asInt()).isEqualTo(23);
+        assertThat(education.path("templateVersion").asInt()).isEqualTo(2);
+        assertThat(education.path("categoryCount").asInt()).isEqualTo(20);
+        assertThat(education.path("fieldCount").asInt()).isEqualTo(26);
 
         JsonNode detail = api.get("/sectors/education", null).data();
         JsonNode furniture = find(detail.path("categories"), "code", "FURNITURE");
@@ -99,26 +99,26 @@ class SectorCatalogueTest {
         assertThat(sector.path("sectorCode").asString()).isEqualTo("EDUCATION");
         assertThat(sector.path("name").asString()).isEqualTo("Education");
         assertThat(sector.path("status").asString()).isEqualTo("TRIAL");
-        assertThat(sector.path("templateVersion").asInt()).isEqualTo(1);
+        assertThat(sector.path("templateVersion").asInt()).isEqualTo(2);
         OffsetDateTime trialEnds = OffsetDateTime.parse(sector.path("trialEndsAt").asString());
         assertThat(trialEnds).isBetween(OffsetDateTime.now().plusDays(29), OffsetDateTime.now().plusDays(31));
 
         JsonNode tree = api.get("/categories?sector=EDUCATION", owner).data();
         assertThat(tree).hasSize(9);
-        assertThat(count(tree)).isEqualTo(19);
+        assertThat(count(tree)).isEqualTo(20);
         JsonNode ict = find(tree, "code", "ICT");
         assertThat(ict.path("templateCode").asString()).isEqualTo("ICT");
         assertThat(ict.path("depth").asInt()).isEqualTo(1);
         JsonNode computers = find(ict.path("children"), "code", "COMPUTERS");
         assertThat(computers.path("depth").asInt()).isEqualTo(2);
         assertThat(computers.path("parentId").asString()).isEqualTo(ict.path("id").asString());
-        assertThat(api.get("/fields?sector=EDUCATION", owner).data()).hasSize(23);
+        assertThat(api.get("/fields?sector=EDUCATION", owner).data()).hasSize(26);
 
         assertThat(step(api.get("/setup/progress", owner).data()).path("done").asBoolean()).isTrue();
         JsonNode audit = api.get("/audit-log?action=SECTOR_ENABLED", owner).data().path("pageResult");
         assertThat(audit).hasSize(1);
-        assertThat(audit.get(0).path("changes").path("categories").asInt()).isEqualTo(19);
-        assertThat(audit.get(0).path("changes").path("fields").asInt()).isEqualTo(23);
+        assertThat(audit.get(0).path("changes").path("categories").asInt()).isEqualTo(20);
+        assertThat(audit.get(0).path("changes").path("fields").asInt()).isEqualTo(26);
     }
 
     @Test
@@ -151,7 +151,7 @@ class SectorCatalogueTest {
         assertThat(codes(both.data(), "sectorCode")).containsExactly("EDUCATION", "GENERAL_BUSINESS");
         // both sectors have a FURNITURE category: codes are per sector, tree labels per organisation
         assertThat(api.get("/categories", owner).data()).hasSize(9 + 7);
-        assertThat(api.get("/fields", owner).data()).hasSize(23 + 18);
+        assertThat(api.get("/fields", owner).data()).hasSize(26 + 18);
     }
 
     @Test
