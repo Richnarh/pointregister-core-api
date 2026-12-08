@@ -366,6 +366,11 @@ class DemoVolume {
 
     static Profile profile(String code) {
         String c = code.toUpperCase(Locale.ROOT);
+        // the Rental pack's delivery vehicles (its only general stock)
+        if (c.equals("TRANSPORT")) {
+            return new Profile(90_000, 420_000, 96, new String[]{"Toyota Hiace delivery van", "Kia K2700 truck", "Nissan Urvan van",
+                    "Hyundai H100 pickup", "Isuzu NPR box truck"});
+        }
         // the Fleet pack's vehicle kinds by name, so trips and fuel are logged against vehicles that read as vehicles
         if (c.contains("MOTORBIKE") || c.contains("TRICYCLE")) {
             return new Profile(9_000, 28_000, 48, new String[]{"Honda Ace 125 motorbike", "Haojue HJ125 motorbike", "Royal Aboboyaa tricycle", "Yamaha Crux motorbike"});

@@ -127,11 +127,12 @@ public class RentalService {
                                String reason, BigDecimal unitAmount, Integer quantity, String note) {
     }
 
+    /** {@code raisedOn}: the earliest day it can be invoiced or settled (a return's charges: the day of the return). */
     public record ChargeView(UUID id, String number, UUID bookingId, String bookingNumber, String customer, UUID branchId, UUID returnId,
                              String returnNumber, UUID assetId, String assetCode, String assetName, RentalCharge.Kind kind, int quantity,
                              BigDecimal unitAmount, BigDecimal amount, String currency, String description, RentalCharge.Status status,
                              LocalDate invoicedOn, LocalDate settledOn, String receiptReference, String waivedReason, String note, String createdBy,
-                             OffsetDateTime createdAt, long version) {
+                             OffsetDateTime createdAt, long version, LocalDate raisedOn) {
     }
 
     /** Of every status and kind (the other filters kept), whatever the status and kind asked for. */
@@ -382,11 +383,11 @@ public class RentalService {
         for (Counted c : counted) {
             if (c.damaged() > 0 && c.damagedEach().signum() > 0) {
                 newCharge(b, r.getId(), c.asset().id(), RentalCharge.Kind.DAMAGED, c.damaged(), c.damagedEach(),
-                        c.damaged() + " " + (c.lot() ? "pieces of " : "") + c.asset().name() + " damaged", year);
+                        c.damaged() + " " + (c.lot() ? (c.damaged() == 1 ? "piece of " : "pieces of ") : "") + c.asset().name() + " damaged", year);
             }
             if (c.missing() > 0 && c.missingEach().signum() > 0) {
                 newCharge(b, r.getId(), c.asset().id(), RentalCharge.Kind.MISSING, c.missing(), c.missingEach(),
-                        c.missing() + " " + (c.lot() ? "pieces of " : "") + c.asset().name() + " not returned", year);
+                        c.missing() + " " + (c.lot() ? (c.missing() == 1 ? "piece of " : "pieces of ") : "") + c.asset().name() + " not returned", year);
             }
         }
         if (late > 0 && !Boolean.FALSE.equals(in.chargeLate())) {
@@ -809,7 +810,8 @@ public class RentalService {
                                k.branch_id AS c5, x.return_id AS c6, (SELECT r.number FROM rnt_return r WHERE r.id = x.return_id) AS c7, x.asset_id AS c8,
                                a.code AS c9, a.name AS c10, x.kind AS c11, x.quantity AS c12, x.unit_amount AS c13, x.amount AS c14, x.currency AS c15,
                                x.description AS c16, x.status AS c17, x.invoiced_on AS c18, x.settled_on AS c19, x.receipt_reference AS c20,
-                               x.waived_reason AS c21, x.note AS c22, x.created_by AS c23, x.created_at AS c24, x.version AS c25
+                               x.waived_reason AS c21, x.note AS c22, x.created_by AS c23, x.created_at AS c24, x.version AS c25,
+                               (SELECT r.returned_at FROM rnt_return r WHERE r.id = x.return_id) AS c26
                         FROM rnt_charge x JOIN booking k ON k.id = x.booking_id LEFT JOIN asset a ON a.id = x.asset_id
                         WHERE x.deleted_at IS NULL AND k.deleted_at IS NULL""" + where + " ORDER BY x.created_at DESC, x.number DESC LIMIT " + limit)
                 .params(p)
@@ -817,7 +819,8 @@ public class RentalService {
                         r.getString(7), (UUID) r.get(8), r.getString(9), r.getString(10), RentalCharge.Kind.valueOf(r.getString(11)),
                         ((Number) r.get(12)).intValue(), (BigDecimal) r.get(13), (BigDecimal) r.get(14), r.getString(15), r.getString(16),
                         RentalCharge.Status.valueOf(r.getString(17)), date(r.get(18)), date(r.get(19)), r.getString(20), r.getString(21), r.getString(22),
-                        r.getString(23), offset(r.get(24)), ((Number) r.get(25)).longValue()));
+                        r.getString(23), offset(r.get(24)), ((Number) r.get(25)).longValue(),
+                        localDay(r.get(26) != null ? offset(r.get(26)) : offset(r.get(24)))));
     }
 
     private RentalCharge newCharge(BookingService.BookingView b, UUID returnId, UUID assetId, RentalCharge.Kind kind, int quantity, BigDecimal unit,

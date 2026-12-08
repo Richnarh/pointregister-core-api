@@ -149,6 +149,7 @@ class RentalFlowTest extends FlowTestSupport {
         assertThat(all.path("totals").path("count").asInt()).isEqualTo(3);
         assertThat(all.path("totals").path("byStatus").path("OPEN").asInt()).isEqualTo(3);
         assertThat(all.path("totals").path("currency").asString()).isEqualTo("GHS");
+        assertThat(all.path("list").get(0).path("raisedOn").asString()).isEqualTo(today().toString());
         assertThat(all.path("totals").path("byCurrency").path("GHS").path("count").asInt()).isEqualTo(3);
         assertThat(all.path("totals").path("byCurrency").path("GHS").path("amounts").path("OPEN").decimalValue()).isEqualByComparingTo("2715");
         assertThat(ok(api.get("/rental/charges?kind=LATE_RETURN", owner.token())).data().path("list").size()).isEqualTo(1);
