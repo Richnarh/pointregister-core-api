@@ -50,6 +50,8 @@ public class SectorFeatures {
             "DONOR_GRANTS", "DONOR_REPORTS", "PROJECT_HANDOVER", "DONOR_APPROVED_DISPOSAL",
             // Energy, Oil and Gas
             "CERTIFICATES", "HSE_INSPECTIONS",
+            // Education
+            "PUPIL_LOANS", "TERM_RETURNS", "FUNDING_REPORT",
             // Telecom and ICT Infrastructure
             "RACK_POSITIONS", "CUSTOMER_EQUIPMENT", "END_OF_LIFE");
 

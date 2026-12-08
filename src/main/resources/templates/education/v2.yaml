@@ -1,0 +1,80 @@
+sector: EDUCATION
+name: Education
+description: Schools, colleges and training centres - classroom furniture, ICT, laboratories, sports, libraries and school vehicles; laptops and textbooks lent to pupils for the term, returned at its end with charges for loss or damage; what PTA, donor and government money paid for.
+sortOrder: 10
+release: LIVE
+version: 2
+notes: "Pupil loans, term returns and the funding report; textbook sets (the first version was seeded in SQL, V19)"
+features: [MAP, INSPECTIONS, BOOKINGS, BIOLOGICAL_ASSETS, PUPIL_LOANS, TERM_RETURNS, FUNDING_REPORT]
+categories:
+  - code: FURNITURE
+    name: Furniture
+    children:
+      - {code: STUDENT_FURNITURE, name: Student desks and chairs}
+      - {code: STAFF_FURNITURE, name: Staff desks and chairs}
+      - {code: STORAGE, name: Cupboards and shelves}
+  - code: ICT
+    name: ICT equipment
+    children:
+      - {code: COMPUTERS, name: Computers and laptops}
+      - {code: TABLETS, name: Tablets}
+      - {code: PROJECTORS, name: Projectors and displays}
+      - {code: PRINTERS, name: Printers and copiers}
+      - {code: NETWORK, name: Network equipment}
+  - code: LABORATORY
+    name: Laboratory equipment
+  - code: SPORTS
+    name: Sports equipment
+  - code: LIBRARY
+    name: Library
+    children:
+      - {code: LIBRARY_FURNITURE, name: Library furniture}
+      - {code: LIBRARY_COLLECTIONS, name: Book collections}
+      - {code: TEXTBOOKS, name: Textbook sets}
+  - code: MUSIC
+    name: Musical instruments
+  - code: KITCHEN
+    name: Kitchen and dining
+  - code: VEHICLES
+    name: Vehicles
+  - code: BUILDINGS
+    name: Land and buildings
+fields:
+  - {key: funding_source, label: Funding source, type: SELECT, options: ["Government (GES)", "Capitation grant", "PTA", "Donor", "School funds", "Other"], help: Who paid for the asset}
+  - {key: donor_name, label: Donor, type: TEXT, validation: {maxLength: 120}, help: When a donor gave it}
+  - {key: material, label: Material, type: SELECT, options: [Wood, Metal, Plastic, Mixed], categories: [FURNITURE]}
+  - {key: seats, label: Seats, type: INTEGER, validation: {min: 1, max: 10}, help: Pupils one piece seats, categories: [STUDENT_FURNITURE]}
+  - {key: serial_number, label: Serial number, type: TEXT, validation: {maxLength: 80}, categories: [ICT, LABORATORY, MUSIC]}
+  - {key: brand, label: Brand, type: TEXT, validation: {maxLength: 60}, categories: [ICT, LABORATORY, MUSIC, KITCHEN, VEHICLES]}
+  - {key: model, label: Model, type: TEXT, validation: {maxLength: 60}, categories: [ICT, LABORATORY, MUSIC, KITCHEN, VEHICLES]}
+  - {key: processor, label: Processor, type: TEXT, validation: {maxLength: 80}, categories: [COMPUTERS]}
+  - {key: ram_gb, label: Memory, type: INTEGER, unit: GB, validation: {min: 1, max: 1024}, categories: [COMPUTERS, TABLETS]}
+  - {key: storage_gb, label: Storage, type: INTEGER, unit: GB, validation: {min: 1, max: 100000}, categories: [COMPUTERS, TABLETS]}
+  - {key: operating_system, label: Operating system, type: SELECT, options: [Windows, macOS, Linux, ChromeOS, Android, iPadOS, Other], categories: [COMPUTERS, TABLETS]}
+  - {key: warranty_expiry, label: Warranty ends, type: DATE, categories: [ICT, LABORATORY]}
+  - {key: calibration_due, label: Next calibration, type: DATE, categories: [LABORATORY]}
+  - {key: volumes, label: Copies or volumes, type: INTEGER, validation: {min: 1, max: 1000000}, help: Books in the set or collection; pupils can borrow copies of a set, categories: [LIBRARY_COLLECTIONS, TEXTBOOKS]}
+  - {key: subject, label: Subject, type: TEXT, validation: {maxLength: 80}, categories: [TEXTBOOKS, LIBRARY_COLLECTIONS]}
+  - {key: class_level, label: Class or form, type: TEXT, validation: {maxLength: 40}, help: "The class the set is for, e.g. JHS 2", categories: [TEXTBOOKS]}
+  - {key: registration_number, label: Registration number, type: TEXT, required: true, validation: {maxLength: 20}, categories: [VEHICLES]}
+  - {key: chassis_number, label: Chassis number, type: TEXT, validation: {maxLength: 40}, categories: [VEHICLES]}
+  - {key: year_of_manufacture, label: Year of manufacture, type: INTEGER, validation: {min: 1950, max: 2100}, categories: [VEHICLES]}
+  - {key: fuel_type, label: Fuel, type: SELECT, options: [Petrol, Diesel, Electric, Hybrid, LPG], categories: [VEHICLES]}
+  - {key: seating_capacity, label: Seating capacity, type: INTEGER, validation: {min: 1, max: 100}, categories: [VEHICLES]}
+  - {key: insurance_expiry, label: Insurance expires, type: DATE, tracked: true, categories: [VEHICLES]}
+  - {key: floor_area, label: Floor area, type: DECIMAL, unit: "m²", validation: {min: 0}, categories: [BUILDINGS]}
+  - {key: year_built, label: Year built, type: INTEGER, validation: {min: 1800, max: 2100}, categories: [BUILDINGS]}
+  - {key: construction, label: Construction, type: SELECT, options: [Block, Brick, Wood, Prefabricated, Other], categories: [BUILDINGS]}
+  - {key: land_title_number, label: Land title number, type: TEXT, validation: {maxLength: 60}, categories: [BUILDINGS]}
+maintenancePlans:
+  - name: School bus service
+    type: PREVENTIVE
+    categories: [VEHICLES]
+    months: 3
+    tasks: [Change the engine oil and filter, Check the brakes and tyres, Check the seat belts and first-aid kit]
+  - name: Pupil laptop check at term end
+    type: INSPECTION
+    categories: [COMPUTERS, TABLETS]
+    months: 4
+    tasks: [Screen and keyboard intact, Charger returned, Updates installed]
+reports: [register, by-branch, by-location, by-custodian, audit-pack]

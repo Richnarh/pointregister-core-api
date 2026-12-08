@@ -36,7 +36,8 @@ class DemoSectorPacks {
             {"RENTAL_EVENTS", "Kente Events Rentals", "GA", "Accra"},
             {"NGO", "Savannah Water Trust", "UE", "Bolgatanga"},
             {"ENERGY", "Volta LPG and Power", "TV", "Ho"},
-            {"TELECOM", "Sunrise Towers Ghana", "BO", "Sunyani"}};
+            {"TELECOM", "Sunrise Towers Ghana", "BO", "Sunyani"},
+            {"EDUCATION", "Lakeside Academy", "CP", "Winneba"}};
 
     private final DemoOrganisations orgs;
     private final DemoVolume volume;
@@ -59,13 +60,14 @@ class DemoSectorPacks {
     private final DemoRetail retail;
     private final DemoRental rental;
     private final DemoNgo ngo;
+    private final DemoEducation education;
     private final int assets;
 
     DemoSectorPacks(DemoOrganisations orgs, DemoVolume volume, PlatformDb platform, com.pointregister.fleet.application.FleetService fleet,
                     com.pointregister.realestate.application.RealEstateService estate,
                     com.pointregister.location.application.LocationService locations, com.pointregister.asset.application.ConditionService condition,
                     DemoHealthcare healthcare, DemoManufacturing manufacturing, DemoMining mining, DemoBanking banking, DemoPublicSector publicSector, DemoLand land, DemoReligious religious,
-                    DemoAgriculture agriculture, DemoTelecom telecom, DemoHospitality hospitality, DemoEnergy energy, DemoRetail retail, DemoRental rental, DemoNgo ngo, @Value("${pointregister.demo.pack-pilot-assets:120}") int assets) {
+                    DemoAgriculture agriculture, DemoTelecom telecom, DemoHospitality hospitality, DemoEnergy energy, DemoRetail retail, DemoRental rental, DemoNgo ngo, DemoEducation education, @Value("${pointregister.demo.pack-pilot-assets:120}") int assets) {
         this.estate = estate;
         this.locations = locations;
         this.condition = condition;
@@ -83,6 +85,7 @@ class DemoSectorPacks {
         this.retail = retail;
         this.rental = rental;
         this.ngo = ngo;
+        this.education = education;
         this.orgs = orgs;
         this.fleet = fleet;
         this.volume = volume;
@@ -118,6 +121,7 @@ class DemoSectorPacks {
         DemoSeeder.part("the Telecom pilot's racks, end-of-life plans and customer equipment", () -> telecom.build(PILOTS[15][1]));
         DemoSeeder.part("the Energy pilot's certificates, HSE rounds, inspections and actions", () -> energy.build(PILOTS[14][1]));
         DemoSeeder.part("the NGO pilot's donors, grants, funded assets, donor approvals and handovers", () -> ngo.build(PILOTS[13][1]));
+        DemoSeeder.part("the Education pilot's terms, pupils, laptop and textbook loans, returns, charges and funding", () -> education.build(PILOTS[16][1]));
     }
 
     /**

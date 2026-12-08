@@ -248,6 +248,7 @@ class CrossTenantApiTest {
         // the Rental pack: B's booking; returns and charges by a random id
         idsOfB.put("rental/bookingId", idsOfB.get("bookings/id"));
         idsOfB.put("rental/id", UUID.randomUUID().toString());
+        idsOfB.put("education/id", UUID.randomUUID().toString());
         idsOfB.put("biological-groups/id", api.post("/biological-groups", tokenB, Map.of("code", "BR-FLOCK", "name", "Bravo flock",
                 "kind", "POULTRY", "branchId", headB)).data().path("id").asString());
         assertThat(secret).isNotBlank();

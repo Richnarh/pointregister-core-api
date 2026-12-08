@@ -364,6 +364,20 @@ broken tablets approved for disposal and not yet disposed of, and the first thre
 the donor, in a draft handover to their water committees that cannot complete until the approval comes. The closed
 grant's desks and chairs went to a partner university without one.
 
+The Education pilot (`owner@education.pilot.test`, Lakeside Academy, Winneba) has two schools (the head office and its
+second branch), each with 60 pupils in JHS 1, JHS 2 and JHS 3 (admission number, class and guardian; pupils never sign
+in), and three terms: last term (ended three weeks before this one began), this term (its return day two days before
+it ends) and next term. Each school lends 15 pupil laptops (donor-funded, Bright Futures Education Trust), keeps six
+GES tablets, and has a textbook set of 24 copies for mathematics, English and integrated science in each class
+(capitation grant and PTA), a projector (school funds) and desk sets (PTA and the old students' association), so the
+funding report shows every source and the pilot's general stock as "Not recorded". Last term ten JHS 3 pupils at each
+school borrowed laptops and all came back: one lost (a charge paid with a receipt; the laptop is missing), one with a
+cracked screen (in poor condition, its charge waived), one nine days late (its charge still open); the JHS 1
+mathematics set went to the whole class and came back with one copy lost (charged, open; the set is down to 23
+copies). This term every class has its mathematics and English sets, eight JHS 3 pupils have laptops (two overdue on
+their own early return day for the mock exams), a pupil owes for a broken chair, and one JHS 1 pupil at each school
+has left after handing their books back.
+
 ### Load-test organisations
 
 `DEMO_LOAD_ORGS` organisations (3 by default) named after made-up Ghanaian businesses with "(Load test)", each with
