@@ -92,6 +92,12 @@ class HospitalityFlowTest extends FlowTestSupport {
         JsonNode list = ok(api.get("/hospitality/rooms?flag=CHECKLIST_FAILED", owner.token())).data();
         assertThat(list.path("rooms").asInt()).isEqualTo(1);
         assertThat(list.path("byType").path("DELUXE").asInt()).isEqualTo(1);
+        // the counts are of every room, whatever the type asked for
+        JsonNode suites = ok(api.get("/hospitality/rooms?roomType=SUITE", owner.token())).data();
+        assertThat(suites.path("rooms").asInt()).isZero();
+        assertThat(suites.path("byType").path("DELUXE").asInt()).isEqualTo(1);
+        assertThat(after.path("items").get(0).path("linen").asBoolean()).isFalse();
+        assertThat(after.path("items").get(0).path("currency").asString()).isEqualTo("GHS");
     }
 
     @Test
@@ -130,6 +136,14 @@ class HospitalityFlowTest extends FlowTestSupport {
         JsonNode all = ok(api.get("/hospitality/damage", owner.token())).data();
         assertThat(all.path("totals").path("amounts").path("PAID").decimalValue()).isEqualByComparingTo("2500");
         assertThat(all.path("totals").path("byStatus").path("WAIVED").asInt()).isEqualTo(1);
+        // one status listed, every status counted; by currency; one charge by id or number
+        JsonNode paidOnly = ok(api.get("/hospitality/damage?status=PAID", owner.token())).data();
+        assertThat(paidOnly.path("list").size()).isEqualTo(1);
+        assertThat(paidOnly.path("totals").path("byStatus").path("WAIVED").asInt()).isEqualTo(1);
+        assertThat(paidOnly.path("totals").path("byCurrency").path("PAID").path("GHS").decimalValue()).isEqualByComparingTo("2500");
+        String number = ok(api.get("/hospitality/damage/" + tvCharge, owner.token())).data().path("number").asString();
+        assertThat(ok(api.get("/hospitality/damage?number=" + number.toLowerCase(), owner.token())).data().path("list").get(0).path("id").asString())
+                .isEqualTo(tvCharge);
     }
 
     @Test
@@ -174,6 +188,7 @@ class HospitalityFlowTest extends FlowTestSupport {
         ok(api.post("/organisation/sectors", other.token(), Map.of("sectorCodes", List.of("HOSPITALITY"))));
         assertThat(api.get("/hospitality/rooms/" + room, other.token()).error()).isEqualTo("ROOM_NOT_FOUND");
         assertThat(api.patch("/hospitality/damage/" + tvCharge, other.token(), map("version", 0, "note", "x")).error()).isEqualTo("DAMAGE_NOT_FOUND");
+        assertThat(api.get("/hospitality/damage/" + tvCharge, other.token()).error()).isEqualTo("DAMAGE_NOT_FOUND");
         assertThat(api.post("/hospitality/damage", other.token(), map("roomId", room, "guestName", "x", "description", "y", "amount", 1)).error())
                 .isEqualTo("ROOM_NOT_FOUND");
     }

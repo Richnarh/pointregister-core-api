@@ -42,7 +42,8 @@ public class HospitalityController {
     public ResponseEntity<ApiResponse<HospitalityService.Rooms>> rooms(@RequestParam(required = false) @Nullable UUID branchId,
                                                                       @RequestParam(required = false) HotelRoom.@Nullable RoomType roomType,
                                                                       @RequestParam(required = false) HospitalityRules.@Nullable RoomFlag flag) {
-        return ResponseEntity.ok(ApiResponse.success("Rooms retrieved successfully", HttpStatus.OK, hotel.rooms(branchId, roomType, flag)));
+        HospitalityService.Rooms rooms = hotel.rooms(branchId, roomType, flag);
+        return listed(rooms.truncated()).body(ApiResponse.success("Rooms retrieved successfully", HttpStatus.OK, rooms));
     }
 
     @GetMapping("/hospitality/rooms/{id}")
@@ -77,13 +78,23 @@ public class HospitalityController {
 
     @GetMapping("/hospitality/damage")
     @PreAuthorize("@access.can('ASSET_VIEW')")
-    @Operation(summary = "Guests' damage charges (?status=OPEN|CHARGED|PAID|WAIVED&branchId=&roomId=&from=&to=), newest first, with counts and amounts by status")
+    @Operation(summary = "Guests' damage charges (?status=OPEN|CHARGED|PAID|WAIVED&branchId=&roomId=&from=&to=&number=), newest first, with counts and "
+            + "amounts of every status (and by currency)")
     public ResponseEntity<ApiResponse<HospitalityService.Damages>> damage(
             @RequestParam(required = false) GuestDamage.@Nullable Status status, @RequestParam(required = false) @Nullable UUID branchId,
             @RequestParam(required = false) @Nullable UUID roomId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate from,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate to) {
-        return ResponseEntity.ok(ApiResponse.success("Damage charges retrieved successfully", HttpStatus.OK, hotel.damage(status, branchId, roomId, from, to)));
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate to,
+            @RequestParam(required = false) @Nullable String number) {
+        HospitalityService.Damages damages = hotel.damage(status, branchId, roomId, from, to, number);
+        return listed(damages.truncated()).body(ApiResponse.success("Damage charges retrieved successfully", HttpStatus.OK, damages));
+    }
+
+    @GetMapping("/hospitality/damage/{id}")
+    @PreAuthorize("@access.can('ASSET_VIEW')")
+    @Operation(summary = "One guest damage charge")
+    public ResponseEntity<ApiResponse<HospitalityService.DamageView>> damageCharge(@PathVariable UUID id) {
+        return ResponseEntity.ok(ApiResponse.success("Damage charge retrieved successfully", HttpStatus.OK, hotel.damageCharge(id)));
     }
 
     @PostMapping("/hospitality/damage")
@@ -109,7 +120,8 @@ public class HospitalityController {
     public ResponseEntity<ApiResponse<HospitalityService.ParStock>> parStock(@RequestParam(required = false) @Nullable UUID branchId,
                                                                             @RequestParam(required = false) @Nullable UUID locationId,
                                                                             @RequestParam(required = false) @Nullable Boolean below) {
-        return ResponseEntity.ok(ApiResponse.success("Par stock retrieved successfully", HttpStatus.OK, hotel.parStock(branchId, locationId, below)));
+        HospitalityService.ParStock par = hotel.parStock(branchId, locationId, below);
+        return listed(par.truncated()).body(ApiResponse.success("Par stock retrieved successfully", HttpStatus.OK, par));
     }
 
     @GetMapping("/hospitality/par-stock/entries")
@@ -127,5 +139,12 @@ public class HospitalityController {
     @Operation(summary = "Count, discard or buy linen {entryOn?, lines: [{assetId, kind COUNT|DISCARD|PURCHASE, quantity, note?}]}: each sets the lot's quantity")
     public ResponseEntity<ApiResponse<List<HospitalityService.ParLine>>> recordStock(@RequestBody HospitalityService.StockIn request) {
         return new ResponseEntity<>(ApiResponse.success("Linen recorded", HttpStatus.CREATED, hotel.recordStock(request)), HttpStatus.CREATED);
+    }
+
+    /** {@code X-Result-Truncated: true} when a list stopped at its 5,000 rows. */
+    private static ResponseEntity.BodyBuilder listed(boolean truncated) {
+        ResponseEntity.BodyBuilder ok = ResponseEntity.ok();
+        if (truncated) ok.header("X-Result-Truncated", "true");
+        return ok;
     }
 }

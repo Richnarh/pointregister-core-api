@@ -89,18 +89,24 @@ public class HospitalityService {
     public record LastChecklist(UUID inspectionId, String number, OffsetDateTime completedAt, String result) {
     }
 
-    public record RoomView(UUID id, UUID locationId, String locationName, String locationCode, UUID branchId, String branchName, String roomNumber,
-                           HotelRoom.RoomType roomType, int beds, int checklistDays, String note, int items, int itemsBroken,
-                           LastChecklist lastChecklist, UUID openChecklistId, LocalDate checklistDue, int damageOpen, BigDecimal damageOwed,
-                           Set<HospitalityRules.RoomFlag> flags, long version) {
+    /**
+     * {@code parentId}/{@code parentName}: the location the room is in (a floor, a wing). {@code damageOwed} adds every
+     * currency; {@code damageOwedByCurrency} keeps them apart.
+     */
+    public record RoomView(UUID id, UUID locationId, String locationName, String locationCode, UUID parentId, String parentName, UUID branchId,
+                           String branchName, String roomNumber, HotelRoom.RoomType roomType, int beds, int checklistDays, String note, int items,
+                           int itemsBroken, LastChecklist lastChecklist, UUID openChecklistId, LocalDate checklistDue, int damageOpen,
+                           BigDecimal damageOwed, Map<String, BigDecimal> damageOwedByCurrency, Set<HospitalityRules.RoomFlag> flags, long version) {
     }
 
+    /** {@code byType} and {@code flagged} count every room in reach (the branch kept), whatever the type and flag asked for. */
     public record Rooms(int rooms, int beds, Map<HotelRoom.RoomType, Integer> byType, Map<HospitalityRules.RoomFlag, Integer> flagged,
-                        List<RoomView> list) {
+                        boolean truncated, List<RoomView> list) {
     }
 
+    /** {@code linen}: a linen lot (damage to it is so many pieces off its count, with no damage report). */
     public record RoomItem(UUID assetId, String code, String name, String categoryName, String status, String condition, BigDecimal guestCharge,
-                           Integer parLevel) {
+                           String currency, Integer parLevel, boolean linen) {
     }
 
     public record ChecklistLine(UUID inspectionId, String number, String templateName, String status, String result, int passed, int failed,
@@ -124,10 +130,15 @@ public class HospitalityService {
                              LocalDate paidOn, String receiptReference, String waivedReason, String note, String createdBy, long version) {
     }
 
-    public record DamageTotals(int count, Map<GuestDamage.Status, Integer> byStatus, Map<GuestDamage.Status, BigDecimal> amounts) {
+    /**
+     * Of every status (the other filters kept), whatever the status asked for. {@code amounts} adds every currency;
+     * {@code byCurrency} keeps them apart.
+     */
+    public record DamageTotals(int count, Map<GuestDamage.Status, Integer> byStatus, Map<GuestDamage.Status, BigDecimal> amounts,
+                               Map<GuestDamage.Status, Map<String, BigDecimal>> byCurrency) {
     }
 
-    public record Damages(DamageTotals totals, List<DamageView> list) {
+    public record Damages(DamageTotals totals, boolean truncated, List<DamageView> list) {
     }
 
     public record StockLine(UUID assetId, StockEntry.Kind kind, Integer quantity, String note) {
@@ -137,14 +148,14 @@ public class HospitalityService {
     }
 
     public record ParLine(UUID assetId, String code, String name, UUID branchId, String branchName, UUID locationId, String locationName,
-                          int quantity, Integer parLevel, int shortfall, BigDecimal parPercent, BigDecimal guestCharge, LocalDate lastCountedOn,
+                          int quantity, Integer parLevel, int shortfall, BigDecimal parPercent, BigDecimal guestCharge, String currency, LocalDate lastCountedOn,
                           int discarded90, int damaged90, int purchased90, long version) {
     }
 
     public record LocationPar(UUID locationId, String locationName, UUID branchId, int lots, int quantity, int par, int shortfall) {
     }
 
-    public record ParStock(int lots, int quantity, int par, int shortfall, int below, List<LocationPar> byLocation, List<ParLine> list) {
+    public record ParStock(int lots, int quantity, int par, int shortfall, int below, boolean truncated, List<LocationPar> byLocation, List<ParLine> list) {
     }
 
     public record EntryView(UUID id, UUID assetId, String assetCode, String assetName, StockEntry.Kind kind, LocalDate entryOn, int quantityBefore,
@@ -155,40 +166,35 @@ public class HospitalityService {
 
     /** {@code GET /hospitality/rooms}: the guest rooms in reach (?branchId=&roomType=&flag=), by room number, with their flags. */
     public Rooms rooms(UUID branchId, HotelRoom.RoomType roomType, HospitalityRules.RoomFlag flag) {
-        require("ROOM_CHECKLISTS", "Room checklists");
+        requireAny();
         Map<String, Object> p = new HashMap<>();
-        StringBuilder w = new StringBuilder(roomScope(branchId, p));
-        if (roomType != null) {
-            w.append(" AND r.room_type = :type");
-            p.put("type", roomType.name());
-        }
-        List<RoomView> list = roomViews(w.toString(), p);
-        if (flag != null) list = list.stream().filter(r -> r.flags().contains(flag)).toList();
+        List<RoomView> all = roomViews(roomScope(branchId, p), p);
         Map<HotelRoom.RoomType, Integer> byType = new EnumMap<>(HotelRoom.RoomType.class);
         Map<HospitalityRules.RoomFlag, Integer> flagged = new EnumMap<>(HospitalityRules.RoomFlag.class);
-        int beds = 0;
-        for (RoomView r : list) {
+        for (RoomView r : all) {
             byType.merge(r.roomType(), 1, Integer::sum);
             r.flags().forEach(f -> flagged.merge(f, 1, Integer::sum));
-            beds += r.beds();
         }
-        return new Rooms(list.size(), beds, byType, flagged, list);
+        List<RoomView> list = all.stream().filter(r -> (roomType == null || r.roomType() == roomType) && (flag == null || r.flags().contains(flag))).toList();
+        int beds = list.stream().mapToInt(RoomView::beds).sum();
+        return new Rooms(list.size(), beds, byType, flagged, all.size() >= MAX_ROWS, list);
     }
 
     /** {@code GET /hospitality/rooms/{id}}: a room with what is in it, its checklists (newest first) and its guests' damage. */
     public RoomDetail room(UUID id) {
-        require("ROOM_CHECKLISTS", "Room checklists");
+        requireAny();
         HotelRoom r = roomInReach(id);
         RoomView v = roomView(r.getId());
         List<RoomItem> items = cs.sql("""
-                        SELECT a.id AS c0, a.code AS c1, a.name AS c2, c.name AS c3, a.status AS c4, a.current_condition AS c5, a.attributes ->> 'guest_charge' AS c6, a.attributes ->> 'par_level' AS c7
+                        SELECT a.id AS c0, a.code AS c1, a.name AS c2, c.name AS c3, a.status AS c4, a.current_condition AS c5, a.attributes ->> 'guest_charge' AS c6,
+                               a.attributes ->> 'par_level' AS c7, a.currency AS c8, (a.sector_code = 'HOSPITALITY' AND a.category_id IN {LINEN}) AS c9
                         FROM asset a JOIN asset_category c ON c.id = a.category_id
                         WHERE a.location_id = :loc AND a.deleted_at IS NULL AND a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT')
-                        ORDER BY c.name, a.name LIMIT 500""")
+                        ORDER BY c.name, a.name LIMIT 500""".replace("{LINEN}", LINEN))
                 .param("loc", r.getLocationId())
                 .list(x -> new RoomItem((UUID) x.get(0), x.getString(1), x.getString(2), x.getString(3), x.getString(4), x.getString(5),
-                        HospitalityRules.decimal(x.getString(6)), HospitalityRules.integer(x.getString(7))));
-        List<UUID> checkIds = cs.sql("""
+                        HospitalityRules.decimal(x.getString(6)), x.getString(8), HospitalityRules.integer(x.getString(7)), Boolean.TRUE.equals(x.getBoolean(9))));
+        List<UUID> checkIds = !features.enabled("ROOM_CHECKLISTS") ? List.of() : cs.sql("""
                         SELECT i.id FROM inspection i WHERE i.context_type = :ctx AND i.context_id = :room AND i.deleted_at IS NULL
                         ORDER BY i.started_at DESC LIMIT 50""")
                 .param("ctx", CONTEXT).param("room", r.getId()).list(x -> (UUID) x.get(0));
@@ -277,14 +283,18 @@ public class HospitalityService {
 
     // ---- guest damage
 
-    /** {@code GET /hospitality/damage}: the guests' damage charges in reach (?status=&branchId=&roomId=&from=&to=), newest first, with totals. */
-    public Damages damage(GuestDamage.Status status, UUID branchId, UUID roomId, LocalDate from, LocalDate to) {
+    /**
+     * {@code GET /hospitality/damage}: the guests' damage charges in reach (?status=&branchId=&roomId=&from=&to=&number=),
+     * newest first, with totals of every status.
+     */
+    public Damages damage(GuestDamage.Status status, UUID branchId, UUID roomId, LocalDate from, LocalDate to, String number) {
         require("GUEST_DAMAGE", "Guest damage");
         Map<String, Object> p = new HashMap<>();
         StringBuilder w = new StringBuilder(roomScope(branchId, p));
-        if (status != null) {
-            w.append(" AND d.status = :status");
-            p.put("status", status.name());
+        String n = HospitalityRules.text(number, 40, "TEXT_TOO_LONG");
+        if (n != null) {
+            w.append(" AND upper(d.number) = :number");
+            p.put("number", n.toUpperCase(Locale.ROOT));
         }
         if (roomId != null) {
             w.append(" AND d.room_id = :room");
@@ -298,14 +308,25 @@ public class HospitalityService {
             w.append(" AND d.found_on <= :to");
             p.put("to", to);
         }
-        List<DamageView> list = damageViews(w.toString(), p);
+        List<DamageView> all = damageViews(w.toString(), p);
         Map<GuestDamage.Status, Integer> byStatus = new EnumMap<>(GuestDamage.Status.class);
         Map<GuestDamage.Status, BigDecimal> amounts = new EnumMap<>(GuestDamage.Status.class);
-        for (DamageView d : list) {
+        Map<GuestDamage.Status, Map<String, BigDecimal>> byCurrency = new EnumMap<>(GuestDamage.Status.class);
+        for (DamageView d : all) {
             byStatus.merge(d.status(), 1, Integer::sum);
             amounts.merge(d.status(), d.amount(), BigDecimal::add);
+            byCurrency.computeIfAbsent(d.status(), k -> new TreeMap<>()).merge(d.currency(), d.amount(), BigDecimal::add);
         }
-        return new Damages(new DamageTotals(list.size(), byStatus, amounts), list);
+        List<DamageView> list = status == null ? all : all.stream().filter(d -> d.status() == status).toList();
+        return new Damages(new DamageTotals(all.size(), byStatus, amounts, byCurrency), all.size() >= MAX_ROWS, list);
+    }
+
+    /** {@code GET /hospitality/damage/{id}}: one charge. 404 {@code DAMAGE_NOT_FOUND}. */
+    public DamageView damageCharge(UUID id) {
+        require("GUEST_DAMAGE", "Guest damage");
+        GuestDamage g = id == null ? null : GuestDamage.query(cs.getEm()).where(GuestDamage._id, id).andWhereIsNull(GuestDamage._deletedAt).execute();
+        if (g == null || !roomReached(g.getRoomId())) throw new ApiError(HttpStatus.NOT_FOUND, "Damage charge not found", "DAMAGE_NOT_FOUND");
+        return damageView(g.getId());
     }
 
     /**
@@ -434,6 +455,7 @@ public class HospitalityService {
             p.put("loc", locationId);
         }
         List<ParLine> lines = parLines(w.toString(), p);
+        int all = lines.size();
         if (Boolean.TRUE.equals(below)) lines = lines.stream().filter(l -> l.shortfall() > 0).toList();
         Map<UUID, LocationPar> by = new LinkedHashMap<>();
         int qty = 0, par = 0, short_ = 0, belowCount = 0;
@@ -448,7 +470,7 @@ public class HospitalityService {
                     (was == null ? 0 : was.lots()) + 1, (was == null ? 0 : was.quantity()) + l.quantity(),
                     (was == null ? 0 : was.par()) + (l.parLevel() == null ? 0 : l.parLevel()), (was == null ? 0 : was.shortfall()) + l.shortfall()));
         }
-        return new ParStock(lines.size(), qty, par, short_, belowCount, new ArrayList<>(by.values()), lines);
+        return new ParStock(lines.size(), qty, par, short_, belowCount, all >= MAX_ROWS, new ArrayList<>(by.values()), lines);
     }
 
     /** {@code GET /hospitality/par-stock/entries}: the linen's counts, discards, purchases and damage (?assetId=&branchId=&from=&to=), newest first. */
@@ -541,7 +563,7 @@ public class HospitalityService {
         LocalDate today = AppTime.today();
         Map<String, Object> q = new HashMap<>(p);
         q.put("ctx", CONTEXT);
-        return cs.sql("""
+        List<RoomView> rows = cs.sql("""
                         SELECT r.id AS c0, r.location_id AS c1, l.name AS c2, l.code AS c3, l.branch_id AS c4, b.name AS c5, r.room_number AS c6, r.room_type AS c7, r.beds AS c8, r.checklist_days AS c9, r.note AS c10, r.version AS c11,
                           (SELECT count(*) FROM asset a WHERE a.location_id = r.location_id AND a.deleted_at IS NULL
                              AND a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT')) AS c12,
@@ -552,8 +574,9 @@ public class HospitalityService {
                              AND i.deleted_at IS NULL LIMIT 1) AS c18,
                           (SELECT count(*) FROM htl_damage d WHERE d.room_id = r.id AND d.status IN ('OPEN', 'CHARGED') AND d.deleted_at IS NULL) AS c19,
                           (SELECT coalesce(sum(d.amount), 0) FROM htl_damage d WHERE d.room_id = r.id AND d.status IN ('OPEN', 'CHARGED')
-                             AND d.deleted_at IS NULL) AS c20
+                             AND d.deleted_at IS NULL) AS c20, pl.id AS c21, pl.name AS c22
                         FROM htl_room r JOIN location l ON l.id = r.location_id JOIN branch b ON b.id = l.branch_id
+                          LEFT JOIN location pl ON pl.id = l.parent_id
                           LEFT JOIN LATERAL (SELECT i.id, i.number, i.completed_at, i.result FROM inspection i
                              WHERE i.context_type = :ctx AND i.context_id = r.id AND i.status = 'COMPLETED' AND i.deleted_at IS NULL
                              ORDER BY i.completed_at DESC LIMIT 1) last ON true
@@ -568,11 +591,24 @@ public class HospitalityService {
                     String result = x.getString(17);
                     LastChecklist last = x.get(14) == null ? null : new LastChecklist((UUID) x.get(14), x.getString(15), completed, result);
                     int dmg = ((Number) x.get(19)).intValue();
-                    return new RoomView((UUID) x.get(0), (UUID) x.get(1), x.getString(2), x.getString(3), (UUID) x.get(4), x.getString(5), x.getString(6),
-                            HotelRoom.RoomType.valueOf(x.getString(7)), ((Number) x.get(8)).intValue(), every, x.getString(10), items, broken, last,
-                            (UUID) x.get(18), HospitalityRules.checklistDue(lastOn, every, today), dmg, (BigDecimal) x.get(20),
-                            HospitalityRules.roomFlags(lastOn, "FAIL".equals(result), every, dmg, broken, today), ((Number) x.get(11)).longValue());
+                    return new RoomView((UUID) x.get(0), (UUID) x.get(1), x.getString(2), x.getString(3), (UUID) x.get(21), x.getString(22),
+                            (UUID) x.get(4), x.getString(5), x.getString(6), HotelRoom.RoomType.valueOf(x.getString(7)), ((Number) x.get(8)).intValue(),
+                            every, x.getString(10), items, broken, last, (UUID) x.get(18), HospitalityRules.checklistDue(lastOn, every, today), dmg,
+                            (BigDecimal) x.get(20), Map.of(), HospitalityRules.roomFlags(lastOn, "FAIL".equals(result), every, dmg, broken, today),
+                            ((Number) x.get(11)).longValue());
                 });
+        if (rows.isEmpty()) return rows;
+        // what each room's guests owe, by currency
+        Map<UUID, Map<String, BigDecimal>> owed = new HashMap<>();
+        cs.sql("""
+                        SELECT d.room_id AS room, d.currency AS currency, sum(d.amount) AS owed FROM htl_damage d
+                        WHERE d.room_id IN (:rooms) AND d.status IN ('OPEN', 'CHARGED') AND d.deleted_at IS NULL GROUP BY d.room_id, d.currency""")
+                .param("rooms", rows.stream().map(RoomView::id).toList())
+                .list(x -> owed.computeIfAbsent((UUID) x.get(0), k -> new TreeMap<>()).put(x.getString(1), (BigDecimal) x.get(2)));
+        return rows.stream().map(v -> new RoomView(v.id(), v.locationId(), v.locationName(), v.locationCode(), v.parentId(), v.parentName(), v.branchId(),
+                v.branchName(), v.roomNumber(), v.roomType(), v.beds(), v.checklistDays(), v.note(), v.items(), v.itemsBroken(), v.lastChecklist(),
+                v.openChecklistId(), v.checklistDue(), v.damageOpen(), v.damageOwed(), owed.getOrDefault(v.id(), Map.of()), v.flags(), v.version()))
+                .toList();
     }
 
     private RoomView roomView(UUID id) {
@@ -612,7 +648,7 @@ public class HospitalityService {
                                   AND e.kind = 'DAMAGED' AND e.entry_on > CURRENT_DATE - 90 AND e.deleted_at IS NULL) AS c12,
                                (SELECT coalesce(sum(e.quantity_after - e.quantity_before), 0) FROM htl_stock_entry e WHERE e.asset_id = a.id
                                   AND e.kind = 'PURCHASE' AND e.entry_on > CURRENT_DATE - 90 AND e.deleted_at IS NULL) AS c13,
-                               a.version AS c14
+                               a.version AS c14, a.currency AS c15
                         FROM asset a JOIN branch b ON b.id = a.branch_id LEFT JOIN location l ON l.id = a.location_id
                         WHERE a.deleted_at IS NULL AND a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT')""" + where
                         + " ORDER BY b.name, l.name NULLS FIRST, a.name LIMIT " + MAX_ROWS)
@@ -623,7 +659,7 @@ public class HospitalityService {
                     Integer par = HospitalityRules.integer(x.getString(8));
                     return new ParLine((UUID) x.get(0), x.getString(1), x.getString(2), (UUID) x.get(3), x.getString(4), (UUID) x.get(5), x.getString(6),
                             quantity, par, HospitalityRules.shortfall(quantity, par), HospitalityRules.parPercent(quantity, par),
-                            HospitalityRules.decimal(x.getString(9)), x.get(10) == null ? null : date(x.get(10)), ((Number) x.get(11)).intValue(),
+                            HospitalityRules.decimal(x.getString(9)), x.getString(15), x.get(10) == null ? null : date(x.get(10)), ((Number) x.get(11)).intValue(),
                             ((Number) x.get(12)).intValue(), ((Number) x.get(13)).intValue(), ((Number) x.get(14)).longValue());
                 });
     }
@@ -685,6 +721,11 @@ public class HospitalityService {
         if (version == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Send the version you read.", "VERSION_REQUIRED");
         cs.getEm().refresh(row, LockModeType.PESSIMISTIC_WRITE);
         if (version != row.getVersion()) throw new ApiError(HttpStatus.CONFLICT, "Changed by someone else. Reload it.", "VERSION_CONFLICT");
+    }
+
+    /** The rooms serve both the checklists and the damage charges: either feature opens them. */
+    private void requireAny() {
+        if (!features.enabled("ROOM_CHECKLISTS") && !features.enabled("GUEST_DAMAGE")) require("ROOM_CHECKLISTS", "Room checklists");
     }
 
     private void require(String feature, String name) {
