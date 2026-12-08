@@ -442,6 +442,20 @@ run on each past renewal day:
 
 The other organisations keep their sectors' trials. Their lines are billed once a trial ends.
 
+Payments of those invoices (Settings, Billing, Payments; each one that went through has a receipt PDF):
+
+- **Lakeside Academy:** the first renewal paid at checkout with a Visa ending 4081, saved as the default card and
+  charged on every renewal since; the third renewal's charge was declined (Insufficient Funds) and paid two days later.
+  An expired Mastercard ending 5060 is still on file. Paystack's events for each charge are in `webhook_event`.
+- **Ho Municipal Assembly:** the yearly renewal paid by MTN mobile money.
+- **Coastline Beach Hotel:** past renewals paid by card at checkout; the overdue one has a mobile money attempt that
+  timed out and a renewal link still waiting.
+- **Kente Events Rentals:** past renewals by Telecel Cash; the overdue one's payment link was declined.
+- **Savannah Water Trust:** bank transfers marked paid by the platform, with the bank's reference.
+
+Online payments need Paystack test keys (`PAYSTACK_SECRET_KEY`, `PAYSTACK_PUBLIC_KEY`); without them checkout answers
+503 and the demo's payments are only on record.
+
 ### Load-test organisations
 
 `DEMO_LOAD_ORGS` organisations (3 by default) named after made-up Ghanaian businesses with "(Load test)", each with

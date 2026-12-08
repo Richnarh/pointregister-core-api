@@ -72,6 +72,12 @@ system:
   company-name: ${COMPANY_NAME:Point Register}
 
 pointregister:
+  # Paystack (Phase 10 payments): test keys outside production, never in the repository. A blank secret key turns
+  # online payments off (checkout answers 503 PAYMENTS_UNAVAILABLE; renewals wait for a bank transfer).
+  paystack:
+    secret-key: ${PAYSTACK_SECRET_KEY:}
+    public-key: ${PAYSTACK_PUBLIC_KEY:}
+    callback-url: ${PAYSTACK_CALLBACK_URL:${app.web-url}/settings/billing/paid}
   # the demo organisation (docs/DEMO-DATA.md): off here; on by default in the local profile
   demo:
     enabled: false
@@ -206,6 +212,8 @@ public:
       # providers' delivery reports (the HMAC signature is the permission)
       - /webhooks/sms/*
       - /webhooks/email/*
+      # Paystack's events (the HMAC-SHA512 signature is the permission)
+      - /billing/paystack/webhook
       - /reference/regions
       # the sector catalogue, listed on the sign-up screen
       - /sectors

@@ -138,6 +138,9 @@ class DemoSeedSmokeTest {
         for (String t : new String[]{"con_project", "con_allocation", "con_hire", "con_plant_log", "con_statutory", "overdue off-hires", "failed examinations"}) {
             assertThat(made.get(t)).as("the Construction pilot's " + t).isPositive();
         }
+        for (String t : new String[]{"succeeded payments", "failed payments", "bank transfers", "paystack_authorization", "webhook_event"}) {
+            assertThat(made.get(t)).as("the billing pilots' " + t).isPositive();
+        }
     }
 
     @Test
@@ -182,7 +185,9 @@ class DemoSeedSmokeTest {
                     "open clearances:biz_clearance WHERE status = 'OPEN'", "lost on clearance:biz_clearance_item WHERE outcome = 'LOST'",
                     "con_project", "con_allocation", "con_hire", "con_plant_log", "con_statutory",
                     "overdue off-hires:con_hire WHERE status = 'ON_HIRE' AND expected_off_hire_on < CURRENT_DATE",
-                    "failed examinations:con_statutory WHERE result = 'FAIL'"}) {
+                    "failed examinations:con_statutory WHERE result = 'FAIL'",
+                    "succeeded payments:payment WHERE status = 'SUCCEEDED'", "failed payments:payment WHERE status = 'FAILED'",
+                    "bank transfers:payment WHERE source = 'BANK_TRANSFER'", "paystack_authorization", "webhook_event"}) {
                 String[] k = table.split(":");
                 String name = k.length == 2 ? k[1] : k[0];
                 try (ResultSet r = s.executeQuery("SELECT count(*) FROM " + name)) {

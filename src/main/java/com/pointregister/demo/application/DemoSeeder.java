@@ -105,6 +105,7 @@ class DemoSeeder {
     private final DemoSectorPacks packs;
     private final DemoBusiness business;
     private final DemoBilling billing;
+    private final DemoPayments payments;
     private final SectorService sectors;
     private final CategoryAdminService categoryAdmin;
     private final BranchService branches;
@@ -123,7 +124,7 @@ class DemoSeeder {
 
     DemoSeeder(org.springframework.core.env.Environment environment, DemoOrganisations orgs, DemoVolume volume,
                DemoMaintenance maintenance, DemoFinance finance, DemoTransfers transfers, DemoNotifications notifications, DemoSectorPacks packs,
-               DemoSectorBlocks sectorBlocks, DemoSectorVolume sectorVolume, DemoBusiness business, DemoBilling billing, SectorService sectors,
+               DemoSectorBlocks sectorBlocks, DemoSectorVolume sectorVolume, DemoBusiness business, DemoBilling billing, DemoPayments payments, SectorService sectors,
                CategoryAdminService categoryAdmin, BranchService branches, LocationService locations, AssetService assets,
                CustodyService custody, ConditionService condition, ExitService exits, EvidenceService evidence,
                ApprovalService approvals, ThirdPartyService thirdParties, MovementService movements, StocktakeService stocktakes) {
@@ -136,6 +137,7 @@ class DemoSeeder {
         this.packs = packs;
         this.business = business;
         this.billing = billing;
+        this.payments = payments;
         this.notifications = notifications;
         this.sectorBlocks = sectorBlocks;
         this.sectorVolume = sectorVolume;
@@ -188,6 +190,7 @@ class DemoSeeder {
         part("transfers between organisations", () -> transfers.build(d));
         part("sector pack pilots", packs::build);
         part("subscriptions and billing", billing::build);
+        part("payments of the demo invoices", payments::build);
         part("load-test organisations", volume::loadOrganisations);
         log.info("Demo data ready in {} s. Sign in as owner{} with password {} (docs/DEMO-DATA.md)",
                 (System.currentTimeMillis() - started) / 1000, DOMAIN, PASSWORD);

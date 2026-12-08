@@ -254,6 +254,7 @@ class CrossTenantApiTest {
         // B's invoices are unknown to A; a sector code A has not enabled is not a line of A's subscription
         idsOfB.put("billing/id", UUID.randomUUID().toString());
         idsOfB.put("billing/sectorCode", "NOT_A_SECTOR");
+        idsOfB.put("billing/reference", UUID.randomUUID().toString());
         idsOfB.put("construction/id", UUID.randomUUID().toString());
         idsOfB.put("biological-groups/id", api.post("/biological-groups", tokenB, Map.of("code", "BR-FLOCK", "name", "Bravo flock",
                 "kind", "POULTRY", "branchId", headB)).data().path("id").asString());
