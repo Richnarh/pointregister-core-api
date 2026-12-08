@@ -224,6 +224,16 @@ class DemoOrganisations {
         });
     }
 
+    /** Demo only: sets rows' own times back (the services always stamp now); {@code params}: name, value, ... */
+    void stamp(DemoContext d, String sql, Object... params) {
+        system(() -> {
+            TenantSession.bind(cs.getEm(), d.org, null);
+            var q = cs.sql(sql);
+            for (int i = 0; i < params.length; i += 2) q = q.param((String) params[i], params[i + 1]);
+            return q.update();
+        });
+    }
+
     private static <T> List<T> rows(List<T> list) {
         return list;
     }

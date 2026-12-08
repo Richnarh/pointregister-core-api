@@ -295,6 +295,24 @@ counts (every third lot now below par). There are fifty guests' damage charges o
 reports, linen taken off the count, carpets and mattresses. The older ones are paid, the recent ones on the bill or
 open, and a couple were waived.
 
+The Retail pilot (`owner@retail.pilot.test`, Akwaaba Beverages Distribution, Kumasi) serves 48 outlets on four sales
+routes (two from the head office, two from the branch), each with its representative. Every outlet is a RETAIL customer
+site with its profile: provision shops, spot bars, chop bars, mini marts, kiosks, wholesalers, filling station shops,
+guest houses and cold stores, audited every 30, 60 or 90 days. Most outlets have one to three coolers, chest freezers,
+display racks or draught dispensers, placed five to nine months ago. A few have none yet. Each asset has six months of
+cases sold:
+- Most sell above their minimum monthly volume.
+- Every fifth slides below it for the last four months.
+- A few sold nothing for three months.
+- Some have no figures yet, and the month just gone is not in for every outlet.
+
+Field audits run through those months:
+- Most outlets were audited on time, some are now overdue, and every seventh has never been audited.
+- Now and then an asset was not found.
+
+Some outlets have a recovery asked for (some overdue), some have an asset back from servicing, and two assets were lost
+in burglaries. The recovery desk therefore has candidates of every reason: not found, below the minimum, nothing sold.
+
 The Telecom pilot (`owner@telecom.pilot.test`, Sunrise Towers Ghana, Sunyani) has four racks (two 42U racks in its
 Sunyani data centre, one nearly full; a 24U exchange cabinet and a 12U street cabinet) with core routers, switches,
 firewalls, an OLT, DWDM shelves, patch panels, servers and storage mounted at their units, front, rear or full depth;

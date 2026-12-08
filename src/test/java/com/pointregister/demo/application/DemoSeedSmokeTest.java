@@ -98,6 +98,10 @@ class DemoSeedSmokeTest {
         assertThat(made.get("room checklists")).as("the Hospitality pilot's room checklists").isPositive();
         assertThat(made.get("paid damage")).as("the Hospitality pilot's guests' damage paid").isPositive();
         assertThat(made.get("htl_stock_entry")).as("the Hospitality pilot's linen counts").isPositive();
+        assertThat(made.get("rtl_outlet")).as("the Retail pilot's outlets").isPositive();
+        assertThat(made.get("rtl_volume")).as("the Retail pilot's monthly cases").isPositive();
+        assertThat(made.get("retail audits")).as("the Retail pilot's field audits").isPositive();
+        assertThat(made.get("retail recoveries asked")).as("the Retail pilot's recoveries asked for").isPositive();
         assertThat(made.get("compliance_certificate")).as("the Energy pilot's certificates").isPositive();
         assertThat(made.get("renewed certificates")).as("the Energy pilot's renewals").isPositive();
         assertThat(made.get("hse_round")).as("the Energy pilot's HSE rounds").isPositive();
@@ -133,7 +137,9 @@ class DemoSeedSmokeTest {
                     "customer equipment recovered:cpe_install WHERE status = 'RECOVERED'", "htl_room", "htl_damage", "htl_stock_entry",
                     "room checklists:inspection WHERE context_type = 'HOSPITALITY_ROOM'", "paid damage:htl_damage WHERE status = 'PAID'", "compliance_certificate", "hse_round", "hse_action",
                     "renewed certificates:compliance_certificate WHERE replaced_by_id IS NOT NULL",
-                    "HSE inspections:inspection WHERE kind = 'HSE' AND status = 'COMPLETED'"}) {
+                    "HSE inspections:inspection WHERE kind = 'HSE' AND status = 'COMPLETED'", "rtl_outlet", "rtl_volume",
+                    "retail audits:site_audit x JOIN customer_site s ON s.id = x.site_id WHERE s.sector_code = 'RETAIL'",
+                    "retail recoveries asked:site_placement p JOIN customer_site s ON s.id = p.site_id WHERE s.sector_code = 'RETAIL' AND p.status = 'RECOVERY_REQUESTED'"}) {
                 String[] k = table.split(":");
                 String name = k.length == 2 ? k[1] : k[0];
                 try (ResultSet r = s.executeQuery("SELECT count(*) FROM " + name)) {
