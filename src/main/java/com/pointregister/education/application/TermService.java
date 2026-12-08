@@ -86,9 +86,13 @@ public class TermService {
     public record WaiveIn(Long version, String reason) {
     }
 
+    /**
+     * {@code raisedOn}: the day the charge arose, the earliest it can be paid: the day its loan came back, else the day
+     * it was recorded.
+     */
     public record ChargeView(UUID id, UUID pupilId, String pupilName, String admissionNumber, String className, UUID branchId, String branchName,
                              UUID loanId, String loanNumber, String assetCode, String assetName, PupilCharge.Kind kind, BigDecimal amount, String currency,
-                             String description, PupilCharge.Status status, LocalDate paidOn, String receiptReference, String waivedReason,
+                             String description, LocalDate raisedOn, PupilCharge.Status status, LocalDate paidOn, String receiptReference, String waivedReason,
                              String closedByName, OffsetDateTime closedAt, OffsetDateTime createdAt, long version) {
     }
 
@@ -263,8 +267,8 @@ public class TermService {
     }
 
     /**
-     * {@code POST /education/charges/{id}/pay}: paid, with the receipt. 400 {@code VERSION_REQUIRED},
-     * {@code DATE_IN_FUTURE}, {@code TEXT_TOO_LONG}; 404 {@code CHARGE_NOT_FOUND}; 409 {@code VERSION_CONFLICT},
+     * {@code POST /education/charges/{id}/pay}: paid, with the receipt, on a day from the charge's {@code raisedOn} to
+     * today. 400 {@code VERSION_REQUIRED}, {@code DATE_IN_FUTURE}, {@code DATE_INVALID}, {@code TEXT_TOO_LONG}; 404 {@code CHARGE_NOT_FOUND}; 409 {@code VERSION_CONFLICT},
      * {@code CHARGE_CLOSED}.
      */
     @Transactional
@@ -274,6 +278,10 @@ public class TermService {
         if (in == null || in.version() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Send the version you read.", "VERSION_REQUIRED");
         LocalDate today = AppTime.today();
         LocalDate on = EduRules.notFuture(in.paidOn() == null ? today : in.paidOn(), today, "The payment");
+        LocalDate raised = chargeRows(c.getId(), null, null, null, null).getFirst().raisedOn();
+        if (raised != null && on.isBefore(raised)) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "It cannot be paid before the charge arose (" + raised + ").", "DATE_INVALID");
+        }
         String receipt = EduRules.text(in.receiptReference(), 60);
         lock(c, in.version());
         requireOpen(c);
@@ -403,7 +411,7 @@ public class TermService {
         var query = cs.sql("""
                         SELECT c.id, c.pupil_id, pu.full_name, pu.admission_number, pu.class_name, pu.branch_id, b.name, c.loan_id, l.number, a.code, a.name,
                                c.kind, c.amount, c.currency, c.description, c.status, c.paid_on, c.receipt_reference, c.waived_reason,
-                               c.closed_by_membership_id, c.closed_at, c.created_at, c.version
+                               c.closed_by_membership_id, c.closed_at, c.created_at, c.version, coalesce(l.returned_on, CAST(c.created_at AS date))
                         FROM edu_charge c JOIN edu_pupil pu ON pu.id = c.pupil_id JOIN branch b ON b.id = pu.branch_id
                              LEFT JOIN edu_loan l ON l.id = c.loan_id LEFT JOIN asset a ON a.id = l.asset_id
                         WHERE c.organisation_id = :org AND c.deleted_at IS NULL""" + where
@@ -423,7 +431,7 @@ public class TermService {
         }
         List<Row> rows = query.list(r -> new Row(new ChargeView((UUID) r.get(0), (UUID) r.get(1), r.getString(2), r.getString(3), r.getString(4),
                 (UUID) r.get(5), r.getString(6), (UUID) r.get(7), r.getString(8), r.getString(9), r.getString(10),
-                PupilCharge.Kind.valueOf(r.getString(11)), EduScope.decimal(r.get(12)), r.getString(13), r.getString(14),
+                PupilCharge.Kind.valueOf(r.getString(11)), EduScope.decimal(r.get(12)), r.getString(13), r.getString(14), EduScope.date(r.get(23)),
                 PupilCharge.Status.valueOf(r.getString(15)), EduScope.date(r.get(16)), r.getString(17), r.getString(18), null,
                 EduScope.time(r.get(20)), EduScope.time(r.get(21)), ((Number) r.get(22)).longValue()), (UUID) r.get(19)));
         Set<UUID> people = new HashSet<>();
@@ -435,7 +443,7 @@ public class TermService {
             ChargeView v = r.view();
             if (r.closedBy() == null) return v;
             return new ChargeView(v.id(), v.pupilId(), v.pupilName(), v.admissionNumber(), v.className(), v.branchId(), v.branchName(), v.loanId(),
-                    v.loanNumber(), v.assetCode(), v.assetName(), v.kind(), v.amount(), v.currency(), v.description(), v.status(), v.paidOn(),
+                    v.loanNumber(), v.assetCode(), v.assetName(), v.kind(), v.amount(), v.currency(), v.description(), v.raisedOn(), v.status(), v.paidOn(),
                     v.receiptReference(), v.waivedReason(), names.get(r.closedBy()), v.closedAt(), v.createdAt(), v.version());
         }).toList();
     }

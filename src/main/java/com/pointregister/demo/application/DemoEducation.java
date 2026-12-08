@@ -31,6 +31,8 @@ class DemoEducation {
             "Fiifi", "Esi", "Nana", "Akua", "Selorm", "Dzifa", "Elikem", "Mawuli", "Ibrahim", "Fatima", "Issah", "Hawa", "Nii", "Naa", "Kekeli", "Edem"};
     private static final String[] LAST = {"Mensah", "Owusu", "Boateng", "Asante", "Agyeman", "Osei", "Quaye", "Amoah", "Tetteh", "Addo", "Ansah",
             "Darko", "Appiah", "Sarpong", "Danso", "Bonsu", "Kuffour", "Nkansah", "Adjei", "Gyamfi", "Fosu", "Acheampong", "Yeboah", "Ofori"};
+    private static final String[] ADULTS = {"Comfort", "Emmanuel", "Grace", "Samuel", "Joyce", "Isaac", "Mercy", "Daniel", "Gifty", "Francis",
+            "Beatrice", "Stephen", "Vida", "Joseph", "Rita", "Kwaku", "Patience", "Ebenezer", "Agnes", "Seth", "Felicia", "Prosper", "Mabel"};
     private static final String[] CLASSES = {"JHS 1", "JHS 2", "JHS 3"};
     private static final String[] SUBJECTS = {"Mathematics", "English Language", "Integrated Science"};
 
@@ -98,14 +100,20 @@ class DemoEducation {
         // ---- pupils: 20 a class at each school
         d.as("owner", () -> {
             int n = 0;
+            Set<String> used = new HashSet<>();
             for (School s : schools) {
                 for (String cls : CLASSES) {
                     for (int i = 0; i < 20; i++) {
                         int k = n++;
-                        String name = FIRST[(k * 7 + i) % FIRST.length] + " " + LAST[(k * 5 + i * 3) % LAST.length];
+                        // no two pupils of the pilot share a name; the guardian shares the pupil's family name
+                        int j = k * 13;
+                        while (!used.add(FIRST[j % FIRST.length] + " " + LAST[(j / FIRST.length + j * 5) % LAST.length])) j++;
+                        String family = LAST[(j / FIRST.length + j * 5) % LAST.length];
+                        String name = FIRST[j % FIRST.length] + " " + family;
+                        String guardian = ADULTS[(k * 7 + 3) % ADULTS.length] + " " + family;
                         String number = s.prefix + "/" + (y - (cls.charAt(4) - '1')) % 100 + "/" + String.format("%04d", k + 1);
                         c.run("pupil", () -> s.byClass.computeIfAbsent(cls, x -> new ArrayList<>()).add(pupils.create(new PupilService.PupilIn(s.branch,
-                                number, name, cls, "Guardian of " + name.split(" ")[0], "024 " + (3100000 + k * 137) % 10000000, null)).id()));
+                                number, name, cls, guardian, "024 " + (3100000 + k * 137) % 10000000, null)).id()));
                     }
                 }
             }

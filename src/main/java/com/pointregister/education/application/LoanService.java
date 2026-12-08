@@ -72,9 +72,14 @@ public class LoanService {
         this.access = access;
     }
 
-    /** {@code daysLate}: past the due day, to the day it came back or today; {@code overdue}: still out and late. */
+    /**
+     * {@code daysLate}: past the due day, to the day it came back or today; {@code overdue}: still out and late;
+     * {@code assetCurrency}: the asset's (a charge's by default); {@code copiesLeft}: a set's copies on the shelf now (null
+     * for a single asset).
+     */
     public record LoanView(UUID id, String number, UUID pupilId, String pupilName, String admissionNumber, String className, UUID branchId,
-                           String branchName, UUID assetId, String assetCode, String assetName, String category, boolean set, UUID termId,
+                           String branchName, UUID assetId, String assetCode, String assetName, String category, boolean set,
+                           String assetCurrency, Integer copiesLeft, UUID termId,
                            String termName, int quantity, LocalDate lentOn, LocalDate dueOn, PupilLoan.Status status, LocalDate returnedOn,
                            Integer returnedQuantity, String conditionBack, int daysLate, boolean overdue, String lentByName, String receivedByName,
                            String note, String returnNote, long version) {
@@ -146,9 +151,10 @@ public class LoanService {
     }
 
     /**
-     * {@code GET /education/loanable?branchId=&sector=&q=}: the school's Education assets that can be lent now (on the
-     * register, not held by a member; a single one not out, a set with copies left), at most 50, sets first; none when
-     * the sector switcher is on another sector.
+     * {@code GET /education/loanable?branchId=&sector=&q=}: the Education assets that can be lent now (on the register,
+     * not held by a member; a single one not out, a set with copies left), at most 50, sets first; with {@code branchId},
+     * those of that school itself (not its sub-branches: a loan is from the pupil's own school); none when the sector
+     * switcher is on another sector.
      */
     public List<Loanable> loanable(UUID branchId, String sector, String q) {
         scope.require(FEATURE, "Pupil loans");
@@ -166,11 +172,13 @@ public class LoanService {
                         FROM asset a JOIN asset_category c ON c.id = a.category_id JOIN branch b ON b.id = a.branch_id
                         WHERE a.organisation_id = :org AND a.deleted_at IS NULL AND a.sector_code = 'EDUCATION'
                           AND a.status IN ('IN_USE', 'IN_STORE') AND a.custodian_membership_id IS NULL""" + where
+                        + (branchId == null ? "" : " AND a.branch_id = :school")
                         + (like == null ? "" : " AND (lower(coalesce(a.code, '')) LIKE :q OR lower(a.name) LIKE :q"
                         + " OR lower(coalesce(a.attributes ->> 'serial_number', '')) LIKE :q OR lower(coalesce(a.attributes ->> 'subject', '')) LIKE :q)")
                         + " ORDER BY (a.attributes ->> 'volumes' IS NULL), a.code NULLS LAST, a.name LIMIT 1000")
                 .param("org", CurrentUser.organisationId());
         p.forEach(query::param);
+        if (branchId != null) query.param("school", branchId);
         if (like != null) query.param("q", like);
         return query.list(r -> {
                     Integer copies = EduRules.copies(r.getString(7));
@@ -332,7 +340,8 @@ public class LoanService {
                         SELECT l.id, l.number, l.pupil_id, pu.full_name, pu.admission_number, pu.class_name, a.branch_id, b.name, a.id, a.code, a.name,
                                c.name, a.attributes ->> 'volumes', l.term_id, t.name, l.quantity, l.lent_on, l.due_on, l.status, l.returned_on,
                                l.returned_quantity, l.condition_back, l.lent_by_membership_id, l.received_by_membership_id, l.note, l.return_note,
-                               l.version
+                               l.version, a.currency,
+                               (SELECT coalesce(sum(o.quantity), 0) FROM edu_loan o WHERE o.asset_id = a.id AND o.status = 'OUT' AND o.deleted_at IS NULL)
                         FROM edu_loan l JOIN edu_pupil pu ON pu.id = l.pupil_id JOIN asset a ON a.id = l.asset_id
                              JOIN asset_category c ON c.id = a.category_id JOIN branch b ON b.id = a.branch_id
                              LEFT JOIN edu_term t ON t.id = l.term_id
@@ -354,13 +363,13 @@ public class LoanService {
         if (f.className() != null && !f.className().isBlank()) query.param("cls", f.className().strip().replaceAll("\\s+", " "));
         if (like != null) query.param("q", like);
         record Row(UUID id, String number, UUID pupil, String pupilName, String admission, String cls, UUID branch, String branchName, UUID asset,
-                   String code, String name, String category, boolean set, UUID term, String termName, int quantity, LocalDate lent, LocalDate due,
+                   String code, String name, String category, Integer copies, String currency, int out, UUID term, String termName, int quantity, LocalDate lent, LocalDate due,
                    String status, LocalDate returned, Integer back, String condition, UUID lentBy, UUID receivedBy, String note, String returnNote,
                    long version) {
         }
         List<Row> rows = query.list(r -> new Row((UUID) r.get(0), r.getString(1), (UUID) r.get(2), r.getString(3), r.getString(4), r.getString(5),
                 (UUID) r.get(6), r.getString(7), (UUID) r.get(8), r.getString(9), r.getString(10), r.getString(11),
-                EduRules.copies(r.getString(12)) != null, (UUID) r.get(13), r.getString(14), ((Number) r.get(15)).intValue(),
+                EduRules.copies(r.getString(12)), r.getString(27), ((Number) r.get(28)).intValue(), (UUID) r.get(13), r.getString(14), ((Number) r.get(15)).intValue(),
                 EduScope.date(r.get(16)), EduScope.date(r.get(17)), r.getString(18), EduScope.date(r.get(19)),
                 r.get(20) == null ? null : ((Number) r.get(20)).intValue(), r.getString(21), (UUID) r.get(22), (UUID) r.get(23), r.getString(24),
                 r.getString(25), ((Number) r.get(26)).longValue()));
@@ -376,7 +385,7 @@ public class LoanService {
             PupilLoan.Status s = PupilLoan.Status.valueOf(r.status());
             int late = EduRules.daysLate(r.due(), r.returned(), today);
             return new LoanView(r.id(), r.number(), r.pupil(), r.pupilName(), r.admission(), r.cls(), r.branch(), r.branchName(), r.asset(), r.code(),
-                    r.name(), r.category(), r.set(), r.term(), r.termName(), r.quantity(), r.lent(), r.due(), s, r.returned(), r.back(), r.condition(),
+                    r.name(), r.category(), r.copies() != null, r.currency(), EduRules.copiesLeft(r.copies(), r.out()), r.term(), r.termName(), r.quantity(), r.lent(), r.due(), s, r.returned(), r.back(), r.condition(),
                     s == PupilLoan.Status.LOST ? 0 : late, s == PupilLoan.Status.OUT && late > 0,
                     r.lentBy() == null ? null : names.get(r.lentBy()), r.receivedBy() == null ? null : names.get(r.receivedBy()), r.note(),
                     r.returnNote(), r.version());

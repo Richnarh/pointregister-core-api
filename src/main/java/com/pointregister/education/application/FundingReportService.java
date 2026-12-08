@@ -17,7 +17,7 @@ import java.util.*;
  * The funding report (FUNDING_REPORT): what each funding source (government, capitation grant, PTA, a donor, the
  * school's own funds) paid for, read from the register's {@code funding_source} and {@code donor_name} fields of the
  * Education assets still on the register. By source and donor: how many, their cost by currency, by school and by
- * category; assets with no source given are counted as "Not recorded". {@code from}/{@code to} keep the assets acquired
+ * category; assets with no funding source are counted as "Not recorded" (with their donor's name when one is given). {@code from}/{@code to} keep the assets acquired
  * in that period.
  */
 @Service
@@ -49,13 +49,15 @@ public class FundingReportService {
     }
 
     /**
-     * {@code GET /education/funding?branchId=&sector=&from=&to=}. 400 {@code PERIOD_INVALID}, {@code DATE_IN_FUTURE};
+     * {@code GET /education/funding?branchId=&sector=&from=&to=}: {@code from} not after today, {@code to} not before
+     * {@code from} (a {@code to} after today reaches today). 400 {@code PERIOD_INVALID}, {@code DATE_IN_FUTURE};
      * 404 {@code BRANCH_NOT_FOUND}.
      */
     public FundingReport report(UUID branchId, String sector, LocalDate from, LocalDate to) {
         scope.require(FEATURE, "Funding report");
         LocalDate today = AppTime.today();
         if (from != null) EduRules.notFuture(from, today, "The start of the period");
+        if (to != null && to.isAfter(today)) to = today;
         if (from != null && to != null && to.isBefore(from)) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "The period ends before it starts.", "PERIOD_INVALID");
         }

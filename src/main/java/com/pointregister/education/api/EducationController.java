@@ -207,7 +207,7 @@ public class EducationController {
 
     @GetMapping("/education/terms/{id}/returns")
     @PreAuthorize("@access.can('ASSET_VIEW')")
-    @Operation(summary = "The term's return desk (?branchId=&sector=&className=): by class, what is still out (latest first, at most 500) and "
+    @Operation(summary = "The term's return desk (?branchId=&sector=&className=): by class, what is still out (most days late first, then class and pupil; at most 500) and "
             + "the charges of its loans by status and currency")
     public ResponseEntity<ApiResponse<TermService.ReturnDesk>> returns(@PathVariable UUID id,
                                                                       @RequestParam(required = false) @Nullable UUID branchId,
