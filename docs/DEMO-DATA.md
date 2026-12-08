@@ -305,6 +305,17 @@ and shops around Sunyani, Techiman, Berekum and Dormaa with the customer's accou
 running, ending within the month, ended and overdue, thirteen recoveries asked for (some past due), twenty-one recovered and
 five lost (the recovered ones back in store with the twenty that never went out).
 
+The Energy pilot (`owner@energy.pilot.test`, Volta LPG and Power, Ho) has fuel stations at Ho, Kpando and Aflao (four
+pumps and three underground tanks each), two LPG bullets at each with their transfer lines, standby gensets, fire
+equipment, four tankers and sixty LPG cylinders (some at a school kitchen); their certificates (GSA calibrations of the
+pumps, NPA licences and fire certificates of the tanks, pressure tests, EPA permits and NPA licences of the bullets,
+EPA permits and insurance of the gensets, tanker insurance, pressure tests of forty cylinders and the lines, and a
+weights and measures seal on two pumps), a third of them renewed with the old one kept, some expiring within 60 days
+and some expired, each expiry also on the asset's tracked date; two HSE checklists (a forecourt walk and an LPG storage
+check) with a round on a tank at each station (monthly) and on each bullet (weekly or fortnightly), four months of
+their inspections with a few rounds left overdue; corrective actions from the failed items, most done within the
+week, the recent ones open and some past their date; and four actions raised on their own (one critical and overdue).
+
 ### Load-test organisations
 
 `DEMO_LOAD_ORGS` organisations (3 by default) named after made-up Ghanaian businesses with "(Load test)", each with

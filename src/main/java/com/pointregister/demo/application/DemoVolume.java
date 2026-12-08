@@ -405,6 +405,15 @@ class DemoVolume {
         if (c.equals("BATTERIES")) return new Profile(6_000, 90_000, 60, new String[]{"Narada 48 V battery bank", "Eltek rectifier shelf", "Huawei 48 V lithium battery"});
         if (c.equals("SOLAR")) return new Profile(15_000, 180_000, 240, new String[]{"Solar array, 6 kWp", "Victron inverter", "Solar charge controller"});
         if (c.equals("CUSTOMER_PREMISES")) return new Profile(300, 1_500, 48, new String[]{"Huawei HG8245H ONT", "TP-Link Archer router", "ZTE MF286D LTE router", "MultiChoice decoder"});
+        // the Energy pack's plant, fuel station equipment, tanks, cylinders and safety equipment
+        if (c.equals("TRANSFORMERS")) return new Profile(60_000, 900_000, 300, new String[]{"ABB 500 kVA transformer", "Schneider ring main unit", "Siemens 11 kV switchgear"});
+        if (c.equals("DISPENSERS")) return new Profile(45_000, 120_000, 120, new String[]{"Tokheim Quantium dispenser", "Gilbarco Encore pump", "Tatsuno Sunny dispenser"});
+        if (c.equals("UNDERGROUND_TANKS")) return new Profile(90_000, 260_000, 300, new String[]{"Underground tank, 45,000 litres", "Underground tank, 30,000 litres", "Double-wall tank, 50,000 litres"});
+        if (c.equals("STORAGE_TANKS")) return new Profile(300_000, 1_500_000, 360, new String[]{"LPG bullet, 50 t", "LPG bullet, 20 t", "Diesel day tank, 10,000 litres"});
+        if (c.equals("CYLINDERS")) return new Profile(450, 1_200, 120, new String[]{"12.5 kg LPG cylinder", "14.5 kg LPG cylinder", "6 kg LPG cylinder", "50 kg LPG cylinder"});
+        if (c.equals("PIPELINES")) return new Profile(20_000, 250_000, 300, new String[]{"LPG transfer line", "Fuel fill line", "Emergency shut-off valve", "Pressure relief valve"});
+        if (c.equals("SAFETY_EQUIPMENT")) return new Profile(500, 25_000, 60, new String[]{"9 kg dry powder extinguisher", "Foam trolley", "Fire hose reel", "Gas detector", "Spill kit"});
+        if (c.equals("TANKERS")) return new Profile(350_000, 900_000, 120, new String[]{"LPG bobtail", "Fuel tanker, 33,000 litres", "Water bowser"});
         // the Land pack's structures and boundary markers
         if (c.equals("STRUCTURES")) return new Profile(40_000, 600_000, 300, new String[]{"Perimeter wall", "Gatehouse", "Caretaker's lodge", "Borehole and tank stand", "Storage shed"});
         if (c.equals("BOUNDARY_MARKERS")) return new Profile(300, 2_500, 600, new String[]{"Concrete boundary pillar", "Survey beacon", "Corner pillar", "Signboard"});

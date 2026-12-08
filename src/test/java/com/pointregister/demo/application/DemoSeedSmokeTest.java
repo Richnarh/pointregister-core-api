@@ -98,6 +98,11 @@ class DemoSeedSmokeTest {
         assertThat(made.get("room checklists")).as("the Hospitality pilot's room checklists").isPositive();
         assertThat(made.get("paid damage")).as("the Hospitality pilot's guests' damage paid").isPositive();
         assertThat(made.get("htl_stock_entry")).as("the Hospitality pilot's linen counts").isPositive();
+        assertThat(made.get("compliance_certificate")).as("the Energy pilot's certificates").isPositive();
+        assertThat(made.get("renewed certificates")).as("the Energy pilot's renewals").isPositive();
+        assertThat(made.get("hse_round")).as("the Energy pilot's HSE rounds").isPositive();
+        assertThat(made.get("HSE inspections")).as("the Energy pilot's HSE inspections").isPositive();
+        assertThat(made.get("hse_action")).as("the Energy pilot's corrective actions").isPositive();
         assertThat(made.get("lowbed moves")).as("the Mining pilot's moves between pits").isPositive();
     }
 
@@ -126,7 +131,9 @@ class DemoSeedSmokeTest {
                     "farm stock:bio_group WHERE sector_code = 'AGRICULTURE'", "rack_mount", "eol_plan",
                     "customer equipment out:cpe_install WHERE status IN ('INSTALLED', 'RECOVERY_DUE')",
                     "customer equipment recovered:cpe_install WHERE status = 'RECOVERED'", "htl_room", "htl_damage", "htl_stock_entry",
-                    "room checklists:inspection WHERE context_type = 'HOSPITALITY_ROOM'", "paid damage:htl_damage WHERE status = 'PAID'"}) {
+                    "room checklists:inspection WHERE context_type = 'HOSPITALITY_ROOM'", "paid damage:htl_damage WHERE status = 'PAID'", "compliance_certificate", "hse_round", "hse_action",
+                    "renewed certificates:compliance_certificate WHERE replaced_by_id IS NOT NULL",
+                    "HSE inspections:inspection WHERE kind = 'HSE' AND status = 'COMPLETED'"}) {
                 String[] k = table.split(":");
                 String name = k.length == 2 ? k[1] : k[0];
                 try (ResultSet r = s.executeQuery("SELECT count(*) FROM " + name)) {
