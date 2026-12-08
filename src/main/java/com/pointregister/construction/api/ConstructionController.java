@@ -166,6 +166,13 @@ public class ConstructionController {
         return truncated(list.truncated()).body(ApiResponse.success("Hires retrieved successfully", HttpStatus.OK, list));
     }
 
+    @GetMapping("/construction/suppliers")
+    @PreAuthorize("@access.can('VENDOR_CONTRACT_MANAGE')")
+    @Operation(summary = "The open third parties plant can be hired from, lessors first (?q=), at most 200: for the hire form")
+    public ResponseEntity<ApiResponse<List<HireService.Supplier>>> suppliers(@RequestParam(required = false) @Nullable String q) {
+        return ResponseEntity.ok(ApiResponse.success("Suppliers retrieved successfully", HttpStatus.OK, hires.suppliers(q)));
+    }
+
     @GetMapping("/construction/hires/{id}")
     @PreAuthorize("@access.can('ASSET_VIEW')")
     @Operation(summary = "A hire")

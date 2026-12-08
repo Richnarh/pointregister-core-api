@@ -75,8 +75,12 @@ public class LogService {
 
     public enum GroupBy { ASSET, PROJECT, CATEGORY }
 
-    /** {@code utilisation}: worked of the hours logged (%); {@code availability}: worked and idle of the hours logged (%). */
-    public record UtilisationLine(UUID id, String label, int days, BigDecimal worked, BigDecimal idle, BigDecimal down, BigDecimal utilisation,
+    /**
+     * {@code kind}: what {@code id} is: ASSET (an own machine), HIRE (hired-in plant), PROJECT or CATEGORY; none on the
+     * total, nor on "No project" or the hired plant's category line. {@code utilisation}: worked of the hours logged (%);
+     * {@code availability}: worked and idle of the hours logged (%).
+     */
+    public record UtilisationLine(UUID id, String kind, String label, int days, BigDecimal worked, BigDecimal idle, BigDecimal down, BigDecimal utilisation,
                                   BigDecimal availability) {
     }
 
@@ -226,40 +230,44 @@ public class LogService {
                         });
             }
         }
-        record Acc(UUID id, String label, Set<LocalDate> days, BigDecimal[] h) {
+        record Acc(UUID id, String kind, String label, Set<LocalDate> days, BigDecimal[] h) {
         }
         Map<String, Acc> acc = new LinkedHashMap<>();
-        Acc total = new Acc(null, "All", new HashSet<>(), zeros());
+        Acc total = new Acc(null, null, "All", new HashSet<>(), zeros());
         for (LogView l : logs) {
             String key;
             UUID id;
+            String kind;
             String label;
             switch (by) {
                 case PROJECT -> {
                     id = l.projectId();
+                    kind = id == null ? null : "PROJECT";
                     key = String.valueOf(id);
                     label = l.projectCode() == null ? "No project" : l.projectCode();
                 }
                 case CATEGORY -> {
                     id = l.assetId() == null ? null : categoryIdOf.get(l.assetId());
+                    kind = id == null ? null : "CATEGORY";
                     key = String.valueOf(id);
                     label = l.assetId() == null ? "Hired plant" : categoryOf.getOrDefault(l.assetId(), "");
                 }
                 default -> {
                     id = l.assetId() != null ? l.assetId() : l.hireId();
+                    kind = l.assetId() != null ? "ASSET" : "HIRE";
                     key = String.valueOf(id);
                     label = (l.assetId() != null ? l.assetCode() : l.hireNumber()) + " " + l.machine();
                 }
             }
-            Acc a = acc.computeIfAbsent(key, k -> new Acc(id, label, new HashSet<>(), zeros()));
+            Acc a = acc.computeIfAbsent(key, k -> new Acc(id, kind, label, new HashSet<>(), zeros()));
             add(a.h(), l);
             a.days().add(l.logDate());
             add(total.h(), l);
             total.days().add(l.logDate());
         }
-        List<UtilisationLine> lines = acc.values().stream().map(a -> line(a.id(), a.label(), a.days().size(), a.h()))
+        List<UtilisationLine> lines = acc.values().stream().map(a -> line(a.id(), a.kind(), a.label(), a.days().size(), a.h()))
                 .sorted(Comparator.comparing(UtilisationLine::worked).reversed().thenComparing(UtilisationLine::label)).toList();
-        return new Utilisation(f, t, by, line(null, total.label(), total.days().size(), total.h()), lines);
+        return new Utilisation(f, t, by, line(null, null, total.label(), total.days().size(), total.h()), lines);
     }
 
     /**
@@ -310,7 +318,7 @@ public class LogService {
             }
         }
         return new ProjectRegister(projects.get(projectId), f, t, AppTime.now(), allocations, hired, cost, budget, remaining,
-                line(p.getId(), p.getCode(), days.size(), h));
+                line(p.getId(), "PROJECT", p.getCode(), days.size(), h));
     }
 
     // ---- inside
@@ -372,9 +380,9 @@ public class LogService {
         h[2] = h[2].add(l.downHours());
     }
 
-    private static UtilisationLine line(UUID id, String label, int days, BigDecimal[] h) {
+    private static UtilisationLine line(UUID id, String kind, String label, int days, BigDecimal[] h) {
         BigDecimal all = h[0].add(h[1]).add(h[2]);
-        return new UtilisationLine(id, label, days, h[0], h[1], h[2], ConRules.percent(h[0], all), ConRules.percent(h[0].add(h[1]), all));
+        return new UtilisationLine(id, kind, label, days, h[0], h[1], h[2], ConRules.percent(h[0], all), ConRules.percent(h[0].add(h[1]), all));
     }
 
     /** The log, its machine in reach; 404 {@code LOG_NOT_FOUND} otherwise. */

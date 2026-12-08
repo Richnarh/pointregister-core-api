@@ -6,6 +6,7 @@ import com.pointregister.exception.ApiError;
 import com.pointregister.factory.CrudService;
 import com.pointregister.factory.Pagination;
 import com.pointregister.movement.application.ThirdPartyService;
+import com.pointregister.movement.domain.ThirdParty;
 import com.pointregister.organisation.application.OrgCounters;
 import com.pointregister.records.PagedResult;
 import com.pointregister.utils.AppTime;
@@ -94,6 +95,25 @@ public class HireService {
         }
         List<HireView> shown = state == null ? all : all.stream().filter(h -> h.state() == state).toList();
         return new HireList(states, cost, all.size() >= ProjectService.MAX_ROWS, Pagination.page(shown, pageable));
+    }
+
+    public record Supplier(UUID id, String name, ThirdParty.Type type, String contactPerson, String phone) {
+    }
+
+    /**
+     * {@code GET /construction/suppliers?q=}: the open third parties plant can be hired from, lessors first, then by name;
+     * at most 200. For the hire form, so those who record hires need not manage third parties.
+     */
+    public List<Supplier> suppliers(String q) {
+        scope.require(FEATURE, "Plant hire");
+        String like = q == null || q.isBlank() ? null : "%" + q.strip().toLowerCase(Locale.ROOT).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+        var query = cs.sql("SELECT t.id, t.name, t.type, t.contact_person, t.phone FROM third_party t"
+                        + " WHERE t.organisation_id = :org AND t.deleted_at IS NULL AND t.active"
+                        + (like == null ? "" : " AND (lower(t.name) LIKE :q OR lower(coalesce(t.contact_person, '')) LIKE :q)")
+                        + " ORDER BY (t.type <> 'LESSOR'), lower(t.name) LIMIT 200")
+                .param("org", CurrentUser.organisationId());
+        if (like != null) query.param("q", like);
+        return query.list(r -> new Supplier((UUID) r.get(0), r.getString(1), ThirdParty.Type.valueOf(r.getString(2)), r.getString(3), r.getString(4)));
     }
 
     /** {@code GET /construction/hires/{id}}. 404 {@code HIRE_NOT_FOUND}. */

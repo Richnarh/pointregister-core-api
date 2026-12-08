@@ -6,6 +6,7 @@ import com.pointregister.asset.domain.Asset;
 import com.pointregister.catalogue.application.SectorFeatures;
 import com.pointregister.construction.domain.Allocation;
 import com.pointregister.construction.domain.Project;
+import com.pointregister.construction.domain.PlantHire;
 import com.pointregister.exception.ApiError;
 import com.pointregister.factory.CrudService;
 import com.pointregister.factory.Pagination;
@@ -55,10 +56,14 @@ public class ProjectService {
         this.statutory = statutory;
     }
 
-    /** {@code plantOn}: assets allocated now; {@code hiresOn}: hired-in plant on hire for it now. */
+    /**
+     * {@code plantOn}: assets allocated now; {@code hiresOn}: hired-in plant on hire for it now. {@code spent}: the plant
+     * cost so far (allocations at their rate, hires pro rata, to today or the day it closed) in the project's currency;
+     * {@code spentByCurrency}: the same by currency, with hires in other currencies (as in its register).
+     */
     public record ProjectView(UUID id, String code, String name, String clientName, String siteManager, UUID branchId, String branchName,
                               Project.Status status, LocalDate startsOn, LocalDate endsOn, LocalDate closedOn, BigDecimal plantBudget, String currency,
-                              String note, int plantOn, int hiresOn, long version) {
+                              String note, int plantOn, int hiresOn, BigDecimal spent, Map<String, BigDecimal> spentByCurrency, long version) {
     }
 
     public record ProjectList(Map<Project.Status, Integer> states, boolean truncated, PagedResult<ProjectView> projects) {
@@ -312,7 +317,8 @@ public class ProjectService {
 
     /**
      * {@code POST /construction/allocations/{id}/transfer}: from this project to another on a day (the day is the new
-     * project's). 400 {@code VERSION_REQUIRED}, {@code PROJECT_REQUIRED}, {@code DATE_IN_FUTURE}, {@code DATE_INVALID};
+     * project's; the rate is kept unless given, and must be given when the projects' currencies differ). 400
+     * {@code VERSION_REQUIRED}, {@code PROJECT_REQUIRED}, {@code DATE_IN_FUTURE}, {@code DATE_INVALID}, {@code RATE_REQUIRED};
      * 404 {@code ALLOCATION_NOT_FOUND}, {@code PROJECT_NOT_FOUND}; 409 {@code VERSION_CONFLICT},
      * {@code ALLOCATION_RELEASED}, {@code SAME_PROJECT}, {@code PROJECT_CLOSED}, {@code NOT_FIT_FOR_USE}.
      */
@@ -330,12 +336,17 @@ public class ProjectService {
         lock(a, in.version());
         if (to.getId().equals(a.getProjectId())) throw new ApiError(HttpStatus.CONFLICT, "It is on that project already.", "SAME_PROJECT");
         requireOpen(to);
+        Project from = cs.findById(Project.class, a.getProjectId()).orElseThrow();
+        // a rate is in its project's currency: one kept across currencies would be wrong
+        if (rate == null && a.getRatePerDay() != null && !Objects.equals(from.getCurrency(), to.getCurrency())) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "Give its rate a day in " + to.getCurrency() + ", the currency of " + to.getCode() + ".",
+                    "RATE_REQUIRED");
+        }
         BigDecimal keep = rate != null ? rate : a.getRatePerDay();
         if (!on.isAfter(a.getAllocatedOn())) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "It came to this project on " + a.getAllocatedOn()
                     + ": it can be transferred from the day after.", "DATE_INVALID");
         }
-        Project from = cs.findById(Project.class, a.getProjectId()).orElseThrow();
         releaseOne(a, on, note != null ? note : "Transferred to " + to.getCode());
         cs.flush();
         Allocation made = allocateOne(to, a.getAssetId(), on, keep, note != null ? note : "From " + from.getCode());
@@ -504,10 +515,59 @@ public class ProjectService {
         p.forEach(query::param);
         if (only != null) query.param("only", only);
         if (like != null) query.param("q", like);
-        return query.list(r -> new ProjectView((UUID) r.get(0), r.getString(1), r.getString(2), r.getString(3), r.getString(4), (UUID) r.get(5),
-                r.getString(6), Project.Status.valueOf(r.getString(7)), ConScope.date(r.get(8)), ConScope.date(r.get(9)), ConScope.date(r.get(10)),
-                ConScope.decimal(r.get(11)), r.getString(12), r.getString(13), ((Number) r.get(15)).intValue(), ((Number) r.get(16)).intValue(),
-                ((Number) r.get(14)).longValue()));
+        List<Object[]> found = query.list(r -> new Object[]{(UUID) r.get(0), r.getString(1), r.getString(2), r.getString(3), r.getString(4),
+                (UUID) r.get(5), r.getString(6), Project.Status.valueOf(r.getString(7)), ConScope.date(r.get(8)), ConScope.date(r.get(9)),
+                ConScope.date(r.get(10)), ConScope.decimal(r.get(11)), r.getString(12), r.getString(13), ((Number) r.get(15)).intValue(),
+                ((Number) r.get(16)).intValue(), ((Number) r.get(14)).longValue()});
+        Map<UUID, Map<String, BigDecimal>> spend = spend(found.stream().map(o -> (UUID) o[0]).toList(),
+                found.stream().collect(HashMap::new, (m, o) -> m.put((UUID) o[0], (LocalDate) o[10]), HashMap::putAll));
+        List<ProjectView> out = new ArrayList<>();
+        for (Object[] o : found) {
+            Map<String, BigDecimal> by = spend.getOrDefault((UUID) o[0], new TreeMap<>());
+            String currency = (String) o[12];
+            out.add(new ProjectView((UUID) o[0], (String) o[1], (String) o[2], (String) o[3], (String) o[4], (UUID) o[5], (String) o[6],
+                    (Project.Status) o[7], (LocalDate) o[8], (LocalDate) o[9], (LocalDate) o[10], (BigDecimal) o[11], currency, (String) o[13],
+                    (int) o[14], (int) o[15], by.getOrDefault(currency, BigDecimal.ZERO.setScale(2)), by, (long) o[16]));
+        }
+        return out;
+    }
+
+    /**
+     * Each project's plant cost so far by currency: its allocations at their rate (in the project's currency) and its
+     * hires pro rata (in theirs), to today or the day it closed.
+     */
+    private Map<UUID, Map<String, BigDecimal>> spend(List<UUID> ids, Map<UUID, LocalDate> closedOn) {
+        Map<UUID, Map<String, BigDecimal>> out = new HashMap<>();
+        if (ids.isEmpty()) return out;
+        LocalDate today = AppTime.today();
+        cs.sql("""
+                        SELECT x.project_id, x.allocated_on, x.released_on, x.rate_per_day, p.currency FROM con_allocation x
+                             JOIN con_project p ON p.id = x.project_id
+                        WHERE x.project_id IN (:ids) AND x.deleted_at IS NULL AND x.rate_per_day IS NOT NULL""")
+                .param("ids", ids).list(r -> {
+                    UUID project = (UUID) r.get(0);
+                    LocalDate end = closedOn.get(project) != null ? closedOn.get(project) : today;
+                    long days = ConRules.allocationDays(ConScope.date(r.get(1)), ConScope.date(r.get(2)), today, null, end);
+                    if (days > 0) {
+                        out.computeIfAbsent(project, k -> new TreeMap<>())
+                                .merge(r.getString(4), ConRules.allocationCost(ConScope.decimal(r.get(3)), days), BigDecimal::add);
+                    }
+                    return null;
+                });
+        cs.sql("""
+                        SELECT h.project_id, h.on_hire_on, h.off_hired_on, h.rate, h.rate_unit, h.currency FROM con_hire h
+                        WHERE h.project_id IN (:ids) AND h.deleted_at IS NULL""")
+                .param("ids", ids).list(r -> {
+                    UUID project = (UUID) r.get(0);
+                    LocalDate end = closedOn.get(project) != null ? closedOn.get(project) : today;
+                    long days = ConRules.daysIn(ConScope.date(r.get(1)), ConScope.date(r.get(2)), today, null, end);
+                    if (days > 0) {
+                        out.computeIfAbsent(project, k -> new TreeMap<>()).merge(r.getString(5),
+                                ConRules.hireCost(ConScope.decimal(r.get(3)), PlantHire.RateUnit.valueOf(r.getString(4)), days), BigDecimal::add);
+                    }
+                    return null;
+                });
+        return out;
     }
 
     private List<ProjectView> rowsOf(List<UUID> ids) {

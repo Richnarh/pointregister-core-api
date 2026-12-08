@@ -28,7 +28,7 @@ import java.util.*;
 @Transactional(readOnly = true)
 public class StatutoryService {
     static final String FEATURE = "STATUTORY_INSPECTIONS";
-    private static final Set<String> CLEARABLE = Set.of("inspectionBody", "certificateNumber", "note");
+    private static final Set<String> CLEARABLE = Set.of("inspectionBody", "certificateNumber", "defects", "note");
 
     private final CrudService cs;
     private final ConScope scope;
@@ -40,7 +40,11 @@ public class StatutoryService {
         this.ledger = ledger;
     }
 
-    /** {@code latest}: the latest of its kind for the asset (its {@code state} stands); {@code daysLeft}: to the next due (negative: overdue). */
+    /**
+     * {@code latest}: the latest of its kind for the asset. {@code state} is that latest record's standing (VALID, DUE_SOON,
+     * OVERDUE or FAILED); an older record was replaced and has none (left out of the response). {@code daysLeft}: to the
+     * next due (negative: overdue).
+     */
     public record StatutoryView(UUID id, UUID assetId, String assetCode, String assetName, String category, UUID branchId, String branchName,
                                 StatutoryInspection.Kind kind, LocalDate inspectedOn, LocalDate nextDueOn, StatutoryInspection.Result result,
                                 String inspectorName, String inspectionBody, String certificateNumber, String defects, String note, boolean latest,
@@ -56,7 +60,7 @@ public class StatutoryService {
                               String inspectorName, String inspectionBody, String certificateNumber, String defects, String note) {
     }
 
-    /** A correction: only what is sent changes; {@code clear} empties inspectionBody, certificateNumber or note. */
+    /** A correction: only what is sent changes; {@code clear} empties inspectionBody, certificateNumber, defects (a pass only) or note. */
     public record StatutoryChangeIn(Long version, LocalDate nextDueOn, StatutoryInspection.Result result, String inspectorName, String inspectionBody,
                                     String certificateNumber, String defects, String note, List<String> clear) {
     }
@@ -64,6 +68,8 @@ public class StatutoryService {
     /**
      * {@code GET /construction/statutory}: the latest of each kind of each asset by default ({@code all=true}: every
      * record), soonest due first; by kind, state, asset, {@code q} (asset code or name, certificate) and the switchers.
+     * {@code state} and the {@code states} counts are of the latest records only (older ones have no state), also with
+     * {@code all=true}.
      */
     public StatutoryList list(StatutoryInspection.Kind kind, ConRules.StatutoryState state, UUID assetId, boolean all, String q, UUID branchId,
                               String sector, Pageable pageable) {
@@ -144,7 +150,8 @@ public class StatutoryService {
             throw new ApiError(HttpStatus.CONFLICT, "This was changed by someone else. Reload it and try again.", "VERSION_CONFLICT");
         }
         StatutoryInspection.Result result = in.result() != null ? in.result() : s.getResult();
-        String defects = defects(result, defectsIn != null ? defectsIn : s.getDefects());
+        // defects cleared: only a pass may have none (400 DEFECTS_REQUIRED otherwise)
+        String defects = defects(result, clear.contains("defects") ? null : defectsIn != null ? defectsIn : s.getDefects());
         if (in.nextDueOn() != null) s.setNextDueOn(ConRules.nextDue(s.getKind(), s.getInspectedOn(), in.nextDueOn()));
         s.setResult(result);
         s.setDefects(defects);
@@ -235,7 +242,7 @@ public class StatutoryService {
             LocalDate due = ConScope.date(r.get(9));
             return new StatutoryView((UUID) r.get(0), (UUID) r.get(1), r.getString(2), r.getString(3), r.getString(4), (UUID) r.get(5), r.getString(6), k,
                     ConScope.date(r.get(8)), due, result, r.getString(11), r.getString(12), r.getString(13), r.getString(14), r.getString(15),
-                    Boolean.TRUE.equals(r.get(17)), ConRules.statutoryState(k, result, due, today),
+                    Boolean.TRUE.equals(r.get(17)), Boolean.TRUE.equals(r.get(17)) ? ConRules.statutoryState(k, result, due, today) : null,
                     java.time.temporal.ChronoUnit.DAYS.between(today, due), ((Number) r.get(16)).longValue());
         });
     }

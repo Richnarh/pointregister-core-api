@@ -283,15 +283,19 @@ class DemoConstruction {
         return BigDecimal.valueOf(v).setScale(1, java.math.RoundingMode.HALF_UP);
     }
 
-    /** Attributes: whole numbers as numbers, decimals as numbers, the rest as text. */
+    /** The template's number fields (INTEGER and DECIMAL); every other field is text, even when it is all digits (a model "320"). */
+    private static final Set<String> NUMBERS = Set.of("year_of_manufacture", "operating_weight_t", "safe_working_load_t", "engine_hours", "odometer_km",
+            "quantity", "internal_rate", "daily_rate");
+
+    /** Attributes: the number fields as numbers (whole or decimal), the rest as text. */
     private static ObjectNode a(String... kv) {
         ObjectNode o = JsonNodeFactory.instance.objectNode();
         for (int i = 0; i + 1 < kv.length; i += 2) {
             String v = kv[i + 1];
             if (v == null) continue;
-            if (v.matches("[0-9]{1,9}")) o.put(kv[i], Integer.parseInt(v));
-            else if (v.matches("[0-9]+\\.[0-9]+")) o.put(kv[i], new BigDecimal(v));
-            else o.put(kv[i], v);
+            if (!NUMBERS.contains(kv[i])) o.put(kv[i], v);
+            else if (v.matches("[0-9]{1,9}")) o.put(kv[i], Integer.parseInt(v));
+            else o.put(kv[i], new BigDecimal(v));
         }
         return o;
     }
