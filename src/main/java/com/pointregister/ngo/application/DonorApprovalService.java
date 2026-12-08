@@ -87,12 +87,12 @@ public class DonorApprovalService {
 
     /**
      * {@code GET /ngo/donor-approvals}: newest first, with how many are in each status; by grant, status, asset and
-     * {@code q} (number, reference, approver).
+     * {@code q} (number, reference, approver); with the branch or sector switcher, those covering assets there.
      */
-    public ApprovalList list(UUID grantId, DonorApproval.Status status, UUID assetId, String q, Pageable pageable) {
+    public ApprovalList list(UUID grantId, DonorApproval.Status status, UUID assetId, String q, UUID branchId, String sector, Pageable pageable) {
         scope.require(FEATURE, "Donor-approved disposal");
         if (assetId != null) ledger.reachable(assetId);
-        List<ApprovalView> all = rows(grantId, assetId, q, null).stream().filter(a -> !a.assets().isEmpty()).toList();
+        List<ApprovalView> all = rows(grantId, assetId, q, null, branchId, sector).stream().filter(a -> !a.assets().isEmpty()).toList();
         Map<DonorApproval.Status, Integer> states = new EnumMap<>(DonorApproval.Status.class);
         for (DonorApproval.Status s : DonorApproval.Status.values()) states.put(s, 0);
         all.forEach(a -> states.merge(a.status(), 1, Integer::sum));
@@ -221,8 +221,12 @@ public class DonorApprovalService {
 
     // ---- inside
 
-    private List<ApprovalView> rows(UUID grantId, UUID assetId, String q, UUID only) {
+    private List<ApprovalView> rows(UUID grantId, UUID assetId, String q, UUID only, UUID branchId, String sector) {
         String like = GrantService.like(q);
+        Map<String, Object> p = new HashMap<>();
+        boolean switched = branchId != null || (sector != null && !sector.isBlank());
+        String within = switched ? " AND EXISTS (SELECT 1 FROM donor_approval_asset y JOIN asset a ON a.id = y.asset_id"
+                + " WHERE y.approval_id = d.id AND y.deleted_at IS NULL" + scope.scope(branchId, sector, p) + ")" : "";
         var query = cs.sql("""
                         SELECT d.id, d.number, d.grant_id, g.number, dn.name, d.purpose, d.status, d.requested_on, d.request_note, d.approver_name,
                                d.decided_on, d.reference, d.decision_note, d.recorded_by_membership_id, d.recorded_at, d.version
@@ -231,10 +235,12 @@ public class DonorApprovalService {
                         + (only == null ? "" : " AND d.id = :only")
                         + (grantId == null ? "" : " AND d.grant_id = :grant")
                         + (assetId == null ? "" : " AND EXISTS (SELECT 1 FROM donor_approval_asset x WHERE x.approval_id = d.id AND x.asset_id = :asset)")
+                        + within
                         + (like == null ? "" : " AND (lower(d.number) LIKE :q OR lower(coalesce(d.reference, '')) LIKE :q"
                         + " OR lower(coalesce(d.approver_name, '')) LIKE :q OR lower(g.number) LIKE :q)")
                         + " ORDER BY d.requested_on DESC, d.number DESC LIMIT " + GrantService.MAX_ROWS)
                 .param("org", CurrentUser.organisationId());
+        p.forEach(query::param);
         if (only != null) query.param("only", only);
         if (grantId != null) query.param("grant", grantId);
         if (assetId != null) query.param("asset", assetId);
@@ -274,13 +280,13 @@ public class DonorApprovalService {
     }
 
     private ApprovalView view(UUID id) {
-        return rows(null, null, null, id).getFirst();
+        return rows(null, null, null, id, null, null).getFirst();
     }
 
     /** The approval; 404 {@code APPROVAL_NOT_FOUND} otherwise, or when none of its assets is in reach. */
     private DonorApproval entity(UUID id) {
         DonorApproval d = cs.findById(DonorApproval.class, id).filter(x -> x.getDeletedAt() == null).orElse(null);
-        if (d == null || rows(null, null, null, id).getFirst().assets().isEmpty()) {
+        if (d == null || rows(null, null, null, id, null, null).getFirst().assets().isEmpty()) {
             throw new ApiError(HttpStatus.NOT_FOUND, "Donor approval not found", "APPROVAL_NOT_FOUND");
         }
         return d;

@@ -103,6 +103,14 @@ class NgoScope {
         return w.toString();
     }
 
+    /** The sector switcher's code, checked against the member's sector reach (404 otherwise); null when not given. */
+    String sectorCode(String sector) {
+        if (sector == null || sector.isBlank()) return null;
+        String code = sector.strip().toUpperCase(Locale.ROOT);
+        access.requireSector(code);
+        return code;
+    }
+
     /** Whether the signed-in member's role has the permission. */
     boolean can(String permission) {
         return access.can(permission);

@@ -147,10 +147,15 @@ public class AssetLedger {
         if (found.isEmpty()) return;
         AssetHold.Held first = found.getFirst();
         String what = first.kind().toLowerCase(Locale.ROOT).replace('_', ' ');
+        boolean oneKind = found.stream().allMatch(h -> Objects.equals(h.kind(), first.kind()));
+        long n = found.stream().map(AssetHold.Held::assetId).distinct().count();
+        String assets = n == 1 ? "This asset is" : n + " of these assets are";
         String message = found.size() == 1 && first.message() != null ? first.message()
                 : found.size() == 1
                 ? "This asset is held by " + what + (first.reference() == null ? "" : " " + first.reference()) + " until it closes."
-                : found.size() + " of these assets are held by open movements, stock-takes or exits.";
+                // several holds of one kind (a donor's approval, a data wipe ...): say which, with the first one's own words
+                : oneKind ? assets + " held by " + what + (first.message() != null ? ", for example: " + first.message() : ".")
+                : assets + " held by open movements, stock-takes or exits.";
         List<Map<String, Object>> data = found.stream().map(h -> {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("assetId", h.assetId());

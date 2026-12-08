@@ -76,25 +76,30 @@ public class NgoController {
 
     @GetMapping("/ngo/donors/{id}/report")
     @PreAuthorize("@access.can('REPORT_VIEW')")
-    @Operation(summary = "A donor's report: each grant's budget, spend, assets bought, assets that left and approvals pending (?from=&to=)")
+    @Operation(summary = "A donor's report: each grant's budget, spend, assets bought, assets that left and approvals pending (?from=&to=&branchId=&sector=; "
+            + "with the switchers, only grants that paid for assets in that scope)")
     public ResponseEntity<ApiResponse<DonorReportService.DonorReport>> donorReport(@PathVariable UUID id,
                                                                                   @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate from,
-                                                                                  @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate to) {
-        return ResponseEntity.ok(ApiResponse.success("Report retrieved successfully", HttpStatus.OK, reports.donor(id, from, to)));
+                                                                                  @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate to,
+                                                                                  @RequestParam(required = false) @Nullable UUID branchId,
+                                                                                  @RequestParam(required = false) @Nullable String sector) {
+        return ResponseEntity.ok(ApiResponse.success("Report retrieved successfully", HttpStatus.OK, reports.donor(id, from, to, branchId, sector)));
     }
 
     // ---- grants
 
     @GetMapping("/ngo/grants")
     @PreAuthorize("@access.can('ASSET_VIEW')")
-    @Operation(summary = "Grants (?donorId=&state=ACTIVE|ENDING|ENDED|CLOSED&q=&page=&size=), active ones first by end date, with how many are "
-            + "in each state; ENDING: ends within 90 days")
+    @Operation(summary = "Grants (?donorId=&state=ACTIVE|ENDING|ENDED|CLOSED&q=&branchId=&sector=&page=&size=), active ones first by end date, with how many are "
+            + "in each state; ENDING: ends within 90 days; with the switchers, the grants that paid for assets there, their counts and totals there")
     public ResponseEntity<ApiResponse<GrantService.GrantList>> grants(@RequestParam(required = false) @Nullable UUID donorId,
                                                                      @RequestParam(required = false) NgoRules.@Nullable GrantState state,
                                                                      @RequestParam(required = false) @Nullable String q,
+                                                                     @RequestParam(required = false) @Nullable UUID branchId,
+                                                                     @RequestParam(required = false) @Nullable String sector,
                                                                      @RequestParam(defaultValue = "0") int page,
                                                                      @RequestParam(defaultValue = "25") int size) {
-        GrantService.GrantList list = grants.grants(donorId, state, q, Pagination.pageRequest(page, size, 200));
+        GrantService.GrantList list = grants.grants(donorId, state, q, branchId, sector, Pagination.pageRequest(page, size, 200));
         return truncated(list.truncated()).body(ApiResponse.success("Grants retrieved successfully", HttpStatus.OK, list));
     }
 
@@ -157,12 +162,14 @@ public class NgoController {
 
     @GetMapping("/ngo/grants/{id}/report")
     @PreAuthorize("@access.can('REPORT_VIEW')")
-    @Operation(summary = "A grant's donor report (?from=&to=, the grant's start to today by default): its assets, spend against the budget, "
+    @Operation(summary = "A grant's donor report (?from=&to=, the grant's start to today by default; ?branchId=&sector= narrow it to those assets): its assets, spend against the budget, "
             + "assets bought and left in the period, the donor's approvals")
     public ResponseEntity<ApiResponse<DonorReportService.GrantReport>> grantReport(@PathVariable UUID id,
                                                                                   @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate from,
-                                                                                  @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate to) {
-        return ResponseEntity.ok(ApiResponse.success("Report retrieved successfully", HttpStatus.OK, reports.grant(id, from, to)));
+                                                                                  @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate to,
+                                                                                  @RequestParam(required = false) @Nullable UUID branchId,
+                                                                                  @RequestParam(required = false) @Nullable String sector) {
+        return ResponseEntity.ok(ApiResponse.success("Report retrieved successfully", HttpStatus.OK, reports.grant(id, from, to, branchId, sector)));
     }
 
     @PatchMapping("/ngo/grant-assets/{id}")
@@ -191,14 +198,17 @@ public class NgoController {
 
     @GetMapping("/ngo/donor-approvals")
     @PreAuthorize("@access.can('ASSET_VIEW')")
-    @Operation(summary = "The donor's approvals (?grantId=&status=REQUESTED|APPROVED|REFUSED|WITHDRAWN&assetId=&q=&page=&size=), newest first")
+    @Operation(summary = "The donor's approvals (?grantId=&status=REQUESTED|APPROVED|REFUSED|WITHDRAWN&assetId=&q=&branchId=&sector=&page=&size=), newest first; "
+            + "with the switchers, those covering assets there")
     public ResponseEntity<ApiResponse<DonorApprovalService.ApprovalList>> approvals(@RequestParam(required = false) @Nullable UUID grantId,
                                                                                   @RequestParam(required = false) DonorApproval.@Nullable Status status,
                                                                                   @RequestParam(required = false) @Nullable UUID assetId,
                                                                                   @RequestParam(required = false) @Nullable String q,
+                                                                                  @RequestParam(required = false) @Nullable UUID branchId,
+                                                                                  @RequestParam(required = false) @Nullable String sector,
                                                                                   @RequestParam(defaultValue = "0") int page,
                                                                                   @RequestParam(defaultValue = "25") int size) {
-        DonorApprovalService.ApprovalList list = approvals.list(grantId, status, assetId, q, Pagination.pageRequest(page, size, 200));
+        DonorApprovalService.ApprovalList list = approvals.list(grantId, status, assetId, q, branchId, sector, Pagination.pageRequest(page, size, 200));
         return truncated(list.truncated()).body(ApiResponse.success("Approvals retrieved successfully", HttpStatus.OK, list));
     }
 
@@ -234,14 +244,16 @@ public class NgoController {
 
     @GetMapping("/ngo/handovers")
     @PreAuthorize("@access.can('ASSET_VIEW')")
-    @Operation(summary = "Project handovers (?status=DRAFT|COMPLETED|CANCELLED&grantId=&q=&branchId=&page=&size=), newest first")
+    @Operation(summary = "Project handovers (?status=DRAFT|COMPLETED|CANCELLED&grantId=&q=&branchId=&sector=&page=&size=), newest first; with the "
+            + "sector switcher, those holding assets of that sector")
     public ResponseEntity<ApiResponse<HandoverService.HandoverList>> handovers(@RequestParam(required = false) ProjectHandover.@Nullable Status status,
                                                                               @RequestParam(required = false) @Nullable UUID grantId,
                                                                               @RequestParam(required = false) @Nullable String q,
                                                                               @RequestParam(required = false) @Nullable UUID branchId,
+                                                                              @RequestParam(required = false) @Nullable String sector,
                                                                               @RequestParam(defaultValue = "0") int page,
                                                                               @RequestParam(defaultValue = "25") int size) {
-        HandoverService.HandoverList list = handovers.list(status, grantId, q, branchId, Pagination.pageRequest(page, size, 200));
+        HandoverService.HandoverList list = handovers.list(status, grantId, q, branchId, sector, Pagination.pageRequest(page, size, 200));
         return truncated(list.truncated()).body(ApiResponse.success("Handovers retrieved successfully", HttpStatus.OK, list));
     }
 

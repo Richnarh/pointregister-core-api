@@ -76,8 +76,10 @@ public class HandoverService {
         this.leaving = leaving;
     }
 
+    /** {@code grantId}, {@code grantNumber}: the grant that paid for the asset, if any. */
     public record ItemView(UUID id, UUID assetId, String code, String name, String category, String serialNumber, Asset.Status status,
-                           Asset.Condition currentCondition, String condition, String note, boolean withSomeone, boolean needsDonorApproval) {
+                           Asset.Condition currentCondition, String condition, String note, boolean withSomeone, boolean needsDonorApproval,
+                           UUID grantId, String grantNumber) {
     }
 
     /**
@@ -127,11 +129,20 @@ public class HandoverService {
 
     // ---- reading
 
-    /** {@code GET /ngo/handovers}: newest first, with how many are in each status; by status, grant, {@code q} and the branch switcher. */
-    public HandoverList list(ProjectHandover.Status status, UUID grantId, String q, UUID branchId, Pageable pageable) {
+    /**
+     * {@code GET /ngo/handovers}: newest first, with how many are in each status; by status, grant, {@code q}, the branch
+     * switcher and the sector switcher (those holding assets of the sector).
+     */
+    public HandoverList list(ProjectHandover.Status status, UUID grantId, String q, UUID branchId, String sector, Pageable pageable) {
         scope.require(FEATURE, "Project handover");
         Map<String, Object> p = new HashMap<>();
         String where = scope.scopeOn("h.branch_id", "NULL", true, branchId, null, p);
+        String sectorCode = scope.sectorCode(sector);
+        if (sectorCode != null) {
+            where += " AND EXISTS (SELECT 1 FROM project_handover_item si JOIN asset sa ON sa.id = si.asset_id"
+                    + " WHERE si.handover_id = h.id AND si.deleted_at IS NULL AND sa.sector_code = :switchSector)";
+            p.put("switchSector", sectorCode);
+        }
         String like = GrantService.like(q);
         var query = cs.sql("""
                         SELECT h.id, h.number, h.branch_id, b.name, g.number, h.recipient_type, h.recipient_name, h.planned_on, h.status, h.handed_on,
@@ -474,6 +485,9 @@ public class HandoverService {
         List<ItemView> all = cs.sql("""
                         SELECT i.id, a.id, a.code, a.name, c.name, a.attributes ->> 'serial_number', a.status, a.current_condition, i.condition, i.note,
                                a.custodian_membership_id IS NOT NULL, a.branch_id, a.sector_code,
+                               (SELECT l.grant_id FROM donor_grant_asset l WHERE l.asset_id = a.id AND l.deleted_at IS NULL LIMIT 1),
+                               (SELECT g.number FROM donor_grant_asset l JOIN donor_grant g ON g.id = l.grant_id
+                                WHERE l.asset_id = a.id AND l.deleted_at IS NULL LIMIT 1),
                                EXISTS (SELECT 1 FROM donor_grant_asset l WHERE l.asset_id = a.id AND l.deleted_at IS NULL AND l.needs_approval
                                        AND NOT EXISTS (SELECT 1 FROM donor_approval_asset x JOIN donor_approval d ON d.id = x.approval_id
                                                        WHERE x.asset_id = a.id AND d.grant_id = l.grant_id AND d.status = 'APPROVED'
@@ -486,7 +500,7 @@ public class HandoverService {
                     String cond = r.getString(7);
                     return new ItemView((UUID) r.get(0), (UUID) r.get(1), r.getString(2), r.getString(3), r.getString(4), r.getString(5),
                             Asset.Status.valueOf(r.getString(6)), cond == null ? null : Asset.Condition.valueOf(cond), r.getString(8), r.getString(9),
-                            Boolean.TRUE.equals(r.get(10)), Boolean.TRUE.equals(r.get(13)));
+                            Boolean.TRUE.equals(r.get(10)), Boolean.TRUE.equals(r.get(15)), (UUID) r.get(13), r.getString(14));
                 });
         int hidden = (int) all.stream().filter(Objects::isNull).count();
         List<ItemView> items = all.stream().filter(Objects::nonNull).toList();

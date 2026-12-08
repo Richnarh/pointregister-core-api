@@ -98,7 +98,8 @@ public class GrantService {
      * An asset a grant paid for. {@code funded}: the amount recorded, else the donor's share of the cost, in the asset's
      * currency; {@code approved}: the donor has approved its leaving.
      */
-    public record FundedAsset(UUID linkId, UUID grantId, String grantNumber, UUID assetId, String code, String name, String category, UUID branchId,
+    public record FundedAsset(UUID linkId, UUID grantId, String grantNumber, String donorName, String projectName, DonorGrant.TitleHolder titleHolder,
+                              UUID assetId, String code, String name, String category, UUID branchId,
                               String branchName, String locationName, Asset.Status status, Asset.Condition condition, LocalDate acquiredOn,
                               BigDecimal cost, String currency, BigDecimal sharePercent, BigDecimal fundedAmount, BigDecimal funded,
                               boolean needsApproval, boolean approved, String note, long version) {
@@ -211,11 +212,12 @@ public class GrantService {
 
     /**
      * {@code GET /ngo/grants}: soonest ending first, with how many are in each state; by donor, state and {@code q}
-     * (number, project, donor).
+     * (number, project, donor). With the branch or sector switcher, only the grants that paid for assets there, their
+     * counts and totals of those assets ({@code remaining} is then null: the budget is the whole grant's).
      */
-    public GrantList grants(UUID donorId, NgoRules.GrantState state, String q, Pageable pageable) {
+    public GrantList grants(UUID donorId, NgoRules.GrantState state, String q, UUID branchId, String sector, Pageable pageable) {
         scope.require(FEATURE, "Donor grants");
-        List<GrantView> all = grantRows(donorId, q, null);
+        List<GrantView> all = grantRows(donorId, q, null, branchId, sector);
         Map<NgoRules.GrantState, Integer> states = new EnumMap<>(NgoRules.GrantState.class);
         for (NgoRules.GrantState s : NgoRules.GrantState.values()) states.put(s, 0);
         all.forEach(g -> states.merge(g.state(), 1, Integer::sum));
@@ -493,8 +495,10 @@ public class GrantService {
                         SELECT l.id, l.grant_id, g.number, a.id, a.code, a.name, c.name, a.branch_id, b.name, lo.name, a.status, a.current_condition,
                                a.acquisition_date, a.acquisition_cost, a.currency, l.share_percent, l.funded_amount, l.needs_approval, l.note, l.version,
                                EXISTS (SELECT 1 FROM donor_approval_asset da JOIN donor_approval d ON d.id = da.approval_id
-                                       WHERE da.asset_id = a.id AND d.grant_id = l.grant_id AND d.status = 'APPROVED' AND d.deleted_at IS NULL)
-                        FROM donor_grant_asset l JOIN donor_grant g ON g.id = l.grant_id JOIN asset a ON a.id = l.asset_id
+                                       WHERE da.asset_id = a.id AND d.grant_id = l.grant_id AND d.status = 'APPROVED' AND d.deleted_at IS NULL),
+                               dn.name, g.project_name, g.title_holder
+                        FROM donor_grant_asset l JOIN donor_grant g ON g.id = l.grant_id JOIN donor dn ON dn.id = g.donor_id
+                             JOIN asset a ON a.id = l.asset_id
                              JOIN asset_category c ON c.id = a.category_id JOIN branch b ON b.id = a.branch_id
                              LEFT JOIN location lo ON lo.id = a.location_id
                         WHERE l.organisation_id = :org AND l.deleted_at IS NULL AND a.deleted_at IS NULL""" + where
@@ -514,7 +518,8 @@ public class GrantService {
             BigDecimal share = NgoScope.decimal(r.get(15));
             BigDecimal amount = NgoScope.decimal(r.get(16));
             String condition = r.getString(11);
-            return new FundedAsset((UUID) r.get(0), (UUID) r.get(1), r.getString(2), (UUID) r.get(3), r.getString(4), r.getString(5), r.getString(6),
+            return new FundedAsset((UUID) r.get(0), (UUID) r.get(1), r.getString(2), r.getString(21), r.getString(22),
+                    DonorGrant.TitleHolder.valueOf(r.getString(23)), (UUID) r.get(3), r.getString(4), r.getString(5), r.getString(6),
                     (UUID) r.get(7), r.getString(8), r.getString(9), Asset.Status.valueOf(r.getString(10)),
                     condition == null ? null : Asset.Condition.valueOf(condition), NgoScope.date(r.get(12)), cost, r.getString(14), share, amount,
                     NgoRules.funded(amount, share, cost), Boolean.TRUE.equals(r.get(17)), Boolean.TRUE.equals(r.get(20)), r.getString(18),
@@ -524,7 +529,7 @@ public class GrantService {
 
     // ---- inside
 
-    private List<GrantView> grantRows(UUID donorId, String q, UUID only) {
+    private List<GrantView> grantRows(UUID donorId, String q, UUID only, UUID branchId, String sector) {
         String like = like(q);
         var query = cs.sql("""
                         SELECT g.id, g.donor_id, d.name, g.number, g.project_name, g.currency, g.budget, g.starts_on, g.ends_on, g.title_holder,
@@ -551,7 +556,7 @@ public class GrantService {
         record Sum(int assets, BigDecimal funded, int other) {
         }
         Map<String, Object> p = new HashMap<>();
-        String where = scope.scope(null, null, p);
+        String where = scope.scope(branchId, sector, p);
         var sums = cs.sql("""
                         SELECT l.grant_id, count(*),
                                coalesce(sum(f.amount) FILTER (WHERE a.currency = g.currency), 0),
@@ -571,21 +576,34 @@ public class GrantService {
                         + " WHERE l.organisation_id = :org AND l.deleted_at IS NULL AND a.deleted_at IS NULL AND l.grant_id IN (:grants) GROUP BY l.grant_id")
                 .param("org", CurrentUser.organisationId()).param("grants", ids)
                 .list(r -> total.put((UUID) r.get(0), ((Number) r.get(1)).intValue()));
+        Map<UUID, Integer> reached = new HashMap<>();
+        boolean switched = branchId != null || (sector != null && !sector.isBlank());
+        if (switched) {
+            Map<String, Object> rp = new HashMap<>();
+            String inReach = scope.scope(null, null, rp);
+            var q2 = cs.sql("SELECT l.grant_id, count(*) FROM donor_grant_asset l JOIN asset a ON a.id = l.asset_id"
+                    + " WHERE l.organisation_id = :org AND l.deleted_at IS NULL AND a.deleted_at IS NULL AND l.grant_id IN (:grants)" + inReach
+                    + " GROUP BY l.grant_id").param("org", CurrentUser.organisationId()).param("grants", ids);
+            rp.forEach(q2::param);
+            q2.list(r -> reached.put((UUID) r.get(0), ((Number) r.get(1)).intValue()));
+        } else {
+            funded.forEach((k, v) -> reached.put(k, v.assets()));
+        }
         LocalDate today = AppTime.today();
         Sum none = new Sum(0, BigDecimal.ZERO.setScale(2), 0);
-        return rows.stream().map(r -> {
+        return rows.stream().filter(r -> !switched || funded.containsKey(r.id())).map(r -> {
             Sum of = funded.getOrDefault(r.id(), none);
             boolean closed = "CLOSED".equals(r.status());
             return new GrantView(r.id(), r.donor(), r.donorName(), r.number(), r.project(), r.currency(), r.budget(), r.starts(), r.ends(),
                     DonorGrant.TitleHolder.valueOf(r.holder()), r.needs(), DonorGrant.Status.valueOf(r.status()),
                     NgoRules.grantState(closed, r.ends(), today), r.closedAt(), r.note(), of.assets(), of.funded(),
-                    r.budget() == null ? null : r.budget().subtract(of.funded()), of.other(), Math.max(0, total.getOrDefault(r.id(), 0) - of.assets()),
+                    r.budget() == null || switched ? null : r.budget().subtract(of.funded()), of.other(), Math.max(0, total.getOrDefault(r.id(), 0) - reached.getOrDefault(r.id(), 0)),
                     r.version());
         }).toList();
     }
 
     private GrantView grantView(UUID id) {
-        return grantRows(null, null, id).getFirst();
+        return grantRows(null, null, id, null, null).getFirst();
     }
 
     private DonorView donorView(UUID id) {

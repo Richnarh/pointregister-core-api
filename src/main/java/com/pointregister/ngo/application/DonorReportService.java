@@ -74,21 +74,23 @@ public class DonorReportService {
     }
 
     /**
-     * {@code GET /ngo/grants/{id}/report?from=&to=}: the grant's own period up to today by default. 400
-     * {@code PERIOD_INVALID}; 404 {@code GRANT_NOT_FOUND}.
+     * {@code GET /ngo/grants/{id}/report?from=&to=&branchId=&sector=}: the grant's own period up to today by default;
+     * the switchers narrow it to the assets there (and the approvals covering them). 400 {@code PERIOD_INVALID}; 404
+     * {@code GRANT_NOT_FOUND}, {@code BRANCH_NOT_FOUND}.
      */
-    public GrantReport grant(UUID grantId, LocalDate from, LocalDate to) {
+    public GrantReport grant(UUID grantId, LocalDate from, LocalDate to, UUID branchId, String sector) {
         scope.require(FEATURE, "Donor reports");
         DonorGrant g = grants.grantEntity(grantId);
         LocalDate[] period = NgoRules.reportPeriod(from, to, g.getStartsOn(), AppTime.today());
-        return report(g, period[0], period[1]);
+        return report(g, period[0], period[1], branchId, sector);
     }
 
     /**
-     * {@code GET /ngo/donors/{id}/report?from=&to=}: each grant of the donor (from the earliest start up to today by
-     * default). 400 {@code PERIOD_INVALID}; 404 {@code DONOR_NOT_FOUND}.
+     * {@code GET /ngo/donors/{id}/report?from=&to=&branchId=&sector=}: each grant of the donor (from the earliest start
+     * up to today by default); with the switchers, only the grants that paid for assets there, their figures of those
+     * assets. 400 {@code PERIOD_INVALID}; 404 {@code DONOR_NOT_FOUND}, {@code BRANCH_NOT_FOUND}.
      */
-    public DonorReport donor(UUID donorId, LocalDate from, LocalDate to) {
+    public DonorReport donor(UUID donorId, LocalDate from, LocalDate to, UUID branchId, String sector) {
         scope.require(FEATURE, "Donor reports");
         GrantService.DonorView d = grants.donor(donorId);
         List<DonorGrant> of = DonorGrant.query(cs.getEm()).where(DonorGrant._donorId, d.id()).andWhereIsNull(DonorGrant._deletedAt).list();
@@ -96,7 +98,8 @@ public class DonorReportService {
         LocalDate[] period = NgoRules.reportPeriod(from, to, start, AppTime.today());
         List<GrantTotals> lines = new ArrayList<>();
         for (DonorGrant g : of.stream().sorted(Comparator.comparing(DonorGrant::getStartsOn).thenComparing(DonorGrant::getNumber)).toList()) {
-            GrantReport r = report(g, period[0], period[1]);
+            GrantReport r = report(g, period[0], period[1], branchId, sector);
+            if (r.assets() == 0 && switched(branchId, sector)) continue;
             int pending = (int) r.approvals().stream().filter(a -> a.status() == DonorApproval.Status.REQUESTED).count();
             lines.add(new GrantTotals(g.getId(), g.getNumber(), g.getProjectName(), g.getCurrency(), r.grant().state(), r.budget(), r.spent(), r.remaining(),
                     r.assets(), r.onRegister(), r.acquired().size(), r.left().size(), pending, r.hiddenAssets()));
@@ -104,9 +107,9 @@ public class DonorReportService {
         return new DonorReport(d.id(), d.name(), period[0], period[1], AppTime.now(), lines);
     }
 
-    private GrantReport report(DonorGrant g, LocalDate from, LocalDate to) {
+    private GrantReport report(DonorGrant g, LocalDate from, LocalDate to, UUID branchId, String sector) {
         GrantService.GrantView view = grants.grant(g.getId());
-        List<GrantService.FundedAsset> funded = grants.fundedRows(g.getId(), null, null, null, null, null);
+        List<GrantService.FundedAsset> funded = grants.fundedRows(g.getId(), null, null, null, branchId, sector);
         Map<UUID, UUID> custodians = new HashMap<>();
         if (!funded.isEmpty()) {
             cs.sql("SELECT id, custodian_membership_id FROM asset WHERE id IN (:ids) AND custodian_membership_id IS NOT NULL")
@@ -138,8 +141,13 @@ public class DonorReportService {
         List<ReportAsset> acquired = all.stream().filter(a -> a.asset().acquiredOn() != null && !a.asset().acquiredOn().isBefore(from)
                 && !a.asset().acquiredOn().isAfter(to)).toList();
         return new GrantReport(view, from, to, AppTime.now(), funded.size(), onRegister, spent, other, g.getBudget(),
-                g.getBudget() == null ? null : g.getBudget().subtract(spent), byCondition, byStatus, List.copyOf(byBranch.values()), all, acquired,
-                left(funded, from, to), approvals(g.getId(), from, to), view.hiddenAssets());
+                g.getBudget() == null || switched(branchId, sector) ? null : g.getBudget().subtract(spent), byCondition, byStatus, List.copyOf(byBranch.values()), all, acquired,
+                left(funded, from, to), approvals(g.getId(), from, to, branchId, sector), view.hiddenAssets());
+    }
+
+    /** Whether a switcher narrows the report (then {@code remaining} is null: the budget is the whole grant's). */
+    private static boolean switched(UUID branchId, String sector) {
+        return branchId != null || (sector != null && !sector.isBlank());
     }
 
     /** The funded assets in reach that left the register in the period, from their ledger. */
@@ -171,7 +179,7 @@ public class DonorReportService {
      * The donor's approvals of the grant asked for or answered in the period, with how many of their assets are in
      * reach; an approval with none in reach is left out (it cannot be opened either).
      */
-    private List<ApprovalLine> approvals(UUID grantId, LocalDate from, LocalDate to) {
+    private List<ApprovalLine> approvals(UUID grantId, LocalDate from, LocalDate to, UUID branchId, String sector) {
         record Row(UUID id, String number, String purpose, String status, LocalDate requested, LocalDate decided, String approver, String reference) {
         }
         List<Row> rows = cs.sql("""
@@ -184,14 +192,17 @@ public class DonorReportService {
                 .list(r -> new Row((UUID) r.get(0), r.getString(1), r.getString(2), r.getString(3), NgoScope.date(r.get(4)),
                         NgoScope.date(r.get(5)), r.getString(6), r.getString(7)));
         if (rows.isEmpty()) return List.of();
+        // the assets of each in reach and, with the switchers, there
         Map<UUID, Integer> inReach = new HashMap<>();
-        var reach = scope.reach();
-        cs.sql("""
-                        SELECT x.approval_id, a.branch_id, a.sector_code
+        Map<String, Object> p = new HashMap<>();
+        String where = scope.scope(branchId, sector, p);
+        var q = cs.sql("""
+                        SELECT x.approval_id, count(*)
                         FROM donor_approval_asset x JOIN asset a ON a.id = x.asset_id
-                        WHERE x.organisation_id = :org AND x.deleted_at IS NULL AND x.approval_id IN (:ids)""")
-                .param("org", CurrentUser.organisationId()).param("ids", rows.stream().map(Row::id).toList())
-                .list(r -> reach.test((UUID) r.get(1), r.getString(2)) ? inReach.merge((UUID) r.get(0), 1, Integer::sum) : 0);
+                        WHERE x.organisation_id = :org AND x.deleted_at IS NULL AND x.approval_id IN (:ids)""" + where + " GROUP BY x.approval_id")
+                .param("org", CurrentUser.organisationId()).param("ids", rows.stream().map(Row::id).toList());
+        p.forEach(q::param);
+        q.list(r -> inReach.put((UUID) r.get(0), ((Number) r.get(1)).intValue()));
         return rows.stream().filter(r -> inReach.containsKey(r.id()))
                 .map(r -> new ApprovalLine(r.id(), r.number(), DonorApproval.Purpose.valueOf(r.purpose()), DonorApproval.Status.valueOf(r.status()),
                         r.requested(), r.decided(), r.approver(), r.reference(), inReach.get(r.id())))
