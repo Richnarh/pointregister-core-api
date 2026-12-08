@@ -135,6 +135,9 @@ class DemoSeedSmokeTest {
         assertThat(made.get("cleared leavers")).as("Ridgeview's cleared leavers").isPositive();
         assertThat(made.get("open clearances")).as("Ridgeview's open clearances").isPositive();
         assertThat(made.get("lost on clearance")).as("Ridgeview's assets lost by a leaver").isPositive();
+        for (String t : new String[]{"con_project", "con_allocation", "con_hire", "con_plant_log", "con_statutory", "overdue off-hires", "failed examinations"}) {
+            assertThat(made.get(t)).as("the Construction pilot's " + t).isPositive();
+        }
     }
 
     @Test
@@ -176,7 +179,10 @@ class DemoSeedSmokeTest {
                     "biz_request", "fulfilled requests:biz_request WHERE status = 'FULFILLED'", "biz_request_issue", "biz_policy",
                     "renewed policies:biz_policy WHERE renewed_from_id IS NOT NULL", "biz_policy_asset", "biz_claim",
                     "settled claims:biz_claim WHERE status = 'SETTLED'", "cleared leavers:biz_clearance WHERE status = 'CLEARED'",
-                    "open clearances:biz_clearance WHERE status = 'OPEN'", "lost on clearance:biz_clearance_item WHERE outcome = 'LOST'"}) {
+                    "open clearances:biz_clearance WHERE status = 'OPEN'", "lost on clearance:biz_clearance_item WHERE outcome = 'LOST'",
+                    "con_project", "con_allocation", "con_hire", "con_plant_log", "con_statutory",
+                    "overdue off-hires:con_hire WHERE status = 'ON_HIRE' AND expected_off_hire_on < CURRENT_DATE",
+                    "failed examinations:con_statutory WHERE result = 'FAIL'"}) {
                 String[] k = table.split(":");
                 String name = k.length == 2 ? k[1] : k[0];
                 try (ResultSet r = s.executeQuery("SELECT count(*) FROM " + name)) {

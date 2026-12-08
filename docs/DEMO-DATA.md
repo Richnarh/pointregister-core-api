@@ -406,6 +406,20 @@ copies). This term every class has its mathematics and English sets, eight JHS 3
 their own early return day for the mock exams), a pupil owes for a broken chair, and one JHS 1 pupil at each school
 has left after handing their books back.
 
+The Construction pilot (`owner@construction.pilot.test`, Meridian Civil Works, Tema) owns its plant: two excavators,
+a wheel loader, a grader, a roller, a mobile crane, a tower crane, a telehandler, two mixers, a generator, a compressor,
+three tippers, a site pick-up, scaffolding lots and a mobile tower, a lot of steel props, two cabins and a total station,
+each with its internal and hire-out rates. It has four projects: the Takoradi road rehabilitation and the Harbour View
+office block running (with their plant allocated; the Komatsu excavator transferred from the road to the office block's
+basement a month ago), a classroom block planned, and the Spintex warehouse completed six months ago with its plant
+released back to the yard. Plant hired in from two suppliers: a 130 t crane (weekly rate, off hired), a dozer (monthly,
+overdue for off-hire), a concrete pump (daily, due off in two days) and a lighting tower (no off-hire day yet). Four
+weeks of daily plant sheets (no Sundays) for the owned plant and the hired dozer, pump and lighting tower, with the CAT
+320 broken down for three days and the mobile crane mostly standing idle. Statutory examinations: the mobile crane
+passed, the tower crane passed with defects and is due again within the month, the telehandler failed ten days ago
+(it cannot go to another project until it passes), the compressor's pressure test, the generator's electrical test,
+and weekly scaffold inspections, lot B's last one overdue.
+
 ### Load-test organisations
 
 `DEMO_LOAD_ORGS` organisations (3 by default) named after made-up Ghanaian businesses with "(Load test)", each with

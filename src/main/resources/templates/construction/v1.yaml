@@ -1,0 +1,76 @@
+sector: CONSTRUCTION
+name: Construction and Contracting
+description: Building and civil contractors - plant and heavy equipment, formwork and scaffolding, site vehicles, tools, cabins and surveying instruments allocated to projects and sites; plant hired in and out, daily plant logs and utilisation, and the statutory examinations of lifting equipment and scaffolding.
+sortOrder: 190
+release: PILOT
+version: 1
+notes: First release
+features: [PROJECT_PLANT, PLANT_HIRE, PLANT_LOGS, STATUTORY_INSPECTIONS, BOOKINGS, INSPECTIONS, MAP]
+codePattern: "CON-{CAT}-{SEQ:5}"
+categories:
+  - code: PLANT
+    name: Plant and heavy equipment
+    children:
+      - {code: EARTHMOVING, name: "Earthmoving (excavators, loaders, dozers, graders)"}
+      - {code: LIFTING, name: Cranes and lifting equipment}
+      - {code: CONCRETE, name: "Concrete plant (mixers, pumps, vibrators)"}
+      - {code: COMPACTION, name: "Compaction (rollers, plate compactors)"}
+      - {code: POWER_AIR, name: Generators and compressors}
+  - code: ACCESS_FORMWORK
+    name: Formwork and scaffolding
+    children:
+      - {code: SCAFFOLDING, name: Scaffolding}
+      - {code: FORMWORK, name: Formwork and props}
+  - code: SITE_VEHICLES
+    name: Site vehicles
+    children:
+      - {code: TIPPERS, name: Tippers and trucks}
+      - {code: LIGHT_VEHICLES, name: Pick-ups and light vehicles}
+  - code: TOOLS
+    name: Tools
+    children:
+      - {code: POWER_TOOLS, name: Power tools}
+      - {code: HAND_TOOLS, name: Hand tools and kits}
+  - code: SITE_CABINS
+    name: Site cabins and containers
+  - code: SURVEYING
+    name: Surveying instruments
+  - code: SAFETY
+    name: Safety equipment
+fields:
+  - {key: make, label: Make, type: TEXT, validation: {maxLength: 60}, categories: [PLANT, SITE_VEHICLES, TOOLS, SURVEYING]}
+  - {key: model, label: Model, type: TEXT, validation: {maxLength: 60}, categories: [PLANT, SITE_VEHICLES, TOOLS, SURVEYING]}
+  - {key: serial_number, label: Serial or chassis number, type: TEXT, validation: {maxLength: 60}, categories: [PLANT, SITE_VEHICLES, TOOLS, SURVEYING, SITE_CABINS]}
+  - {key: year_of_manufacture, label: Year of manufacture, type: INTEGER, validation: {min: 1950, max: 2100}, categories: [PLANT, SITE_VEHICLES]}
+  - {key: operating_weight_t, label: Operating weight, type: DECIMAL, unit: t, validation: {min: 0}, categories: [EARTHMOVING, COMPACTION]}
+  - {key: safe_working_load_t, label: Safe working load, type: DECIMAL, unit: t, validation: {min: 0}, help: The rated load on the plate or certificate, categories: [LIFTING]}
+  - {key: capacity, label: Capacity, type: TEXT, validation: {maxLength: 40}, help: "Like 0.8 m3 bucket, 350 L drum or 100 kVA", categories: [EARTHMOVING, CONCRETE, POWER_AIR, TIPPERS]}
+  - {key: engine_hours, label: Engine hours, type: DECIMAL, unit: h, validation: {min: 0}, categories: [PLANT]}
+  - {key: odometer_km, label: Odometer, type: INTEGER, unit: km, validation: {min: 0}, categories: [SITE_VEHICLES]}
+  - {key: registration_number, label: Registration number, type: TEXT, validation: {maxLength: 20}, categories: [SITE_VEHICLES]}
+  - {key: insurance_expiry, label: Insurance expires, type: DATE, tracked: true, categories: [SITE_VEHICLES, EARTHMOVING, LIFTING]}
+  - {key: quantity, label: Quantity, type: INTEGER, validation: {min: 1}, help: "A lot of identical pieces (500 scaffold tubes, 120 props) is one asset", categories: [ACCESS_FORMWORK, HAND_TOOLS, SAFETY]}
+  - {key: size, label: Size, type: TEXT, validation: {maxLength: 40}, help: Like 20 ft or 3 m, categories: [ACCESS_FORMWORK, SITE_CABINS]}
+  - {key: internal_rate, label: Internal rate a day, type: DECIMAL, unit: GHS, validation: {min: 0}, help: What a project is charged for a day of it, categories: [PLANT, ACCESS_FORMWORK, SITE_VEHICLES, TOOLS, SITE_CABINS, SURVEYING]}
+  - {key: daily_rate, label: Hire-out rate a day, type: DECIMAL, unit: GHS, validation: {min: 0}, help: What another contractor pays a day, categories: [PLANT, ACCESS_FORMWORK, SITE_VEHICLES, SITE_CABINS]}
+  - {key: calibration_due, label: Next calibration, type: DATE, tracked: true, categories: [SURVEYING]}
+evidenceRules:
+  - {event: REGISTERED, kind: PHOTO, count: 1, description: A photo of the machine with its plate or the lot}
+maintenancePlans:
+  - name: Plant service every 250 hours
+    type: PREVENTIVE
+    categories: [EARTHMOVING, LIFTING, COMPACTION, POWER_AIR]
+    meter: engine_hours
+    interval: 250
+    tasks: [Change the engine oil and filters, Grease every point, Check the hydraulics for leaks, Check the tracks or tyres]
+  - name: Tipper service
+    type: PREVENTIVE
+    categories: [TIPPERS]
+    months: 3
+    tasks: [Change the engine oil and filter, Check the brakes and the tipping gear, Check the tyres]
+  - name: Surveying instrument check
+    type: INSPECTION
+    categories: [SURVEYING]
+    months: 6
+    tasks: [Collimation checked, Batteries and charger, Tripod and case intact]
+reports: [register, by-branch, by-location, by-custodian, audit-pack, missing]

@@ -52,6 +52,8 @@ public class SectorFeatures {
             "CERTIFICATES", "HSE_INSPECTIONS",
             // Education
             "PUPIL_LOANS", "TERM_RETURNS", "FUNDING_REPORT",
+            // Construction and Contracting
+            "PROJECT_PLANT", "PLANT_HIRE", "PLANT_LOGS", "STATUTORY_INSPECTIONS",
             // Telecom and ICT Infrastructure
             "RACK_POSITIONS", "CUSTOMER_EQUIPMENT", "END_OF_LIFE",
             // General Business
