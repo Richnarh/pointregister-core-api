@@ -122,12 +122,16 @@ public class InsuranceService {
                               String note) {
     }
 
-    /** {@code daysOpen}: from lodging to today while open, else null. */
+    /**
+     * {@code daysOpen}: from lodging to today while open, else null. {@code excess} is in {@code policyCurrency} (the
+     * policy's); the claim's amounts are in {@code currency}.
+     */
     public record ClaimView(UUID id, String number, UUID policyId, String policyNumber, String insurer, BigDecimal excess, UUID assetId,
                             String assetCode, String assetName, UUID branchId, String branchName, LocalDate incidentOn, InsuranceClaim.Kind kind,
                             String description, String policeReport, BigDecimal amountClaimed, String currency, InsuranceClaim.Status status,
                             LocalDate lodgedOn, BigDecimal approvedAmount, BigDecimal settledAmount, LocalDate settledOn, String insurerReference,
-                            String rejectionReason, String note, Integer daysOpen, String createdBy, OffsetDateTime createdAt, long version) {
+                            String rejectionReason, String note, Integer daysOpen, String createdBy, OffsetDateTime createdAt, long version,
+                            String policyCurrency) {
     }
 
     /** Of every status (the other filters kept): counts, and amounts by currency claimed on open claims and settled. */
@@ -794,7 +798,7 @@ public class InsuranceService {
         return cs.sql("SELECT m.id, m.number, m.policy_id, y.policy_number, y.insurer, y.excess, m.asset_id, a.code, a.name, a.branch_id, b.name,"
                         + " m.incident_on, m.kind, m.description, m.police_report, m.amount_claimed, m.currency, m.status, m.lodged_on,"
                         + " m.approved_amount, m.settled_amount, m.settled_on, m.insurer_reference, m.rejection_reason, m.note, m.created_by,"
-                        + " m.created_at, m.version"
+                        + " m.created_at, m.version, y.currency"
                         + " FROM biz_claim m JOIN biz_policy y ON y.id = m.policy_id JOIN asset a ON a.id = m.asset_id JOIN branch b ON b.id = a.branch_id"
                         + " WHERE m.deleted_at IS NULL" + where + " ORDER BY m.lodged_on DESC, m.number DESC LIMIT " + limit)
                 .params(p).list(x -> {
@@ -805,7 +809,7 @@ public class InsuranceService {
                             InsuranceClaim.Kind.valueOf(x.getString(12)), x.getString(13), x.getString(14), x.getBigDecimal(15), x.getString(16), s,
                             lodged, x.getBigDecimal(19), x.getBigDecimal(20), x.getLocalDate(21), x.getString(22), x.getString(23), x.getString(24),
                             BusinessRules.open(s) ? (int) ChronoUnit.DAYS.between(lodged, today) : null, x.getString(25), x.getOffsetDateTime(26),
-                            x.longValue(27));
+                            x.longValue(27), x.getString(28));
                 });
     }
 }

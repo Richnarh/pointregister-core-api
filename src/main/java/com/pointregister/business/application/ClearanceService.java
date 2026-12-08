@@ -111,8 +111,11 @@ public class ClearanceService {
 
     // ---- reading
 
-    /** {@code GET /business/clearances}: newest first; {@code q}: number or the leaver's name. */
-    public Clearances list(LeaverClearance.Status status, UUID branchId, String sector, String q) {
+    /**
+     * {@code GET /business/clearances}: newest first; {@code q}: number or the leaver's name; {@code overdue}: only the
+     * open ones past the leaver's last day. The counts by status and overdue are of the other filters, not these two.
+     */
+    public Clearances list(LeaverClearance.Status status, boolean overdue, UUID branchId, String sector, String q) {
         scope.require(FEATURE, NAME);
         Map<String, Object> p = new HashMap<>();
         String where = scope.on("l.branch_id", null, branchId, null, p) + seen(p);
@@ -144,6 +147,7 @@ public class ClearanceService {
             where += " AND l.status = :status";
             p.put("status", status.name());
         }
+        if (overdue) where += " AND l.status = 'OPEN' AND l.last_day < :today";
         List<ClearanceView> rows = views(where, p, BusinessScope.MAX_ROWS + 1, false);
         boolean truncated = rows.size() > BusinessScope.MAX_ROWS;
         if (truncated) rows = rows.subList(0, BusinessScope.MAX_ROWS);

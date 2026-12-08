@@ -275,7 +275,8 @@ public class RequestService {
      * FULFILLED once as many were issued as asked for. 400 {@code ASSETS_REQUIRED}, {@code TOO_MANY_ASSETS}; 404
      * {@code ASSET_NOT_FOUND}; 409 {@code STATUS_INVALID} (not approved or ordered), {@code QUANTITY_EXCEEDED},
      * {@code ALREADY_ISSUED}, {@code ASSET_NOT_IN_STORE}, and custody's {@code ASSET_IN_CUSTODY}, {@code ASSET_NOT_AVAILABLE}, {@code ASSET_HELD},
-     * {@code CUSTODIAN_INACTIVE}.
+     * {@code CUSTODIAN_INACTIVE}. All or nothing: every asset is checked first, and a refusal part way rolls back the
+     * assets handed out before it.
      */
     @Transactional
     public RequestView issue(UUID id, IssueIn in) {
@@ -292,6 +293,8 @@ public class RequestService {
             throw new ApiError(HttpStatus.CONFLICT, "This request is for " + r.getQuantity() + "; " + issued + " issued already.", "QUANTITY_EXCEEDED");
         }
         OffsetDateTime now = AppTime.now();
+        // every asset is checked before any is handed out; a refusal from custody further on rolls the whole issue back
+        Map<UUID, AssetService.AssetView> checked = new LinkedHashMap<>();
         for (UUID assetId : ids) {
             AssetService.AssetView a = assets.get(assetId);
             if (RequestIssue.query(cs.getEm()).where(RequestIssue._requestId, r.getId()).andWhere(RequestIssue._assetId, assetId)
@@ -301,6 +304,10 @@ public class RequestService {
             if (a.status() != Asset.Status.IN_STORE) {
                 throw new ApiError(HttpStatus.CONFLICT, a.code() + " is not in store.", "ASSET_NOT_IN_STORE");
             }
+            checked.put(assetId, a);
+        }
+        for (UUID assetId : ids) {
+            AssetService.AssetView a = checked.get(assetId);
             CustodyService.Result done = custody.assign(assetId, new CustodyService.HandOut(a.version(), r.getRequesterMembershipId(), null,
                     in.condition(), note == null ? "Issued on request " + r.getNumber() : note, null));
             RequestIssue i = new RequestIssue();

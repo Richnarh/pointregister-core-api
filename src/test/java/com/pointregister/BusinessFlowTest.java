@@ -83,6 +83,10 @@ class BusinessFlowTest extends FlowTestSupport {
         JsonNode candidates = ok(api.get("/business/requests/" + request + "/candidates", owner.token())).data();
         assertThat(candidates.size()).isEqualTo(2);
 
+        // all or nothing: the desk is in use, so the laptop before it is not handed out either
+        assertThat(refused(api.post("/business/requests/" + request + "/issue", owner.token(), map("version", approved.path("version").asLong(),
+                "assetIds", List.of(laptop1, desk))), 409)).isEqualTo("ASSET_NOT_IN_STORE");
+        assertThat(ok(api.get("/assets/" + laptop1, owner.token())).data().path("status").asString()).isEqualTo("IN_STORE");
         JsonNode one = ok(api.post("/business/requests/" + request + "/issue", owner.token(), map("version", approved.path("version").asLong(),
                 "assetIds", List.of(laptop1), "condition", "NEW"))).data();
         assertThat(one.path("issued").asInt()).isEqualTo(1);
@@ -150,6 +154,7 @@ class BusinessFlowTest extends FlowTestSupport {
         assertThat(refused(api.post("/business/claims", owner.token(), claimBody(laptop1, today().minusDays(400), "8000")), 409))
                 .isEqualTo("INCIDENT_OUTSIDE_COVER");
         JsonNode c = ok(api.post("/business/claims", owner.token(), claimBody(laptop1, today().minusDays(3), "8000"))).data();
+        assertThat(c.path("policyCurrency").asString()).isEqualTo("GHS");
         claim = c.path("id").asString();
         assertThat(c.path("status").asString()).isEqualTo("LODGED");
         assertThat(c.path("number").asString()).startsWith("IC-");
@@ -220,6 +225,10 @@ class BusinessFlowTest extends FlowTestSupport {
         assertThat(c.path("number").asString()).startsWith("LC-");
         assertThat(c.path("items").asInt()).isEqualTo(3);
         assertThat(c.path("pending").asInt()).isEqualTo(3);
+        // its last day is to come: open, not overdue
+        JsonNode overdue = ok(api.get("/business/clearances?overdue=true", owner.token())).data();
+        assertThat(overdue.path("list").size()).isZero();
+        assertThat(overdue.path("byStatus").path("OPEN").asInt()).isEqualTo(1);
         assertThat(refused(api.post("/business/clearances", owner.token(), map("membershipId", officer.membershipId(),
                 "lastDay", today().plusDays(3).toString(), "reason", "RESIGNED")), 409)).isEqualTo("CLEARANCE_OPEN");
         assertThat(refused(api.post("/business/clearances/" + clearance + "/complete", owner.token(), map("version", c.path("version").asLong())), 409))

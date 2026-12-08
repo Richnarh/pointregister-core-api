@@ -248,11 +248,13 @@ public class BusinessController {
 
     @GetMapping("/business/clearances")
     @PreAuthorize("@access.can('CLEARANCE_VIEW')")
-    @Operation(summary = "Leavers' clearances (?status=OPEN|CLEARED|CANCELLED&branchId=&sector=&q= number or name), newest first")
+    @Operation(summary = "Leavers' clearances (?status=OPEN|CLEARED|CANCELLED&overdue=true (open past the last day)&branchId=&sector=&q= number or "
+            + "name), newest first")
     public ResponseEntity<ApiResponse<ClearanceService.Clearances>> clearances(
-            @RequestParam(required = false) LeaverClearance.@Nullable Status status, @RequestParam(required = false) @Nullable UUID branchId,
+            @RequestParam(required = false) LeaverClearance.@Nullable Status status, @RequestParam(defaultValue = "false") boolean overdue,
+            @RequestParam(required = false) @Nullable UUID branchId,
             @RequestParam(required = false) @Nullable String sector, @RequestParam(required = false) @Nullable String q) {
-        ClearanceService.Clearances list = clearances.list(status, branchId, sector, q);
+        ClearanceService.Clearances list = clearances.list(status, overdue, branchId, sector, q);
         return listed(list.truncated()).body(ApiResponse.success("Clearances retrieved successfully", HttpStatus.OK, list));
     }
 

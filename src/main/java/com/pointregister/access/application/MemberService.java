@@ -115,7 +115,7 @@ public class MemberService {
 
     /**
      * {@code GET /members/pick?q=}: the organisation's active members by name or email, at most 50, for the pickers of
-     * those who assign custody, appoint people or give an HSE action an owner without managing users.
+     * those who assign custody, appoint people, give an HSE action an owner or reassign a leaver's assets, without managing users.
      */
     public List<MemberPick> pick(String q) {
         String like = q == null || q.isBlank() ? null : "%" + q.strip().toLowerCase(Locale.ROOT).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
