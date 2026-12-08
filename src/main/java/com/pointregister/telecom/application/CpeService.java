@@ -78,10 +78,17 @@ public class CpeService {
                             BigDecimal lng, LocalDate installedOn, LocalDate contractEnd, String technician, String note) {
     }
 
-    /** Only the values sent change; {@code clearContractEnd} / {@code clearPosition} empty them. */
+    /**
+     * Only the values sent change (a blank text is left as it is); {@code clearContractEnd} / {@code clearPosition} empty
+     * them, and {@code clear} names texts to empty: customerPhone, technician, note.
+     */
     public record ChangeIn(Long version, String customerAccount, String customerName, String customerPhone, String address, BigDecimal lat,
-                           BigDecimal lng, LocalDate contractEnd, Boolean clearContractEnd, Boolean clearPosition, String technician, String note) {
+                           BigDecimal lng, LocalDate contractEnd, Boolean clearContractEnd, Boolean clearPosition, String technician, String note,
+                           List<String> clear) {
     }
+
+    /** The texts {@link ChangeIn#clear()} may empty. */
+    static final Set<String> CLEARABLE = Set.of("customerPhone", "technician", "note");
 
     public record RecoveryIn(Long version, String reason, LocalDate dueDate) {
     }
@@ -196,7 +203,8 @@ public class CpeService {
 
     /**
      * {@code PATCH /telecom/cpe/{id}}: the customer's details, the address or the contract's end (a renewal) while it
-     * is out. 400 {@code VERSION_REQUIRED}, {@code CONTRACT_END_INVALID}, {@code POSITION_INVALID}, {@code TEXT_TOO_LONG};
+     * is out. 400 {@code VERSION_REQUIRED}, {@code CONTRACT_END_INVALID}, {@code POSITION_INVALID}, {@code TEXT_TOO_LONG},
+     * {@code CLEAR_NOT_ALLOWED};
      * 404 {@code CPE_NOT_FOUND}; 409 {@code VERSION_CONFLICT}, {@code CPE_CLOSED}.
      */
     @Transactional
@@ -210,6 +218,10 @@ public class CpeService {
         String address = TelecomRules.text(in.address(), 500, "TEXT_TOO_LONG");
         String technician = TelecomRules.text(in.technician(), 160, "TEXT_TOO_LONG");
         String note = TelecomRules.text(in.note(), 1000, "TEXT_TOO_LONG");
+        Set<String> clear = new HashSet<>(in.clear() == null ? List.of() : in.clear());
+        for (String c : clear) {
+            if (!CLEARABLE.contains(c)) throw new ApiError(HttpStatus.BAD_REQUEST, c + " cannot be cleared.", "CLEAR_NOT_ALLOWED");
+        }
         BigDecimal[] where = TelecomRules.position(in.lat(), in.lng());
         LocalDate end = Boolean.TRUE.equals(in.clearContractEnd()) ? null : in.contractEnd() != null ? in.contractEnd() : i.getContractEnd();
         if (end != null && end.isBefore(i.getInstalledOn())) {
@@ -221,6 +233,9 @@ public class CpeService {
         if (address != null) i.setAddress(address);
         if (technician != null) i.setTechnician(technician);
         if (note != null) i.setNote(note);
+        if (clear.contains("customerPhone")) i.setCustomerPhone(null);
+        if (clear.contains("technician")) i.setTechnician(null);
+        if (clear.contains("note")) i.setNote(null);
         if (Boolean.TRUE.equals(in.clearPosition())) {
             i.setLat(null);
             i.setLng(null);
@@ -236,7 +251,8 @@ public class CpeService {
 
     /**
      * {@code POST /telecom/cpe/{id}/recovery-request}: the equipment is to come back (a reason, by when); asked again,
-     * the reason and date are replaced. 400 {@code REASON_REQUIRED}; 404 {@code CPE_NOT_FOUND}; 409 {@code CPE_CLOSED}.
+     * the reason and date are replaced. 400 {@code REASON_REQUIRED}, {@code DUE_DATE_PAST}; 404 {@code CPE_NOT_FOUND}; 409
+     * {@code CPE_CLOSED}.
      */
     @Transactional
     public CpeView requestRecovery(UUID id, RecoveryIn in) {
@@ -245,6 +261,9 @@ public class CpeService {
         requireOpen(i);
         String reason = TelecomRules.text(in.reason(), 500, "TEXT_TOO_LONG");
         if (reason == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Say why it is to come back.", "REASON_REQUIRED");
+        if (in.dueDate() != null && in.dueDate().isBefore(AppTime.today())) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "It cannot be due before today.", "DUE_DATE_PAST");
+        }
         i.setStatus(CpeInstall.Status.RECOVERY_DUE);
         i.setRecoveryReason(reason);
         i.setRecoveryDue(in.dueDate());

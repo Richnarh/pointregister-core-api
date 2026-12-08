@@ -42,9 +42,10 @@ public class EndOfLifeService {
 
     // ---- views and requests
 
+    /** {@code replacementHidden}: a replacement is chosen but out of the viewer's reach (its id, code and name are left out). */
     public record PlanView(UUID id, TelecomRules.Decision decision, LocalDate plannedOn, BigDecimal budget, LocalDate extendedUntil,
-                           UUID replacementAssetId, String replacementCode, String replacementName, java.time.OffsetDateTime doneAt, String note,
-                           long version) {
+                           UUID replacementAssetId, String replacementCode, String replacementName, boolean replacementHidden,
+                           java.time.OffsetDateTime doneAt, String note, long version) {
     }
 
     public record DeviceView(UUID assetId, String code, String name, String categoryName, UUID branchId, String branchName, String manufacturer,
@@ -62,14 +63,20 @@ public class EndOfLifeService {
     public record Bucket(String key, int devices, int ended, int ending, int planned, BigDecimal budget) {
     }
 
-    /** By the year support ends (the later of its end and any extension; "none" when not recorded) and by manufacturer and model. */
-    public record Summary(int devices, Map<TelecomRules.SupportState, Integer> states, int unplanned, BigDecimal budget, List<Bucket> byYear,
+    /**
+     * By the year support ends (the later of its end and any extension; "none" when not recorded) and by manufacturer and
+     * model; {@code truncated}: more than the first 5000 devices by support end were in reach.
+     */
+    public record Summary(boolean truncated, int devices, Map<TelecomRules.SupportState, Integer> states, int unplanned, BigDecimal budget, List<Bucket> byYear,
                           List<Bucket> byModel) {
     }
 
-    /** {@code version}: the plan's, when it has one. */
+    /**
+     * {@code version}: the plan's, when it has one. With REPLACE, a {@code replacementAssetId} left out keeps the one chosen
+     * (even one out of the sender's reach); {@code clearReplacement} empties it.
+     */
     public record PlanIn(Long version, TelecomRules.Decision decision, LocalDate plannedOn, BigDecimal budget, LocalDate extendedUntil,
-                         UUID replacementAssetId, String note) {
+                         UUID replacementAssetId, Boolean clearReplacement, String note) {
     }
 
     public record DoneIn(Long version) {
@@ -112,7 +119,7 @@ public class EndOfLifeService {
         }
         List<Bucket> models = byModel.entrySet().stream().map(e -> bucket(e.getKey(), e.getValue()))
                 .sorted(Comparator.comparingInt((Bucket b) -> b.ended() + b.ending()).reversed().thenComparing(Bucket::key)).toList();
-        return new Summary(all.size(), states(all), (int) all.stream().filter(d -> d.plan() == null).count(), budget,
+        return new Summary(all.size() >= MAX_ROWS, all.size(), states(all), (int) all.stream().filter(d -> d.plan() == null).count(), budget,
                 byYear.entrySet().stream().map(e -> bucket(e.getKey(), e.getValue())).toList(), models);
     }
 
@@ -162,6 +169,8 @@ public class EndOfLifeService {
                 throw new ApiError(HttpStatus.BAD_REQUEST, "A device does not replace itself.", "REPLACEMENT_INVALID");
             }
             replacement = ledger.reachable(in.replacementAssetId()).id();
+        } else if (in.decision() == TelecomRules.Decision.REPLACE && p != null && !Boolean.TRUE.equals(in.clearReplacement())) {
+            replacement = p.getReplacementAssetId();
         }
         if (p == null) {
             p = new EolPlan();
@@ -284,7 +293,7 @@ public class EndOfLifeService {
                         boolean seen = r.get(6) != null && scope.reaches((UUID) r.get(12), r.getString(13));
                         return out.put((UUID) r.get(0), new PlanView((UUID) r.get(1), TelecomRules.Decision.valueOf(r.getString(2)), date(r.get(3)),
                                 (BigDecimal) r.get(4), date(r.get(5)), seen ? (UUID) r.get(6) : null, seen ? r.getString(7) : null,
-                                seen ? r.getString(8) : null, time(r.get(9)), r.getString(10), ((Number) r.get(11)).longValue()));
+                                seen ? r.getString(8) : null, r.get(6) != null && !seen, time(r.get(9)), r.getString(10), ((Number) r.get(11)).longValue()));
                     });
         }
         return out;

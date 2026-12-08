@@ -2,6 +2,9 @@ package com.pointregister.demo.application;
 
 import com.pointregister.asset.application.AssetService;
 import com.pointregister.asset.domain.Asset;
+import com.pointregister.config.SystemContext;
+import com.pointregister.config.TenantSession;
+import com.pointregister.factory.CrudService;
 import com.pointregister.telecom.application.CpeService;
 import com.pointregister.telecom.application.EndOfLifeService;
 import com.pointregister.telecom.application.RackService;
@@ -9,6 +12,8 @@ import com.pointregister.telecom.application.TelecomRules;
 import com.pointregister.utils.AppTime;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -44,13 +49,18 @@ class DemoTelecom {
     private final RackService racks;
     private final CpeService cpe;
     private final EndOfLifeService eol;
+    private final CrudService cs;
+    private final TransactionTemplate tx;
 
-    DemoTelecom(DemoOrganisations orgs, AssetService assets, RackService racks, CpeService cpe, EndOfLifeService eol) {
+    DemoTelecom(DemoOrganisations orgs, AssetService assets, RackService racks, CpeService cpe, EndOfLifeService eol, CrudService cs,
+                PlatformTransactionManager transactions) {
         this.orgs = orgs;
         this.assets = assets;
         this.racks = racks;
         this.cpe = cpe;
         this.eol = eol;
+        this.cs = cs;
+        this.tx = new TransactionTemplate(transactions);
     }
 
     /** A device to rack: name, manufacturer, model, height in U, category, cost, face. */
@@ -142,7 +152,7 @@ class DemoTelecom {
                 c.run("end-of-life plan", () -> {
                     EndOfLifeService.DeviceView p = eol.plan(asset, new EndOfLifeService.PlanIn(null, decision, today.plusDays(20 + k * 9L),
                             decision == TelecomRules.Decision.ACCEPT_RISK ? null : BigDecimal.valueOf(decision == TelecomRules.Decision.REPLACE ? 150000 + k * 5000 : 22000),
-                            decision == TelecomRules.Decision.EXTEND_SUPPORT ? (eos == null ? today : eos).plusYears(2) : null, null,
+                            decision == TelecomRules.Decision.EXTEND_SUPPORT ? (eos == null ? today : eos).plusYears(2) : null, null, null,
                             switch (decision) {
                                 case REPLACE -> "Budgeted in the network refresh";
                                 case EXTEND_SUPPORT -> "Third-party support quoted by the vendor's partner";
@@ -188,7 +198,13 @@ class DemoTelecom {
                     // what happened since: recoveries asked for, recovered, lost
                     if (n % 10 == 2) {
                         v = cpe.requestRecovery(v.id(), new CpeService.RecoveryIn(v.version(), "Customer moved away; account closed",
-                                today.plusDays(n % 20 == 2 ? -6 : 14)));
+                                today.plusDays(14)));
+                        // half of them asked for weeks ago and now past their date (the API refuses a date before today)
+                        if (n % 20 == 2) {
+                            UUID id = v.id();
+                            system(d, () -> cs.sql("UPDATE cpe_install SET recovery_due = :due WHERE id = :id").param("due", today.minusDays(6))
+                                    .param("id", id).update());
+                        }
                     } else if (n % 10 == 5 || n % 10 == 8) {
                         LocalDate on = laterOf(installed.plusDays(30), today.minusDays(3 + r.nextInt(60)));
                         on = on.isAfter(today) ? today : on;
@@ -201,6 +217,13 @@ class DemoTelecom {
             }
         });
         c.report();
+    }
+
+    private <T> T system(DemoContext d, java.util.function.Supplier<T> work) {
+        return SystemContext.run(() -> tx.execute(s -> {
+            TenantSession.bind(cs.getEm(), d.org, null);
+            return work.get();
+        }));
     }
 
     /** End of vendor support: ended, ending within months, years away, or not recorded. */

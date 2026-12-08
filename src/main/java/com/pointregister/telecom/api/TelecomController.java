@@ -27,6 +27,8 @@ import java.util.UUID;
 @NullMarked
 @Tag(name = "Telecom")
 public class TelecomController {
+    /** Set when a list or summary stopped at its cap, as the other packs do. */
+    static final String TRUNCATED = "X-Result-Truncated";
     private final RackService racks;
     private final CpeService cpe;
     private final EndOfLifeService eol;
@@ -152,7 +154,10 @@ public class TelecomController {
     @Operation(summary = "Support ending by year and by manufacturer and model (?branchId=&sector=), with the open plans' budget")
     public ResponseEntity<ApiResponse<EndOfLifeService.Summary>> eolSummary(@RequestParam(required = false) @Nullable UUID branchId,
                                                                            @RequestParam(required = false) @Nullable String sector) {
-        return ResponseEntity.ok(ApiResponse.success("Summary retrieved successfully", HttpStatus.OK, eol.summary(branchId, sector)));
+        EndOfLifeService.Summary summary = eol.summary(branchId, sector);
+        ResponseEntity.BodyBuilder ok = ResponseEntity.ok();
+        if (summary.truncated()) ok.header(TRUNCATED, "true");
+        return ok.body(ApiResponse.success("Summary retrieved successfully", HttpStatus.OK, summary));
     }
 
     @GetMapping("/telecom/end-of-life/{assetId}")
@@ -165,7 +170,7 @@ public class TelecomController {
     @PutMapping("/telecom/end-of-life/{assetId}/plan")
     @PreAuthorize("@access.can('ASSET_EDIT')")
     @Operation(summary = "Set a device's plan {version? (when it has one), decision, plannedOn?, budget?, extendedUntil? (EXTEND_SUPPORT), "
-            + "replacementAssetId? (REPLACE), note?}")
+            + "replacementAssetId? (REPLACE; left out keeps the one chosen), clearReplacement?, note?}")
     public ResponseEntity<ApiResponse<EndOfLifeService.DeviceView>> plan(@PathVariable UUID assetId, @RequestBody EndOfLifeService.PlanIn request) {
         return ResponseEntity.ok(ApiResponse.success("Plan saved", HttpStatus.OK, eol.plan(assetId, request)));
     }
