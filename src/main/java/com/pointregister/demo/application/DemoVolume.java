@@ -377,6 +377,13 @@ class DemoVolume {
         if (c.contains("PICKUP") || c.contains("VAN")) {
             return new Profile(120_000, 420_000, 84, new String[]{"Toyota Hilux", "Nissan Navara", "Mitsubishi L200", "Hyundai H100 van", "Toyota HiAce van"});
         }
+        // the Hospitality pack's rooms, laundry, public areas and plant
+        if (c.equals("BEDS_FURNITURE")) return new Profile(900, 9_000, 96, new String[]{"King bed with mattress", "Twin bed", "Wardrobe", "Writing desk", "Armchair", "Bedside table"});
+        if (c.equals("ROOM_ELECTRONICS")) return new Profile(600, 6_500, 60, new String[]{"43-inch LED TV", "In-room safe", "Minibar fridge", "Electric kettle", "Hair dryer"});
+        if (c.equals("ROOM_AC")) return new Profile(3_500, 9_000, 84, new String[]{"LG 1.5 HP split AC", "Samsung 1 HP split AC", "Midea 2 HP split AC"});
+        if (c.equals("LAUNDRY")) return new Profile(8_000, 95_000, 96, new String[]{"Industrial washer 25 kg", "Tumble dryer 30 kg", "Flatwork ironer", "Steam press"});
+        if (c.equals("PUBLIC_AREAS")) return new Profile(1_200, 45_000, 96, new String[]{"Lobby sofa set", "Restaurant table set", "Pool loungers", "Reception counter", "Bar stools"});
+        if (c.equals("PLANT")) return new Profile(15_000, 220_000, 120, new String[]{"Perkins 100 kVA generator", "Hot water boiler", "Water treatment unit", "Borehole pump"});
         // the Agriculture pack's machines, stores and stock
         if (c.equals("TRACTORS")) return new Profile(180_000, 450_000, 120, new String[]{"John Deere 5055E tractor", "Massey Ferguson 290 tractor", "Kubota M7040 tractor", "Sonalika DI 60 tractor"});
         if (c.equals("IMPLEMENTS")) return new Profile(12_000, 45_000, 120, new String[]{"Disc plough", "Disc harrow", "Ridger", "Boom slasher", "Seed drill"});
@@ -462,6 +469,8 @@ class DemoVolume {
                 if (sector.equals("RELIGIOUS") && c.code().equals("RENTABLE")) continue;
                 // fields come from the Agriculture pilot with their area, soil and crop (and their seasons)
                 if (sector.equals("AGRICULTURE") && c.code().equals("LAND_FIELDS")) continue;
+                // linen comes from the Hospitality pilot as lots with their quantity and par level
+                if (sector.equals("HOSPITALITY") && c.code().equals("LINEN")) continue;
                 categories.add(new String[]{sector, c.id().toString()});
                 byId.put(c.id(), c);
             }

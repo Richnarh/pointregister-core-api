@@ -284,6 +284,17 @@ year's planned), each with its tasks booked on the machines (past tasks done wit
 tractors lent to partners at GHS 450 a day; and eight herds, flocks and ponds with a year of births, purchases,
 deaths, sales, monthly counts and quarterly valuations.
 
+The Hospitality pilot (`owner@hospitality.pilot.test`, Coastline Beach Hotel, Cape Coast) has two wings: the Beach
+wing at the head office (three floors of eight rooms) and the Garden wing at the branch (two floors of six). Rooms are
+standard, deluxe, family, executive and suites, each with its beds, TV, air conditioner, a minibar in the better rooms
+and a safe in the suites; a few TVs are broken and a few beds worn. Room checklists cover the past fortnight: most
+passed, one in six recent ones failed (towels short, a remote missing, the minibar raided), every seventh room is due
+with none yet, and a few are under way. Each wing has a linen store with eight lots (sheets, pillowcases, duvet covers,
+towels, bath mats, bathrobes, pool towels) at their par levels, with six months of discards, purchases and month-end
+counts (every third lot now below par). There are fifty guests' damage charges over six months: TVs with their damage
+reports, linen taken off the count, carpets and mattresses. The older ones are paid, the recent ones on the bill or
+open, and a couple were waived.
+
 The Telecom pilot (`owner@telecom.pilot.test`, Sunrise Towers Ghana, Sunyani) has four racks (two 42U racks in its
 Sunyani data centre, one nearly full; a 24U exchange cabinet and a 12U street cabinet) with core routers, switches,
 firewalls, an OLT, DWDM shelves, patch panels, servers and storage mounted at their units, front, rear or full depth;

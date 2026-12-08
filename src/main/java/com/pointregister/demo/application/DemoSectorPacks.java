@@ -54,13 +54,14 @@ class DemoSectorPacks {
     private final DemoReligious religious;
     private final DemoAgriculture agriculture;
     private final DemoTelecom telecom;
+    private final DemoHospitality hospitality;
     private final int assets;
 
     DemoSectorPacks(DemoOrganisations orgs, DemoVolume volume, PlatformDb platform, com.pointregister.fleet.application.FleetService fleet,
                     com.pointregister.realestate.application.RealEstateService estate,
                     com.pointregister.location.application.LocationService locations, com.pointregister.asset.application.ConditionService condition,
                     DemoHealthcare healthcare, DemoManufacturing manufacturing, DemoMining mining, DemoBanking banking, DemoPublicSector publicSector, DemoLand land, DemoReligious religious,
-                    DemoAgriculture agriculture, DemoTelecom telecom, @Value("${pointregister.demo.pack-pilot-assets:120}") int assets) {
+                    DemoAgriculture agriculture, DemoTelecom telecom, DemoHospitality hospitality, @Value("${pointregister.demo.pack-pilot-assets:120}") int assets) {
         this.estate = estate;
         this.locations = locations;
         this.condition = condition;
@@ -73,6 +74,7 @@ class DemoSectorPacks {
         this.religious = religious;
         this.agriculture = agriculture;
         this.telecom = telecom;
+        this.hospitality = hospitality;
         this.orgs = orgs;
         this.fleet = fleet;
         this.volume = volume;
@@ -102,6 +104,7 @@ class DemoSectorPacks {
         DemoSeeder.part("the Land pilot's parcels, leases, hearings, patrols and documents", () -> land.build(PILOTS[7][1]));
         DemoSeeder.part("the Religious pilot's tree, gifts and letters, hires, postings and trustees", () -> religious.build(PILOTS[8][1]));
         DemoSeeder.part("the Agriculture pilot's fields, seasons, shared machines, loans and livestock", () -> agriculture.build(PILOTS[9][1]));
+        DemoSeeder.part("the Hospitality pilot's rooms, checklists, guests' damage and linen", () -> hospitality.build(PILOTS[10][1]));
         DemoSeeder.part("the Telecom pilot's racks, end-of-life plans and customer equipment", () -> telecom.build(PILOTS[15][1]));
     }
 

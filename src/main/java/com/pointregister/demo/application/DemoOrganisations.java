@@ -212,6 +212,18 @@ class DemoOrganisations {
         });
     }
 
+    /** Demo only: moves an inspection's start and completion {@code hoursAgo} into the past (the services always stamp now). */
+    void backdateInspection(DemoContext d, UUID inspection, int hoursAgo) {
+        system(() -> {
+            TenantSession.bind(cs.getEm(), d.org, null);
+            return cs.sql("""
+                            UPDATE inspection SET started_at = started_at - make_interval(hours => :h), completed_at = completed_at - make_interval(hours => :h),
+                                created_at = created_at - make_interval(hours => :h)
+                            WHERE organisation_id = :org AND id = :id""")
+                    .param("h", hoursAgo).param("org", d.org).param("id", inspection).update();
+        });
+    }
+
     private static <T> List<T> rows(List<T> list) {
         return list;
     }
