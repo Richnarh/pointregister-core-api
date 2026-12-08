@@ -429,6 +429,16 @@ public class AssetService {
     /** Changes an asset and writes an UPDATED event with what changed (none when nothing did). */
     @Transactional
     public AssetView update(UUID id, AssetChange in) {
+        change(id, in);
+        return get(id);
+    }
+
+    /**
+     * {@link #update} without reading the asset back (an update sheet changes thousands): whether anything changed.
+     * Every rule of the form applies.
+     */
+    @Transactional
+    boolean change(UUID id, AssetChange in) {
         Asset a = reachable(id);
         if (in.version() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Send the version you read.", "VERSION_REQUIRED");
         if (in.version() != a.getVersion()) {
@@ -507,10 +517,10 @@ public class AssetService {
         }
 
         Map<String, List<Object>> changes = AssetRules.diff(before, snapshot(a));
-        if (changes.isEmpty()) return get(a.getId());
+        if (changes.isEmpty()) return false;
         save(a);
         appendEvent(a, "UPDATED", new LinkedHashMap<>(changes));
-        return get(a.getId());
+        return true;
     }
 
     // ---- the All sectors view

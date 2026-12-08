@@ -366,8 +366,36 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
   `RowLevelSecurityTest` the two tables, neither run. The spec's "10,000 rows in under 2 minutes" needs the database
   and is not measured yet.
 - Done: a `custodian` column, the email of an active member (else "No active member has the email ...").
-- Not yet: updating existing assets from a sheet; Nginx's proxy timeout for the commit request (a large import may
-  take over a minute).
+- Done: updating existing assets from a sheet (`import_job.mode` CREATE | UPDATE; UPDATE needs ASSET_EDIT too, else
+  403 `FORBIDDEN`).
+  - `GET /imports/template?sector=&mode=UPDATE&branchId=` is the update sheet. It is filled with the sector's assets
+    in reach (a branch and below when given; not those that left the organisation), at most 5,000, by code. A "Read
+    me" sheet says how it works, and whether assets were left out (then make a sheet per branch). Each row shows its
+    current values and its `version`; multi-select fields are joined with "; " and yes/no fields read Yes or No.
+  - `POST /imports {mode: "UPDATE"}` checks each row (`ImportUpdateCheck`, pure). A row finds its asset by code, and
+    by branch when the code is used in two. A blank cell keeps the value, and `(clear)` empties one the form may
+    empty, fields included. A cell equal to the asset's value is no change, so a row sent back untouched changes
+    nothing and is not checked again (even with a hidden category, or a field that became required since). Changed
+    fields merge onto the stored ones and are checked against the (new) category; a field the new category lacks is
+    dropped.
+  - Refused:
+    - a missing or older `version` (the column and each row's value are required: the asset changed since the sheet
+      was made, so stale cells never overwrite newer values);
+    - a branch other than the asset's (a branch changes by a movement);
+    - the code or currency columns;
+    - the same asset twice;
+    - a tag another asset has (so moving a tag between assets takes two uploads: clear it, then give it);
+    - a status the form refuses;
+    - an asset that left the organisation.
+  - The commit checks the file again, then applies each row through `AssetService.change`, the asset form's own edit:
+    holds, custody, billing and the UPDATED event with its diff. An edit that a row's asset now refuses undoes the
+    whole update; the error's message starts "Row n (CODE):" with data `{row, assetCode}` (`RowFailed`, the one
+    ApiError the commit rolls back on). Rows that change nothing are skipped. The assets read for the check are kept out
+    of the persistence context, and the edited ones are flushed and cleared every 200, so 5,000 rows stay linear.
+    `importedCount` is the assets that changed. One `ASSETS_UPDATED_BY_IMPORT`
+    audit event stands for the batch. `ImportUpdateCheckTest`.
+  - Demo data: the update sheet is made from the demo register itself, so nothing new is seeded.
+- Not yet: Nginx's proxy timeout for the commit request (a large import may take over a minute).
 
 ## Search and saved views
 

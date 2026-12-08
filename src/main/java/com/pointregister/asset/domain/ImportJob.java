@@ -14,6 +14,14 @@ public class ImportJob extends OrganisationRecord {
     /** VALIDATED: every row fits and it can be committed; INVALID: see the errors; IMPORTED: done. */
     public enum Status { VALIDATED, INVALID, IMPORTED }
 
+    /** CREATE: each row registers a new asset; UPDATE: each row changes an existing one, found by its code. */
+    public enum Mode { CREATE, UPDATE }
+
+    public static final String _mode = "mode";
+    @Enumerated(EnumType.STRING)
+    @Column(name = "mode", nullable = false)
+    private Mode mode = Mode.CREATE;
+
     public static final String _sectorCode = "sectorCode";
     @Column(name = "sector_code", nullable = false)
     private String sectorCode;
@@ -69,6 +77,14 @@ public class ImportJob extends OrganisationRecord {
 
     public void setFileName(String fileName) {
         this.fileName = fileName;
+    }
+
+    public Mode getMode() {
+        return mode;
+    }
+
+    public void setMode(Mode mode) {
+        this.mode = mode;
     }
 
     public Status getStatus() {

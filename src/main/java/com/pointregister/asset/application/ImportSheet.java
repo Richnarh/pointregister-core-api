@@ -40,6 +40,14 @@ public final class ImportSheet {
 
     /** Builds the template: the Assets sheet with these columns (lists offered where a column has options) and the help sheets. */
     public static byte[] template(List<Column> columns, List<Help> help) {
+        return template(columns, help, List.of());
+    }
+
+    /**
+     * The same with rows already filled in (an update sheet: the assets as they are), each a list of text values in
+     * column order; null or empty leaves a cell blank.
+     */
+    public static byte[] template(List<Column> columns, List<Help> help, List<List<String>> data) {
         try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = wb.createSheet(ASSETS);
             CellStyle bold = wb.createCellStyle();
@@ -88,6 +96,17 @@ public final class ImportSheet {
                 }
                 // codes and the like stay text, so 00012 keeps its zeros
                 if (c.key().equals("code") || c.key().equals("tag_code")) sheet.setDefaultColumnStyle(i, text);
+            }
+            for (int r = 0; r < data.size(); r++) {
+                org.apache.poi.ss.usermodel.Row row = sheet.createRow(FIRST_DATA_ROW - 1 + r);
+                List<String> values = data.get(r);
+                for (int i = 0; i < Math.min(values.size(), columns.size()); i++) {
+                    String v = values.get(i);
+                    if (v == null || v.isEmpty()) continue;
+                    Cell cell = row.createCell(i);
+                    cell.setCellValue(v);
+                    cell.setCellStyle(text);
+                }
             }
             sheet.createFreezePane(0, 2);
             for (Help h : help) {
