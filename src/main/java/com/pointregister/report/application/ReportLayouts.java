@@ -199,6 +199,9 @@ public final class ReportLayouts {
     public static final Layout REL_LETTER_ITEMS = portrait("rel_letter_items", t("Item", 40), t("Code", 18), t("Received", 18), n("Value", 24));
     public static final Layout REL_RECEIPT = portrait("rel_receipt", t("Item", 65), n("Amount", 35));
     public static final Layout REL_POSTING_ITEMS = portrait("rel_posting_items", t("Code", 18), t("Item", 42), t("From", 20), t("To", 20));
+    /** The NGO pack: the assets of a project handover certificate. */
+    public static final Layout NGO_HANDOVER_ITEMS = portrait("ngo_handover_items", t("#", 5), t("Code", 17), t("Asset", 38), t("Serial number", 22),
+            t("Condition", 18));
 
     private ReportLayouts() {
     }

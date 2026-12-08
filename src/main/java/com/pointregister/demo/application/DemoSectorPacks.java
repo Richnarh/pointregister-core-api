@@ -57,13 +57,14 @@ class DemoSectorPacks {
     private final DemoHospitality hospitality;
     private final DemoEnergy energy;
     private final DemoRetail retail;
+    private final DemoNgo ngo;
     private final int assets;
 
     DemoSectorPacks(DemoOrganisations orgs, DemoVolume volume, PlatformDb platform, com.pointregister.fleet.application.FleetService fleet,
                     com.pointregister.realestate.application.RealEstateService estate,
                     com.pointregister.location.application.LocationService locations, com.pointregister.asset.application.ConditionService condition,
                     DemoHealthcare healthcare, DemoManufacturing manufacturing, DemoMining mining, DemoBanking banking, DemoPublicSector publicSector, DemoLand land, DemoReligious religious,
-                    DemoAgriculture agriculture, DemoTelecom telecom, DemoHospitality hospitality, DemoEnergy energy, DemoRetail retail, @Value("${pointregister.demo.pack-pilot-assets:120}") int assets) {
+                    DemoAgriculture agriculture, DemoTelecom telecom, DemoHospitality hospitality, DemoEnergy energy, DemoRetail retail, DemoNgo ngo, @Value("${pointregister.demo.pack-pilot-assets:120}") int assets) {
         this.estate = estate;
         this.locations = locations;
         this.condition = condition;
@@ -79,6 +80,7 @@ class DemoSectorPacks {
         this.hospitality = hospitality;
         this.energy = energy;
         this.retail = retail;
+        this.ngo = ngo;
         this.orgs = orgs;
         this.fleet = fleet;
         this.volume = volume;
@@ -112,6 +114,7 @@ class DemoSectorPacks {
         DemoSeeder.part("the Retail pilot's outlets, routes, monthly cases, field audits and recoveries", () -> retail.build(PILOTS[11][1]));
         DemoSeeder.part("the Telecom pilot's racks, end-of-life plans and customer equipment", () -> telecom.build(PILOTS[15][1]));
         DemoSeeder.part("the Energy pilot's certificates, HSE rounds, inspections and actions", () -> energy.build(PILOTS[14][1]));
+        DemoSeeder.part("the NGO pilot's donors, grants, funded assets, donor approvals and handovers", () -> ngo.build(PILOTS[13][1]));
     }
 
     /**

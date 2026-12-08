@@ -242,6 +242,8 @@ class CrossTenantApiTest {
         idsOfB.put("energy/inspectionId", UUID.randomUUID().toString());
         // the Retail pack: an outlet is a customer site (B's)
         idsOfB.put("retail/siteId", idsOfB.get("sites/id"));
+        idsOfB.put("ngo/id", UUID.randomUUID().toString());
+        idsOfB.put("ngo/assetId", UUID.randomUUID().toString());
         idsOfB.put("biological-groups/id", api.post("/biological-groups", tokenB, Map.of("code", "BR-FLOCK", "name", "Bravo flock",
                 "kind", "POULTRY", "branchId", headB)).data().path("id").asString());
         assertThat(secret).isNotBlank();

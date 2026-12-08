@@ -334,6 +334,19 @@ check) with a round on a tank at each station (monthly) and on each bullet (week
 their inspections with a few rounds left overdue; corrective actions from the failed items, most done within the
 week, the recent ones open and some past their date; and four actions raised on their own (one critical and overdue).
 
+The NGO pilot (`owner@ngo.pilot.test`, Savannah Water Trust, Bolgatanga) has four donors (Global Water Fund, Northern
+Light Foundation, Sahel Health Partnership and the Kassena-Nankana Community Trust) and six grants in US dollars, Swiss
+francs and cedis: one closed (the office set-up, its donor's approval not needed), one ended two months ago (Clean water
+for Bongo), one ending within 45 days (the School WASH programme) and three running. Each grant's purchases are on the
+register in its currency, bought during its period and carrying its donor, grant number and project: boreholes and
+solar pumps for named communities, a Hilux (60% funded, the rest from the trust), motorbikes, water test kits,
+handwashing stations, tablets, Land Cruisers, clinic kits, an ultrasound, laptops and office furniture; the pilot's
+general stock is spread over the running grants. The donor's approvals: the Bongo boreholes and pumps approved for
+handover and handed to Bongo District Assembly (completed, with its certificate), the WASH pick-up's sale refused, two
+broken tablets approved for disposal and not yet disposed of, and the first three Builsa South boreholes still awaiting
+the donor, in a draft handover to their water committees that cannot complete until the approval comes. The closed
+grant's desks and chairs went to a partner university without one.
+
 ### Load-test organisations
 
 `DEMO_LOAD_ORGS` organisations (3 by default) named after made-up Ghanaian businesses with "(Load test)", each with

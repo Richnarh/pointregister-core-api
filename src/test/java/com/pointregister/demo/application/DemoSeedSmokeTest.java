@@ -107,6 +107,13 @@ class DemoSeedSmokeTest {
         assertThat(made.get("hse_round")).as("the Energy pilot's HSE rounds").isPositive();
         assertThat(made.get("HSE inspections")).as("the Energy pilot's HSE inspections").isPositive();
         assertThat(made.get("hse_action")).as("the Energy pilot's corrective actions").isPositive();
+        assertThat(made.get("donor")).as("the NGO pilot's donors").isPositive();
+        assertThat(made.get("donor_grant")).as("the NGO pilot's grants").isPositive();
+        assertThat(made.get("donor_grant_asset")).as("the NGO pilot's funded assets").isGreaterThan(40);
+        assertThat(made.get("approved donor approvals")).as("the NGO pilot's approvals given").isPositive();
+        assertThat(made.get("awaited donor approvals")).as("the NGO pilot's approvals awaited").isPositive();
+        assertThat(made.get("completed handovers")).as("the NGO pilot's handovers done").isPositive();
+        assertThat(made.get("draft handovers")).as("the NGO pilot's handovers in draft").isPositive();
         assertThat(made.get("lowbed moves")).as("the Mining pilot's moves between pits").isPositive();
     }
 
@@ -139,7 +146,10 @@ class DemoSeedSmokeTest {
                     "renewed certificates:compliance_certificate WHERE replaced_by_id IS NOT NULL",
                     "HSE inspections:inspection WHERE kind = 'HSE' AND status = 'COMPLETED'", "rtl_outlet", "rtl_volume",
                     "retail audits:site_audit x JOIN customer_site s ON s.id = x.site_id WHERE s.sector_code = 'RETAIL'",
-                    "retail recoveries asked:site_placement p JOIN customer_site s ON s.id = p.site_id WHERE s.sector_code = 'RETAIL' AND p.status = 'RECOVERY_REQUESTED'"}) {
+                    "retail recoveries asked:site_placement p JOIN customer_site s ON s.id = p.site_id WHERE s.sector_code = 'RETAIL' AND p.status = 'RECOVERY_REQUESTED'",
+                    "donor", "donor_grant", "donor_grant_asset",
+                    "approved donor approvals:donor_approval WHERE status = 'APPROVED'", "awaited donor approvals:donor_approval WHERE status = 'REQUESTED'",
+                    "completed handovers:project_handover WHERE status = 'COMPLETED'", "draft handovers:project_handover WHERE status = 'DRAFT'"}) {
                 String[] k = table.split(":");
                 String name = k.length == 2 ? k[1] : k[0];
                 try (ResultSet r = s.executeQuery("SELECT count(*) FROM " + name)) {
