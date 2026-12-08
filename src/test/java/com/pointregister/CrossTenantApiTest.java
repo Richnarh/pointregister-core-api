@@ -256,6 +256,9 @@ class CrossTenantApiTest {
         idsOfB.put("billing/sectorCode", "NOT_A_SECTOR");
         idsOfB.put("billing/reference", UUID.randomUUID().toString());
         idsOfB.put("construction/id", UUID.randomUUID().toString());
+        // B's label template
+        idsOfB.put("label-templates/id", api.post("/label-templates", tokenB, Map.of("name", "B template", "layout", "A4_3X8",
+                "symbol", "QR", "lines", List.of("CODE"), "isDefault", true)).data().path("id").asString());
         // B's API key (B signed in just now, as creating a key needs)
         idsOfB.put("api-keys/id", api.post("/api-keys", tokenB, Map.of("name", "Bravo reporting", "roleCode", "VIEWER",
                 "scopes", List.of("register:read"))).data().path("apiKey").path("id").asString());
