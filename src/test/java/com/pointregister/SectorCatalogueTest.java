@@ -83,6 +83,12 @@ class SectorCatalogueTest {
         assertThat(find(detail.path("fields"), "key", "funding_source").path("options").size()).isEqualTo(6);
 
         assertThat(api.get("/sectors/MINING", null).error()).isEqualTo("SECTOR_NOT_FOUND");
+
+        // the price list is public too (the pricing page): the four tiers, the discount steps
+        Response prices = api.get("/prices", null);
+        assertThat(prices.status()).isEqualTo(200);
+        assertThat(codes(prices.data().path("tiers"), "code")).containsExactly("FREE", "STARTER", "GROWTH", "ENTERPRISE");
+        assertThat(prices.data().path("discountSteps").size()).isEqualTo(3);
     }
 
     @Test

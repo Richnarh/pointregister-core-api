@@ -208,12 +208,19 @@ public final class BillingRules {
         return limit != null && used >= limit;
     }
 
-    public static String text(String s, int max, String field) {
+    public static String text(String s, int max, String label) {
+        return text(s, max, label, null);
+    }
+
+    /** As above; 400 {@code FIELD_TOO_LONG} carries {@code data: {field: key}} for the client to mark the field. */
+    public static String text(String s, int max, String label, String key) {
         if (s == null) return null;
         String t = s.strip();
         if (t.isEmpty()) return null;
         if (t.length() > max) {
-            throw new ApiError(HttpStatus.BAD_REQUEST, field + " is at most " + max + " characters.", "FIELD_TOO_LONG");
+            String message = label + " is at most " + max + " characters.";
+            if (key == null) throw new ApiError(HttpStatus.BAD_REQUEST, message, "FIELD_TOO_LONG");
+            throw new ApiError(HttpStatus.BAD_REQUEST, message, "FIELD_TOO_LONG", java.util.Map.of("field", key, "max", max));
         }
         return t;
     }

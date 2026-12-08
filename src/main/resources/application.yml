@@ -210,6 +210,8 @@ public:
       # the sector catalogue, listed on the sign-up screen
       - /sectors
       - /sectors/*
+      # the price list, on the public pricing page
+      - /prices
       - /actuator/health
       - /v3/api-docs/**
       - /swagger-ui/**

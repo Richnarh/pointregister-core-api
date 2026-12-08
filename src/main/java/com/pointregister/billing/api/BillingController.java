@@ -60,7 +60,7 @@ public class BillingController {
 
     @PatchMapping("/billing/items/{sectorCode}")
     @PreAuthorize("@access.can('BILLING_MANAGE')")
-    @Operation(summary = "Move a sector to another tier {version (the line's), tier}: up now with a proration invoice, down at the renewal")
+    @Operation(summary = "Move a sector to another tier {version (the line's), tier}: up now with a proration invoice (its id in invoiceId), down at the renewal")
     public ResponseEntity<ApiResponse<SubscriptionService.BillingView>> changeTier(@PathVariable String sectorCode,
                                                                                    @RequestBody SubscriptionService.TierChange request) {
         return ResponseEntity.ok(ApiResponse.success("Tier changed", HttpStatus.OK,

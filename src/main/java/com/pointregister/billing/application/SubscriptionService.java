@@ -57,16 +57,20 @@ public class SubscriptionService {
     public record TaxView(String name, BigDecimal rate, BigDecimal amount) {
     }
 
-    /** An invoice not made yet: the next renewal, or what a change costs. {@code effective}: NOW or AT_RENEWAL. */
+    /**
+     * An invoice not made yet: the next renewal, or what a change costs. {@code effective}: NOW or AT_RENEWAL. Every
+     * {@code periodEnd} is exclusive (the cycle's next day): show the day before it.
+     */
     public record Preview(String effective, LocalDate on, String currency, List<PricedLineView> lines, BigDecimal subtotal, BigDecimal discountTotal,
                           BigDecimal couponTotal, List<TaxView> taxes, BigDecimal taxTotal, BigDecimal total, BigDecimal creditApplied,
                           BigDecimal amountDue) {
     }
 
+    /** {@code invoiceId}: on a change's answer, the invoice it made (a proration, a new cycle); absent otherwise. */
     public record BillingView(UUID id, Subscription.Interval interval, Subscription.Interval nextInterval, String currency, LocalDate periodStart,
                               LocalDate periodEnd, Subscription.Method paymentMethod, String billingName, String billingAddress, String tin,
                               String billingEmail, BigDecimal creditBalance, CouponView coupon, List<LineView> lines, Preview nextInvoice,
-                              int openInvoices, BigDecimal amountOverdue, long version) {
+                              int openInvoices, BigDecimal amountOverdue, long version, UUID invoiceId) {
     }
 
     public record TierView(String code, String name, Integer assetLimit, long storageMb, List<String> sectorCodes, boolean free) {
@@ -107,6 +111,12 @@ public class SubscriptionService {
     }
 
     BillingView view(UUID org, Subscription s, List<SubscriptionItem> items) {
+        return view(org, s, items, null);
+    }
+
+    /** {@code invoiceId}: the invoice the change just made (a proration, a new cycle), for the client to link to. */
+    BillingView view(UUID org, Subscription s, List<SubscriptionItem> items, Invoice made) {
+        UUID invoiceId = made == null ? null : made.getId();
         Map<String, BillingCore.Usage> usage = core.usage(org);
         Map<String, Integer> ranks = core.ranks(s, items, Set.of(), Map.of(), s.getBillingInterval());
         List<LineView> lines = new ArrayList<>();
@@ -148,7 +158,7 @@ public class SubscriptionService {
                 s.getCouponCyclesLeft());
         return new BillingView(s.getId(), s.getBillingInterval(), s.getNextInterval(), s.getCurrency(), s.getPeriodStart(), s.getPeriodEnd(),
                 s.getPaymentMethod(), s.getBillingName(), s.getBillingAddress(), s.getTin(), s.getBillingEmail(), s.getCreditBalance(), cv, lines,
-                next, open, overdue, s.getVersion());
+                next, open, overdue, s.getVersion(), invoiceId);
     }
 
     /** The lines of the next cycle's renewal invoice: billed lines not cancelled, at their next tier and interval. */
@@ -275,6 +285,7 @@ public class SubscriptionService {
         }
         requireRoom(org, i.getSectorCode(), to);
         Plan plan = plan(org, s, items, i, to);
+        Invoice made = null;
         if (plan.now()) {
             i.setTierCode(to.code());
             i.setNextTierCode(null);
@@ -284,13 +295,13 @@ public class SubscriptionService {
                 s.setPeriodStart(today);
                 s.setPeriodEnd(BillingRules.periodEnd(today, s.getBillingInterval()));
                 if (i.getBilledFrom() == null) i.setBilledFrom(today);
-                Invoice inv = core.issue(org, s, Invoice.Kind.RENEWAL, s.getPeriodStart(), s.getPeriodEnd(), s.getBillingInterval(), plan.drafts(),
+                made = core.issue(org, s, Invoice.Kind.RENEWAL, s.getPeriodStart(), s.getPeriodEnd(), s.getBillingInterval(), plan.drafts(),
                         BillingCore.dueOn(s, today));
-                if (inv != null) core.collect(org, s, inv);
+                if (made != null) core.collect(org, s, made);
             } else {
-                Invoice inv = core.issue(org, s, Invoice.Kind.PRORATION, AppTime.today(), s.getPeriodEnd(), s.getBillingInterval(), plan.drafts(),
+                made = core.issue(org, s, Invoice.Kind.PRORATION, AppTime.today(), s.getPeriodEnd(), s.getBillingInterval(), plan.drafts(),
                         BillingCore.dueOn(s, AppTime.today()));
-                if (inv != null) core.collect(org, s, inv);
+                if (made != null) core.collect(org, s, made);
             }
         } else if (BillingCore.billed(i) && s.getPeriodEnd() != null) {
             i.setNextTierCode(to.code());
@@ -301,7 +312,7 @@ public class SubscriptionService {
         cs.save(i);
         // the next cycle's renewal, made ahead, follows the new tier
         core.replacePendingRenewal(org, s);
-        return view(org, s, core.items(org));
+        return view(org, s, core.items(org), made);
     }
 
     /** 409 {@code OVER_TIER_LIMIT}: the sector already holds more assets or storage than the tier allows. */
@@ -352,6 +363,7 @@ public class SubscriptionService {
         List<SubscriptionItem> items = core.syncedItems(org, s);
         SubscriptionItem i = core.item(org, s, sector);
         BillingCore.requireVersion(i, in == null ? null : in.version());
+        Invoice made = null;
         if (i.isCancelAtPeriodEnd()) {
             i.setCancelAtPeriodEnd(false);
             cs.save(i);
@@ -360,20 +372,21 @@ public class SubscriptionService {
             if (core.overdue(org, i.getId())) {
                 throw new ApiError(HttpStatus.CONFLICT, "Pay the overdue invoice of this sector before bringing it back.", "INVOICE_OVERDUE");
             }
-            startBilling(org, s, items, i);
+            made = startBilling(org, s, items, i);
         } else {
             throw new ApiError(HttpStatus.CONFLICT, "This sector is not cancelled.", "LINE_NOT_CANCELLED");
         }
         core.replacePendingRenewal(org, s);
-        return view(org, s, core.items(org));
+        return view(org, s, core.items(org), made);
     }
 
     /**
      * A line starts being billed today (a trial ended, a cancelled sector came back, an old active line): billed for the
-     * rest of the cycle, or a cycle starts today. ACTIVE with a payment method, GRACE without one.
+     * rest of the cycle, or a cycle starts today. ACTIVE with a payment method, GRACE without one. Returns the invoice
+     * made (null for a free tier or nothing to bill).
      */
     @Transactional(noRollbackFor = ApiError.class)
-    public void startBilling(UUID org, Subscription s, List<SubscriptionItem> items, SubscriptionItem i) {
+    public Invoice startBilling(UUID org, Subscription s, List<SubscriptionItem> items, SubscriptionItem i) {
         LocalDate today = AppTime.today();
         PriceBook.Tier tier = core.tier(i.getTierCode());
         // the price first: nothing changes when it is not set (409 PRICE_NOT_SET), nor before the cycle has rolled
@@ -382,7 +395,7 @@ public class SubscriptionService {
         if (tier.free()) {
             if (i.getBilledFrom() == null) i.setBilledFrom(today);
             core.setStatus(org, i, SubscriptionItem.Status.ACTIVE);
-            return;
+            return null;
         }
         boolean newCycle = s.getPeriodEnd() == null;
         if (newCycle) {
@@ -406,6 +419,7 @@ public class SubscriptionService {
         if (inv != null) core.collect(org, s, inv);
         // the next cycle's renewal, if made ahead already, takes the line in
         core.replacePendingRenewal(org, s);
+        return inv;
     }
 
     /** 409 {@code RENEWAL_DUE}: the cycle has ended and the renewal job has not rolled it yet (it does at 06:00). */
@@ -425,9 +439,9 @@ public class SubscriptionService {
         List<SubscriptionItem> items = core.syncedItems(org, s);
         BillingCore.requireVersion(s, in == null ? null : in.version());
         // every check before anything changes (the transaction is kept on a 4xx)
-        String name = in.billingName() == null ? null : BillingRules.text(in.billingName(), 200, "The billing name");
-        String address = in.billingAddress() == null ? null : BillingRules.text(in.billingAddress(), 500, "The billing address");
-        String tin = in.tin() == null ? null : BillingRules.text(in.tin(), 40, "The TIN");
+        String name = in.billingName() == null ? null : BillingRules.text(in.billingName(), 200, "The billing name", "billingName");
+        String address = in.billingAddress() == null ? null : BillingRules.text(in.billingAddress(), 500, "The billing address", "billingAddress");
+        String tin = in.tin() == null ? null : BillingRules.text(in.tin(), 40, "The TIN", "tin");
         String mail = in.billingEmail() == null ? null : email(in.billingEmail());
         boolean intervalChange = in.interval() != null && in.interval() != s.getBillingInterval();
         if (intervalChange && s.getPeriodEnd() != null) requireRenewed(s);
@@ -445,12 +459,13 @@ public class SubscriptionService {
         if (in.billingAddress() != null) s.setBillingAddress(address);
         if (in.tin() != null) s.setTin(tin);
         if (in.billingEmail() != null) s.setBillingEmail(mail);
+        Invoice made = null;
         if (intervalChange) {
             if (s.getPeriodEnd() == null) {
                 s.setBillingInterval(in.interval());
                 s.setNextInterval(null);
             } else if (in.interval() == Subscription.Interval.YEARLY) {
-                toYearly(org, s, items);
+                made = toYearly(org, s, items);
             } else {
                 s.setNextInterval(Subscription.Interval.MONTHLY);
                 core.replacePendingRenewal(org, s);
@@ -460,10 +475,10 @@ public class SubscriptionService {
             core.replacePendingRenewal(org, s);
         }
         cs.save(s);
-        return view(org, s, core.items(org));
+        return view(org, s, core.items(org), made);
     }
 
-    private void toYearly(UUID org, Subscription s, List<SubscriptionItem> items) {
+    private Invoice toYearly(UUID org, Subscription s, List<SubscriptionItem> items) {
         LocalDate today = AppTime.today();
         LocalDate from = today.isBefore(s.getPeriodStart()) ? s.getPeriodStart() : today;
         List<SubscriptionItem> billed = items.stream().filter(BillingCore::billed).filter(i -> !core.tier(i.getTierCode()).free()).toList();
@@ -501,10 +516,11 @@ public class SubscriptionService {
         s.setPeriodEnd(end);
         Invoice inv = core.issue(org, s, Invoice.Kind.PRORATION, today, end, Subscription.Interval.YEARLY, drafts, BillingCore.dueOn(s, today));
         if (inv != null) core.collect(org, s, inv);
+        return inv;
     }
 
     private static String email(String text) {
-        String e = BillingRules.text(text, 254, "The billing email");
+        String e = BillingRules.text(text, 254, "The billing email", "billingEmail");
         if (e != null && !e.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "Enter a valid billing email.", "EMAIL_INVALID");
         }

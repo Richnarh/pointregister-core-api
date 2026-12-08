@@ -44,7 +44,11 @@ public class InvoiceService {
     public record CreditNoteView(UUID id, String number, UUID invoiceId, BigDecimal amount, String currency, String reason, OffsetDateTime createdAt) {
     }
 
-    /** {@code overdue}: open past its due date. {@code billedTo}: who was billed, as it stood. */
+    /**
+     * {@code overdue}: open past its due date. {@code billedTo}: who was billed, as it stood. {@code periodEnd} (of the
+     * invoice and its lines) is exclusive, the next cycle's first day: a monthly cycle from 1 March ends on 1 April, so
+     * show 31 March (as the PDF does).
+     */
     public record InvoiceView(UUID id, String number, Invoice.Kind kind, Invoice.Status status, boolean overdue,
                               com.pointregister.billing.domain.Subscription.Interval interval, LocalDate periodStart, LocalDate periodEnd,
                               String currency, BigDecimal subtotal, BigDecimal discountTotal, BigDecimal couponTotal, BigDecimal taxTotal,
