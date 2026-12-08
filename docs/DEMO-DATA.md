@@ -313,6 +313,22 @@ Field audits run through those months:
 Some outlets have a recovery asked for (some overdue), some have an asset back from servicing, and two assets were lost
 in burglaries. The recovery desk therefore has candidates of every reason: not found, below the minimum, nothing sold.
 
+The Rental and Events pilot (`owner@rental-events.pilot.test`, Kente Events Rentals, Accra) hires out lots and single
+items. A lot is one asset with its quantity, like 200 white plastic chairs, gold chiavari chairs, banquet and rectangular
+tables, 10 x 20 ft canopies, ivory table cloths, chair covers with gold sashes, chafing dishes or glass tumblers. The single
+items are a marquee, PA systems, LED light sets, a stage platform and two generators. Each has its day rate, deposit and
+replacement cost a piece. Six months of weddings, funerals, naming ceremonies, harvests, launches and parties were booked
+on them, one every one to three days:
+- Most came back on time and whole through a return inspection.
+- One in six came back one to three days late and is charged the day rates for each day late.
+- Some lots came back short or with damaged pieces: missing pieces are charged at the replacement cost and taken off the
+  lot's quantity; damaged ones are charged at half of it. Now and then a single item came back damaged.
+- One in ten was charged for cleaning by hand.
+
+Older charges were taken from the deposit, invoiced and paid by MoMo, or waived for regular customers; the last month's
+are mostly still open or invoiced. Some hires are out now, a few from the last three weeks are overdue, the next fortnight
+is booked (some only requested, one in twelve cancelled), and the two generators stand idle.
+
 The Telecom pilot (`owner@telecom.pilot.test`, Sunrise Towers Ghana, Sunyani) has four racks (two 42U racks in its
 Sunyani data centre, one nearly full; a 24U exchange cabinet and a 12U street cabinet) with core routers, switches,
 firewalls, an OLT, DWDM shelves, patch panels, servers and storage mounted at their units, front, rear or full depth;

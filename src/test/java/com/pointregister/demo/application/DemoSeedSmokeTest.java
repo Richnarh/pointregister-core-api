@@ -102,6 +102,11 @@ class DemoSeedSmokeTest {
         assertThat(made.get("rtl_volume")).as("the Retail pilot's monthly cases").isPositive();
         assertThat(made.get("retail audits")).as("the Retail pilot's field audits").isPositive();
         assertThat(made.get("retail recoveries asked")).as("the Retail pilot's recoveries asked for").isPositive();
+        assertThat(made.get("rnt_return")).as("the Rental pilot's return inspections").isPositive();
+        assertThat(made.get("rnt_charge")).as("the Rental pilot's charges").isPositive();
+        assertThat(made.get("paid rental charges")).as("the Rental pilot's paid charges").isPositive();
+        assertThat(made.get("rental deposits taken")).as("the Rental pilot's charges taken from deposits").isPositive();
+        assertThat(made.get("rental hires out")).as("the Rental pilot's hires out now").isPositive();
         assertThat(made.get("compliance_certificate")).as("the Energy pilot's certificates").isPositive();
         assertThat(made.get("renewed certificates")).as("the Energy pilot's renewals").isPositive();
         assertThat(made.get("hse_round")).as("the Energy pilot's HSE rounds").isPositive();
@@ -147,6 +152,8 @@ class DemoSeedSmokeTest {
                     "HSE inspections:inspection WHERE kind = 'HSE' AND status = 'COMPLETED'", "rtl_outlet", "rtl_volume",
                     "retail audits:site_audit x JOIN customer_site s ON s.id = x.site_id WHERE s.sector_code = 'RETAIL'",
                     "retail recoveries asked:site_placement p JOIN customer_site s ON s.id = p.site_id WHERE s.sector_code = 'RETAIL' AND p.status = 'RECOVERY_REQUESTED'",
+                    "rnt_return", "rnt_charge", "paid rental charges:rnt_charge WHERE status = 'PAID'", "rental deposits taken:rnt_charge WHERE status = 'DEDUCTED'",
+                    "rental hires out:booking k WHERE k.status = 'CHECKED_OUT' AND EXISTS (SELECT 1 FROM rnt_return r WHERE r.organisation_id = k.organisation_id)",
                     "donor", "donor_grant", "donor_grant_asset",
                     "approved donor approvals:donor_approval WHERE status = 'APPROVED'", "awaited donor approvals:donor_approval WHERE status = 'REQUESTED'",
                     "completed handovers:project_handover WHERE status = 'COMPLETED'", "draft handovers:project_handover WHERE status = 'DRAFT'"}) {
