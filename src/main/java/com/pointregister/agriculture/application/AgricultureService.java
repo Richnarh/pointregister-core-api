@@ -303,7 +303,8 @@ public class AgricultureService {
     }
 
     /**
-     * {@code PATCH /agriculture/tasks/{id}}: DONE (on a day, with the machine's hours, which go on its engine hours),
+     * {@code PATCH /agriculture/tasks/{id}}: DONE (on a day, with the machine's hours, which go on its engine hours;
+     * its booking closes, brought in to that day when the work ended early),
      * CANCELLED (its booking cancelled), or a note. 400 {@code DATE_IN_FUTURE}, {@code AMOUNT_INVALID}; 409
      * {@code TASK_CLOSED}, {@code VERSION_CONFLICT}.
      */
@@ -324,6 +325,10 @@ public class AgricultureService {
                 if (hours != null) {
                     t.setHours(hours);
                     if (t.getMachineId() != null && hours.signum() > 0) addEngineHours(t.getMachineId(), hours);
+                }
+                if (t.getBookingId() != null) {
+                    bookings.finish(t.getBookingId(), start(t.getDoneOn()), end(t.getDoneOn(), 1),
+                            "The " + label(t.getTask().name()).toLowerCase(Locale.ROOT) + " task was done.");
                 }
             } else {
                 cancelBooking(t);

@@ -121,6 +121,8 @@ class AgricultureFlowTest extends FlowTestSupport {
                 "hours", 9.5))).data();
         assertThat(done.path("status").asString()).isEqualTo("DONE");
         assertThat(done.path("doneOn").asString()).isEqualTo(today().toString());
+        // done before its days: its booking is closed and brought in to today, so the tractor is free on them again
+        assertThat(done.path("bookingStatus").asString()).isEqualTo("RETURNED");
         assertThat(ok(api.get("/agriculture/equipment", owner.token())).data().path("list").get(0).path("engineHours").decimalValue())
                 .isEqualByComparingTo("509.5");
         assertThat(api.patch("/agriculture/tasks/" + ploughing, owner.token(), map("version", done.path("version").asLong(), "status", "CANCELLED")).error())

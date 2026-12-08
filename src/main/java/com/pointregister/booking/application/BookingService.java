@@ -282,6 +282,36 @@ public class BookingService {
         return view(b);
     }
 
+    /**
+     * The work a booking was made for is done (a farm's task, done in the day {@code from}-{@code to}): a booking not
+     * yet out closes as RETURNED, its window brought in to that day where it ran later and repriced, so the machine's
+     * later days are free again; one checked out has every asset back. A cancelled or returned booking stays as it is.
+     */
+    @Transactional
+    public void finish(UUID id, OffsetDateTime from, OffsetDateTime to, String note) {
+        Booking b = lockedAnyVersion(id);
+        if (b.getStatus() == Booking.Status.CANCELLED || b.getStatus() == Booking.Status.RETURNED) return;
+        if (b.getStatus() != Booking.Status.CHECKED_OUT) {
+            if (to.isBefore(b.getEndsAt())) b.setEndsAt(to);
+            if (from.isBefore(b.getStartsAt())) b.setStartsAt(from);
+            reprice(b);
+            b.setCheckedOutAt(AppTime.now());
+            b.setCheckedOutByMembershipId(CurrentUser.membershipId());
+        }
+        for (BookingItem item : items(b).values()) {
+            if (item.isReturned()) continue;
+            item.setReturned(true);
+            cs.save(item);
+        }
+        b.setStatus(Booking.Status.RETURNED);
+        b.setReturnedAt(AppTime.now());
+        b.setReturnedByMembershipId(CurrentUser.membershipId());
+        String text = text(note, 2000);
+        if (text != null) b.setNote(b.getNote() == null ? text : cut(b.getNote() + " | " + text, 2000));
+        cs.save(b);
+        cs.flush();
+    }
+
     /** {@code POST /bookings/{id}/cancel}: before check-out. 409 {@code BOOKING_WRONG_STATUS}. */
     @Transactional
     public BookingView cancel(UUID id, Cancel in) {

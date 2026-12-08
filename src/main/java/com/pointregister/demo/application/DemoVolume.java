@@ -466,6 +466,9 @@ class DemoVolume {
         return new Profile(800, 15_000, 84, new String[]{"Split air conditioner", "Water dispenser", "Ceiling fan", "CCTV camera", "Safe"});
     }
 
+    /** The Agriculture leaves under MACHINERY and IRRIGATION: the shared equipment view's machines. */
+    private static final Set<String> FARM_MACHINES = Set.of("TRACTORS", "IMPLEMENTS", "HARVESTERS", "SPRAYERS", "IRRIGATION");
+
     /** {@code count} assets spread over every branch's rooms and every category of the enabled sectors. */
     private void register(DemoContext d, int count, int serialFrom) {
         List<String[]> categories = new ArrayList<>();
@@ -478,6 +481,10 @@ class DemoVolume {
                 if (sector.equals("RELIGIOUS") && c.code().equals("RENTABLE")) continue;
                 // fields come from the Agriculture pilot with their area, soil and crop (and their seasons)
                 if (sector.equals("AGRICULTURE") && c.code().equals("LAND_FIELDS")) continue;
+                // machines and irrigation come from the pilot with their bookings, so shared equipment shows machines in use
+                if (sector.equals("AGRICULTURE") && FARM_MACHINES.contains(c.code())) continue;
+                // racks come from the Telecom pilot with their height and what is mounted in them
+                if (sector.equals("TELECOM") && c.code().equals("RACKS")) continue;
                 // linen comes from the Hospitality pilot as lots with their quantity and par level
                 if (sector.equals("HOSPITALITY") && c.code().equals("LINEN")) continue;
                 categories.add(new String[]{sector, c.id().toString()});
