@@ -123,7 +123,7 @@ class DemoConstruction {
                     "Awutu Senya East Municipal Assembly", null, Project.Status.PLANNED, today.plusDays(20), today.plusMonths(8), new BigDecimal("380000"),
                     "GHS", null))));
             c.run("project", () -> pr.put("warehouse", projects.create(new ProjectService.ProjectIn(head, "RWC-23-019", "Spintex warehouse and yard",
-                    "Coastal Logistics Ltd", "Kojo Asante", Project.Status.ACTIVE, today.minusMonths(16), today.minusMonths(6), new BigDecimal("900000"),
+                    "Coastal Logistics Ltd", "Kojo Asante", Project.Status.ACTIVE, today.minusMonths(16), today.minusMonths(6), new BigDecimal("1750000"),
                     "GHS", null))));
         });
         if (pr.size() < 4) {
