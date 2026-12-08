@@ -32,7 +32,9 @@ import java.util.*;
  * party, the overdue ones, the open exceptions and the weekly trend. Only what the person reaches is counted.
  * <p>
  * An asset is away from the moment it is dispatched until it is received, its shortage resolved, or its disposal
- * completed. "As at" a past day uses the expected dates as they are now (an extension made later counts).
+ * completed. "As at" a past day uses the expected dates as they stood at the end of that day (an extension made later
+ * is undone from the movement's steps). Values are of assets that may be in different currencies: {@code value} adds
+ * them as one (kept for older clients), {@code byCurrency} keeps them apart.
  */
 @Service
 @Transactional(readOnly = true, noRollbackFor = ApiError.class)
@@ -40,9 +42,14 @@ public class MovementOverview {
     private static final int TOP = 10;
     private static final int TREND_WEEKS = 12;
 
-    public record Amount(long assets, BigDecimal value) {
+    /** {@code value}: every currency added as one; {@code byCurrency}: the value in each currency. */
+    public record Amount(long assets, BigDecimal value, Map<String, BigDecimal> byCurrency) {
         static Amount of(Row r, String count, String value) {
-            return new Amount(r.longValue(count), Objects.requireNonNullElse(r.getBigDecimal(value), BigDecimal.ZERO));
+            return new Amount(r.longValue(count), Objects.requireNonNullElse(r.getBigDecimal(value), BigDecimal.ZERO), new TreeMap<>());
+        }
+
+        static Amount none() {
+            return new Amount(0, BigDecimal.ZERO, new TreeMap<>());
         }
     }
 
@@ -62,7 +69,7 @@ public class MovementOverview {
     public record AgeBand(String band, long movements) {
     }
 
-    public record ThirdPartyRow(UUID thirdPartyId, String name, long assets, BigDecimal value) {
+    public record ThirdPartyRow(UUID thirdPartyId, String name, long assets, BigDecimal value, Map<String, BigDecimal> byCurrency) {
     }
 
     public record WeekRow(LocalDate weekStarting, long started, long completed) {
@@ -188,10 +195,10 @@ public class MovementOverview {
                 + " sum(i.value) FILTER (WHERE " + s.away() + " AND m.type = 'THIRD_PARTY') AS party_v,"
                 + " count(*) FILTER (WHERE " + s.away() + " AND m.type = 'DISPOSAL') AS leaving_n,"
                 + " sum(i.value) FILTER (WHERE " + s.away() + " AND m.type = 'DISPOSAL') AS leaving_v,"
-                + " count(DISTINCT m.id) FILTER (WHERE " + s.away() + " AND m.expected_on < :day AND (i.reported_at IS NULL OR i.reported_at >= :end)) AS overdue_n,"
-                + " count(DISTINCT m.id) FILTER (WHERE " + s.away() + " AND m.type = 'THIRD_PARTY' AND m.expected_on < :day"
+                + " count(DISTINCT m.id) FILTER (WHERE " + s.away() + " AND " + s.expected() + " < :day AND (i.reported_at IS NULL OR i.reported_at >= :end)) AS overdue_n,"
+                + " count(DISTINCT m.id) FILTER (WHERE " + s.away() + " AND m.type = 'THIRD_PARTY' AND " + s.expected() + " < :day"
                 + " AND (i.reported_at IS NULL OR i.reported_at >= :end)) AS returns_n,"
-                + " count(DISTINCT m.id) FILTER (WHERE " + s.away() + " AND m.expected_on = :day) AS today_n,"
+                + " count(DISTINCT m.id) FILTER (WHERE " + s.away() + " AND " + s.expected() + " = :day) AS today_n,"
                 + " count(*) FILTER (WHERE i.difference IS NOT NULL AND i.reported_at < :end"
                 + " AND (i.resolved_at IS NULL OR i.resolved_at >= :end)) AS exceptions_n,"
                 + " count(*) FILTER (WHERE i.difference IS NOT NULL AND i.reported_at >= :monthStart AND i.reported_at < :end) AS month_n"
@@ -199,8 +206,23 @@ public class MovementOverview {
         q.params(s.params());
         q.param("day", day).param("monthStart", monthStart);
         Row r = q.first(x -> x).orElseThrow();
-        return new Totals(Amount.of(r, "away_n", "away_v"), Amount.of(r, "transit_n", "transit_v"),
-                Amount.of(r, "party_n", "party_v"), Amount.of(r, "leaving_n", "leaving_v"), r.longValue("overdue_n"),
+        Amount away = Amount.of(r, "away_n", "away_v"), transit = Amount.of(r, "transit_n", "transit_v"),
+                party = Amount.of(r, "party_n", "party_v"), leaving = Amount.of(r, "leaving_n", "leaving_v");
+        var c = cs.sql("SELECT " + CURRENCY + " AS cur,"
+                + " sum(i.value) AS away_v,"
+                + " sum(i.value) FILTER (WHERE m.type IN ('WITHIN_BRANCH', 'BRANCH_TO_BRANCH')) AS transit_v,"
+                + " sum(i.value) FILTER (WHERE m.type = 'THIRD_PARTY') AS party_v,"
+                + " sum(i.value) FILTER (WHERE m.type = 'DISPOSAL') AS leaving_v"
+                + s.from() + " AND " + s.away() + " GROUP BY 1");
+        c.params(s.params());
+        for (Row x : c.list(y -> y)) {
+            String cur = x.getString("cur");
+            put(away, cur, x.getBigDecimal("away_v"));
+            put(transit, cur, x.getBigDecimal("transit_v"));
+            put(party, cur, x.getBigDecimal("party_v"));
+            put(leaving, cur, x.getBigDecimal("leaving_v"));
+        }
+        return new Totals(away, transit, party, leaving, r.longValue("overdue_n"),
                 r.longValue("returns_n"),
                 r.longValue("today_n"), r.longValue("exceptions_n"), r.longValue("month_n"));
     }
@@ -212,6 +234,13 @@ public class MovementOverview {
         q.params(s.params());
         Map<UUID, Amount> own = new HashMap<>();
         q.list(r -> r).forEach(r -> own.put((UUID) r.get("b"), Amount.of(r, "n", "v")));
+        var c = cs.sql("SELECT m.from_branch_id AS b, " + CURRENCY + " AS cur, sum(i.value) AS v" + s.from() + " AND " + s.away()
+                + " GROUP BY 1, 2");
+        c.params(s.params());
+        for (Row r : c.list(x -> x)) {
+            Amount a = own.get((UUID) r.get("b"));
+            if (a != null) put(a, r.getString("cur"), r.getBigDecimal("v"));
+        }
 
         BranchScope scope = access.scope();
         var bq = Branch.query(cs.getEm()).where(Branch._organisationId, CurrentUser.organisationId());
@@ -226,15 +255,17 @@ public class MovementOverview {
         for (Branch b : tree) {
             long n = 0;
             BigDecimal v = BigDecimal.ZERO;
+            Map<String, BigDecimal> cur = new TreeMap<>();
             for (Branch d : tree) {
                 if (!inSubtree(d.getPath(), b.getPath())) continue;
                 Amount a = own.get(d.getId());
                 if (a == null) continue;
                 n += a.assets();
                 v = v.add(a.value());
+                a.byCurrency().forEach((k, x) -> cur.merge(k, x, BigDecimal::add));
             }
-            Amount mine = own.getOrDefault(b.getId(), new Amount(0, BigDecimal.ZERO));
-            rows.add(new BranchRow(b.getId(), b.getName(), b.getParentId(), b.getPath().split("\\.").length, mine, new Amount(n, v)));
+            Amount mine = own.getOrDefault(b.getId(), Amount.none());
+            rows.add(new BranchRow(b.getId(), b.getName(), b.getParentId(), b.getPath().split("\\.").length, mine, new Amount(n, v, cur)));
         }
         return rows;
     }
@@ -263,15 +294,18 @@ public class MovementOverview {
     }
 
     private List<MovementService.MovementSummaryView> topOverdue(Scope s, LocalDate day) {
-        var q = cs.sql("SELECT m.id, min(m.expected_on) AS due" + s.from() + " AND " + s.away()
-                + " AND m.expected_on < :day AND (i.reported_at IS NULL OR i.reported_at >= :end) GROUP BY m.id ORDER BY min(m.expected_on), m.id LIMIT " + TOP);
+        var q = cs.sql("SELECT m.id, min(" + s.expected() + ") AS due" + s.from() + " AND " + s.away()
+                + " AND " + s.expected() + " < :day AND (i.reported_at IS NULL OR i.reported_at >= :end) GROUP BY m.id ORDER BY min(" + s.expected() + "), m.id LIMIT " + TOP);
         q.params(s.params());
         q.param("day", day);
-        List<UUID> ids = q.list(r -> (UUID) r.get(0));
-        if (ids.isEmpty()) return List.of();
+        Map<UUID, LocalDate> due = new LinkedHashMap<>();
+        q.list(r -> r).forEach(r -> due.put((UUID) r.get(0), r.getLocalDate("due")));
+        if (due.isEmpty()) return List.of();
         Map<UUID, Movement> byId = new HashMap<>();
-        Movement.query(cs.getEm()).whereIn(Movement._id, ids).list().forEach(m -> byId.put(m.getId(), m));
-        return movements.summaries(ids.stream().map(byId::get).filter(Objects::nonNull).toList());
+        Movement.query(cs.getEm()).whereIn(Movement._id, List.copyOf(due.keySet())).list().forEach(m -> byId.put(m.getId(), m));
+        List<MovementService.MovementSummaryView> rows = movements.summaries(due.keySet().stream().map(byId::get).filter(Objects::nonNull).toList());
+        // as at a past day, each row shows the date it was due then (overdue then), not today's
+        return s.past() ? rows.stream().map(v -> v.dueAsAt(due.get(v.id()), day)).toList() : rows;
     }
 
     private List<ThirdPartyRow> topThirdParties(Scope s) {
@@ -280,8 +314,21 @@ public class MovementOverview {
                 + " AND " + s.away() + " AND m.type = 'THIRD_PARTY' GROUP BY m.third_party_id, tp.name"
                 + " ORDER BY sum(i.value) DESC NULLS LAST, count(*) DESC LIMIT " + TOP);
         q.params(s.params());
-        return q.list(r -> new ThirdPartyRow((UUID) r.get("p"), r.getString("name"), r.longValue("n"),
-                Objects.requireNonNullElse(r.getBigDecimal("v"), BigDecimal.ZERO)));
+        List<ThirdPartyRow> rows = q.list(r -> new ThirdPartyRow((UUID) r.get("p"), r.getString("name"), r.longValue("n"),
+                Objects.requireNonNullElse(r.getBigDecimal("v"), BigDecimal.ZERO), new TreeMap<>()));
+        if (rows.isEmpty()) return rows;
+        var c = cs.sql("SELECT m.third_party_id AS p, " + CURRENCY + " AS cur, sum(i.value) AS v" + s.from() + " AND " + s.away()
+                + " AND m.type = 'THIRD_PARTY' AND m.third_party_id IN (:parties) GROUP BY 1, 2");
+        c.params(s.params());
+        c.paramIn("parties", rows.stream().map(ThirdPartyRow::thirdPartyId).toList());
+        Map<UUID, ThirdPartyRow> byId = new HashMap<>();
+        rows.forEach(t -> byId.put(t.thirdPartyId(), t));
+        for (Row r : c.list(x -> x)) {
+            ThirdPartyRow t = byId.get((UUID) r.get("p"));
+            BigDecimal v = r.getBigDecimal("v");
+            if (t != null && v != null) t.byCurrency().merge(r.getString("cur"), v, BigDecimal::add);
+        }
+        return rows;
     }
 
     /** Movements dispatched and completed per week (weeks from Monday), the last {@value #TREND_WEEKS} up to the day. */
@@ -305,6 +352,14 @@ public class MovementOverview {
         return weeks.entrySet().stream().map(e -> new WeekRow(e.getKey(), e.getValue()[0], e.getValue()[1])).toList();
     }
 
+    /** An item's currency: its asset's, else its movement's. */
+    static final String CURRENCY = "COALESCE((SELECT ca.currency FROM asset ca WHERE ca.organisation_id = i.organisation_id AND ca.id = i.asset_id),"
+            + " m.currency)";
+
+    private static void put(Amount a, String currency, BigDecimal value) {
+        if (currency != null && value != null && value.signum() != 0) a.byCurrency().merge(currency, value, BigDecimal::add);
+    }
+
     private static void bump(Map<LocalDate, long[]> weeks, LocalDate date, int index) {
         long[] w = weeks.get(date.minusDays(date.getDayOfWeek().getValue() - 1L));
         if (w != null) w[index]++;
@@ -316,13 +371,26 @@ public class MovementOverview {
      * The items counted: of the organisation's movements within reach (origin or destination), of reachable sectors,
      * under the branch (origin or destination) when given; {@code end} is the moment counted (null: now).
      */
-    record Scope(String from, Map<String, Object> params, String branchPath) {
+    record Scope(String from, Map<String, Object> params, String branchPath, boolean past) {
         /** Away at {@code :end}: dispatched, and not yet received, resolved or completed. */
         String away() {
             return "(i.dispatched_at < :end AND (i.received_at IS NULL OR i.received_at >= :end)"
                     + " AND (i.resolved_at IS NULL OR i.resolved_at >= :end) AND (m.completed_at IS NULL OR m.completed_at >= :end))";
         }
+
+        /**
+         * The movement's expected date as it stood at {@code :end}: the date an extension made after it started from,
+         * else the date now. Counting now ({@code past} false), no extension can come after, so it is the date now.
+         */
+        String expected() {
+            return past ? EXPECTED_AT_END : "m.expected_on";
+        }
     }
+
+    // the first later extension's 'from' (JSON null when the movement had no date then), else the date now; one lookup
+    static final String EXPECTED_AT_END = "CAST(COALESCE((SELECT jsonb_build_object('d', xs.data -> 'from') FROM movement_step xs"
+            + " WHERE xs.organisation_id = m.organisation_id AND xs.movement_id = m.id AND xs.step = 'EXTENDED' AND xs.occurred_at >= :end"
+            + " ORDER BY xs.occurred_at, xs.id LIMIT 1), jsonb_build_object('d', to_jsonb(m.expected_on))) ->> 'd' AS date)";
 
     Scope scope(UUID branchId, String sector, OffsetDateTime end) {
         BranchScope branchScope = access.scope();
@@ -332,12 +400,18 @@ public class MovementOverview {
         String code = movements.sector(sector);
         return scope(CurrentUser.organisationId(), branchScope.all() ? null : branches.reachableIds(branchScope),
                 code != null ? List.of(code) : sectors.all() ? null : sectors.filter(sectors.codes()), branchPath,
-                end == null ? com.pointregister.utils.AppTime.now() : end);
+                end == null ? com.pointregister.utils.AppTime.now() : end, end != null);
     }
 
     /** Pure: the FROM and WHERE of every overview query, with its parameters. */
     static Scope scope(UUID organisationId, List<UUID> reachableBranches, List<String> reachableSectors, String branchPath,
                        OffsetDateTime end) {
+        return scope(organisationId, reachableBranches, reachableSectors, branchPath, end, true);
+    }
+
+    /** As above; {@code past}: {@code end} is a past day's end (an "as at" overview), not now. */
+    static Scope scope(UUID organisationId, List<UUID> reachableBranches, List<String> reachableSectors, String branchPath,
+                       OffsetDateTime end, boolean past) {
         StringBuilder sql = new StringBuilder(" FROM movement_item i JOIN movement m ON m.organisation_id = i.organisation_id"
                 + " AND m.id = i.movement_id WHERE m.organisation_id = :org AND m.deleted_at IS NULL AND i.deleted_at IS NULL");
         Map<String, Object> p = new LinkedHashMap<>();
@@ -357,7 +431,7 @@ public class MovementOverview {
                     + " AND sb.id IN (m.from_branch_id, m.to_branch_id) AND sb.path <@ CAST(:branchPath AS ltree))");
             p.put("branchPath", branchPath);
         }
-        return new Scope(sql.toString(), p, branchPath);
+        return new Scope(sql.toString(), p, branchPath, past);
     }
 
     private Map<UUID, String> branchNames(Collection<UUID> ids) {

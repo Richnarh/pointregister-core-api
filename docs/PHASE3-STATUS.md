@@ -98,7 +98,7 @@ Spec: [Technical Spec — Phase 3](https://claude.ai/artifact/NAtR54mj8aEmEbpRTp
   holding the asset and the members with `CUSTODY_MANAGE` who reach its branch and sector. Like the movements' job it
   finds the organisations through a function that returns only their ids (`custody_orgs_with_overdue`), then works in
   each with the organisation bound.
-- Not yet: `Idempotency-Key` on the damage report (its path has an id, which the filter's list cannot match).
+- Done: `Idempotency-Key` on `POST /assets/{id}/damage-reports` (a path pattern in `IdempotencyFilter.CREATE_PATTERNS`).
 
 ## Exits (V33)
 
@@ -198,7 +198,10 @@ Spec: [Technical Spec — Phase 3](https://claude.ai/artifact/NAtR54mj8aEmEbpRTp
   B's third party, movement and item. Neither run, nor a database test of `movement_orgs_with_overdue` (integration
   tests are off).
 - Done with the reports: Excel and PDF of the overview (`GET /reports/movements`).
-- Not yet: "As at" uses the current expected dates; a movement's value adds assets of different currencies as one.
+- Done: "As at" a past day uses each movement's expected date as it stood at the end of that day (an extension made
+  later is undone from its `EXTENDED` step). Values by currency: every `Amount` of the overview (totals, branches) and
+  each third party carry `byCurrency`, a movement carries `valueByCurrency` and each item its `currency` (the asset's).
+  `value` and `totalValue` still add the currencies as one, for older clients.
 
 ## Stock-take (V35)
 
@@ -345,9 +348,9 @@ Spec: [Technical Spec — Phase 3](https://claude.ai/artifact/NAtR54mj8aEmEbpRTp
 - Tests: `ReportWriterTest` (Excel cells, sheet names, PDF paging and the left-out note, photos, CSV, report names,
   paging, the passport's change text), `ModuleBoundaryTest`. `RowLevelSecurityTest` lists `data_export`;
   `CrossTenantApiTest` covers the export and the passport (`/reports/{type}` is a name, skipped). Neither run.
-- The audit pack's exits, damage and stock-take sheets narrow by `branchId` (and below). Not yet: they read every page
-  of those lists and filter the period in memory, and do not narrow by sector (their list services take neither). A ZIP is stored in
-  one piece, hence the 200 MB limit.
+- The audit pack's exits, damage and stock-take sheets narrow by `branchId` (and below); exits and damage also by the
+  chosen sector, in the lists' own SQL (stock-takes span sectors). Not yet: they read every page of those lists and
+  filter the period in memory. A ZIP is stored in one piece, hence the 200 MB limit.
 
 ## The PDFs: JasperReports designs, watermark and preview
 

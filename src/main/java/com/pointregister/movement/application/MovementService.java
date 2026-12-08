@@ -100,7 +100,7 @@ public class MovementService {
                            UUID photoMediaId, BigDecimal value, MovementItem.Status status, String conditionAtDispatch,
                            String conditionAtReceipt, OffsetDateTime dispatchedAt, OffsetDateTime receivedAt,
                            MovementItem.Difference difference, String differenceNote, MovementItem.Resolution resolution,
-                           String resolutionNote, OffsetDateTime resolvedAt, String resolvedBy) {
+                           String resolutionNote, OffsetDateTime resolvedAt, String resolvedBy, String currency) {
     }
 
     public record StepView(UUID id, String step, OffsetDateTime occurredAt, String actorEmail, Double latitude,
@@ -114,7 +114,13 @@ public class MovementService {
                                       String reference, LocalDate expectedOn, boolean overdue, long daysAway,
                                       BigDecimal totalValue, String currency, int items, int exceptions,
                                       OffsetDateTime requestedAt, OffsetDateTime dispatchedAt, long version,
-                                      UUID orgTransferId, String toOrganisationName) {
+                                      UUID orgTransferId, String toOrganisationName, Map<String, BigDecimal> valueByCurrency) {
+        /** As it stood on {@code day} (an "as at" overview): expected on {@code due}, overdue against that day. */
+        public MovementSummaryView dueAsAt(LocalDate due, LocalDate day) {
+            return new MovementSummaryView(id, number, type, status, fromBranchId, fromBranchName, toBranchId, toBranchName, toLocationId,
+                    thirdPartyId, thirdPartyName, purpose, reference, due, due != null && due.isBefore(day), daysAway, totalValue, currency,
+                    items, exceptions, requestedAt, dispatchedAt, version, orgTransferId, toOrganisationName, valueByCurrency);
+        }
     }
 
     /** {@code dispatchedBy}, {@code receivedBy}: who scanned the assets out and (last) in, from the timeline. */
@@ -1209,35 +1215,54 @@ public class MovementService {
         List<UUID> ids = movements.stream().map(Movement::getId).toList();
         List<MovementItem> all = MovementItem.query(cs.getEm()).whereIn(MovementItem._movementId, ids)
                 .andWhereIsNull(MovementItem._deletedAt).list();
-        List<MovementItem> seen = visibleItems(all, sector);
+        Map<UUID, AssetPort.AssetInfo> info = assets.read(all.stream().map(MovementItem::getAssetId).toList());
+        List<MovementItem> seen = visibleItems(all, sector, info);
         Map<UUID, int[]> counts = new HashMap<>();
         Map<UUID, BigDecimal> values = new HashMap<>();
+        Map<UUID, String> currencies = new HashMap<>();
+        info.forEach((id, a) -> currencies.put(id, a.currency()));
+        Map<UUID, Movement> byId = new HashMap<>();
+        movements.forEach(m -> byId.put(m.getId(), m));
+        Map<UUID, Map<String, BigDecimal>> byCurrency = new HashMap<>();
         for (MovementItem i : seen) {
             int[] c = counts.computeIfAbsent(i.getMovementId(), k -> new int[2]);
             c[0]++;
             if (i.isException()) c[1]++;
-            if (i.getValue() != null) values.merge(i.getMovementId(), i.getValue(), BigDecimal::add);
+            if (i.getValue() != null) {
+                values.merge(i.getMovementId(), i.getValue(), BigDecimal::add);
+                Movement m = byId.get(i.getMovementId());
+                String cur = Objects.requireNonNullElse(currencies.get(i.getAssetId()), m == null ? "GHS" : m.getCurrency());
+                byCurrency.computeIfAbsent(i.getMovementId(), k -> new TreeMap<>()).merge(cur, i.getValue(), BigDecimal::add);
+            }
         }
         boolean limited = !access.sectorScope().all() || sector != null;
         Names names = names(movements);
         return movements.stream().map(m -> summary(m, counts.getOrDefault(m.getId(), new int[2]),
-                limited ? values.getOrDefault(m.getId(), BigDecimal.ZERO) : m.getTotalValue(), names)).toList();
+                limited ? values.getOrDefault(m.getId(), BigDecimal.ZERO) : m.getTotalValue(),
+                byCurrency.getOrDefault(m.getId(), new TreeMap<>()), names)).toList();
     }
 
     /** The items of the person's sectors (all of them for a member not limited to some sectors). */
     private List<MovementItem> visibleItems(List<MovementItem> items, String sector) {
         SectorScope sectors = access.sectorScope();
         if ((sectors.all() && sector == null) || items.isEmpty()) return items;
-        Map<UUID, AssetPort.AssetInfo> info = assets.read(items.stream().map(MovementItem::getAssetId).toList());
+        return visibleItems(items, sector, assets.read(items.stream().map(MovementItem::getAssetId).toList()));
+    }
+
+    /** {@link #visibleItems(List, String)} with the assets already read. */
+    private List<MovementItem> visibleItems(List<MovementItem> items, String sector, Map<UUID, AssetPort.AssetInfo> info) {
+        SectorScope sectors = access.sectorScope();
+        if ((sectors.all() && sector == null) || items.isEmpty()) return items;
         return items.stream().filter(i -> Optional.ofNullable(info.get(i.getAssetId()))
                 .map(a -> sectors.reaches(a.sectorCode()) && (sector == null || sector.equals(a.sectorCode()))).orElse(false)).toList();
     }
 
     /**
      * A member limited to some sectors sees the counts and value of their own assets only; {@code value} is the
-     * movement's total for everyone else.
+     * movement's total for everyone else (its assets' values added as one, whatever their currency);
+     * {@code byCurrency} keeps the currencies apart.
      */
-    private MovementSummaryView summary(Movement m, int[] counts, BigDecimal value, Names names) {
+    private MovementSummaryView summary(Movement m, int[] counts, BigDecimal value, Map<String, BigDecimal> byCurrency, Names names) {
         LocalDate today = today();
         OffsetDateTime until = m.getReceivedAt() != null ? m.getReceivedAt()
                 : m.getCompletedAt() != null ? m.getCompletedAt() : AppTime.now();
@@ -1246,7 +1271,7 @@ public class MovementService {
                 m.getToLocationId(), m.getThirdPartyId(), names.thirdParties().get(m.getThirdPartyId()), m.getPurpose(),
                 m.getReference(), m.getExpectedOn(), MovementRules.overdue(m.getStatus(), m.getExpectedOn(), today),
                 MovementRules.daysAway(m.getDispatchedAt(), until), value, m.getCurrency(), counts[0], counts[1],
-                m.getRequestedAt(), m.getDispatchedAt(), m.getVersion(), m.getOrgTransferId(), m.getToOrganisationName());
+                m.getRequestedAt(), m.getDispatchedAt(), m.getVersion(), m.getOrgTransferId(), m.getToOrganisationName(), byCurrency);
     }
 
     MovementView view(Movement m) {
@@ -1259,7 +1284,13 @@ public class MovementService {
         int exceptions = (int) seen.stream().filter(MovementItem::isException).count();
         BigDecimal value = sectors.all() ? m.getTotalValue() : seen.stream().map(MovementItem::getValue).filter(Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        MovementSummaryView summary = summary(m, new int[]{seen.size(), exceptions}, value, names(List.of(m)));
+        Map<String, BigDecimal> byCurrency = new TreeMap<>();
+        for (MovementItem i : seen) {
+            if (i.getValue() == null) continue;
+            AssetPort.AssetInfo a = info.get(i.getAssetId());
+            byCurrency.merge(a == null || a.currency() == null ? m.getCurrency() : a.currency(), i.getValue(), BigDecimal::add);
+        }
+        MovementSummaryView summary = summary(m, new int[]{seen.size(), exceptions}, value, byCurrency, names(List.of(m)));
         Map<UUID, UUID> photos = firstPhotos(seen.stream().map(MovementItem::getAssetId).toList());
         List<ItemView> itemViews = seen.stream()
                 .map(i -> {
@@ -1269,7 +1300,7 @@ public class MovementService {
                             i.getValue(), i.getStatus(),
                             i.getConditionAtDispatch(), i.getConditionAtReceipt(), i.getDispatchedAt(), i.getReceivedAt(),
                             i.getDifference(), i.getDifferenceNote(), i.getResolution(), i.getResolutionNote(), i.getResolvedAt(),
-                            i.getResolvedBy());
+                            i.getResolvedBy(), a == null || a.currency() == null ? m.getCurrency() : a.currency());
                 }).toList();
         List<StepView> timeline = MovementStep.query(cs.getEm())
                 .where(MovementStep._movementId, m.getId())

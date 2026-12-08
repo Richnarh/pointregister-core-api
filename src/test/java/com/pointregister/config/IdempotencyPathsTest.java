@@ -13,6 +13,8 @@ class IdempotencyPathsTest {
         assertThat(IdempotencyFilter.creates("/biological-groups/" + id + "/movements")).isTrue();
         assertThat(IdempotencyFilter.creates("/biological-groups/" + id + "/valuations")).isTrue();
         assertThat(IdempotencyFilter.creates("/sites/" + id + "/audits")).isTrue();
+        assertThat(IdempotencyFilter.creates("/assets/" + id + "/damage-reports")).isTrue();
+        assertThat(IdempotencyFilter.creates("/assets/" + id + "/damage-reports/x")).isFalse();
         assertThat(IdempotencyFilter.creates("/sites/" + id + "/placements")).isTrue();
         assertThat(IdempotencyFilter.creates("/sites/" + id)).isFalse();
         assertThat(IdempotencyFilter.creates("/biological-groups/" + id + "/movements/extra")).isFalse();

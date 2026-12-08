@@ -34,15 +34,9 @@ class LedgerAssetPort implements AssetPort {
     @Override
     public Map<UUID, AssetInfo> read(Collection<UUID> ids) {
         if (ids == null || ids.isEmpty()) return Map.of();
-        // an asset removed since is left out (the movement still lists it, without its details); asking the ledger for it
-        // would throw a 404 that spoils the caller's read transaction
-        Set<UUID> existing = new HashSet<>(Asset.query(cs.getEm())
-                .whereIn(Asset._id, List.copyOf(new LinkedHashSet<>(ids)))
-                .andWhereIsNull(Asset._deletedAt)
-                .list().stream().map(Asset::getId).toList());
-        List<AssetLedger.AssetRef> refs = new ArrayList<>();
-        for (UUID id : new LinkedHashSet<>(ids)) if (existing.contains(id)) refs.add(ledger.find(id));
-        return infos(refs);
+        // an asset removed since is left out (the movement still lists it, without its details), without a 404 that
+        // would spoil the caller's read transaction; one query for all of them
+        return infos(ledger.findExisting(ids));
     }
 
     @Override

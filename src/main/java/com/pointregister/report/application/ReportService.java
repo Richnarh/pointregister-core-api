@@ -308,8 +308,8 @@ public class ReportService {
         docs.put("missing-assets", register(new Params(end, null, null, p.branchId(), null, null, p.sector(), null, List.of("MISSING")),
                 null, "Missing assets"));
         docs.put("movements", movementsReport(new Params(end, p.from(), p.to(), p.branchId(), null, null, p.sector(), null, null)));
-        docs.put("exits", exitsReport(p.from(), p.to(), p.branchId()));
-        docs.put("damage-reports", damageReport(p.from(), p.to(), p.branchId()));
+        docs.put("exits", exitsReport(p.from(), p.to(), p.branchId(), p.sector()));
+        docs.put("damage-reports", damageReport(p.from(), p.to(), p.branchId(), p.sector()));
         docs.put("stock-takes", stocktakesReport(p.from(), p.to(), p.branchId()));
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(out)) {
@@ -329,23 +329,23 @@ public class ReportService {
         return new File("audit-pack-" + p.from() + "-to-" + p.to() + ".zip", "application/zip", out.toByteArray());
     }
 
-    private ReportDocument exitsReport(LocalDate from, LocalDate to, UUID branchId) {
+    private ReportDocument exitsReport(LocalDate from, LocalDate to, UUID branchId, String sector) {
         TableBuilder t = new TableBuilder("Exits", ReportLayouts.EXITS);
-        all(page -> exits.list(page, null, null, branchId)).stream()
+        all(page -> exits.list(page, null, null, branchId, sector)).stream()
                 .filter(x -> within(x.exitDate() != null ? x.exitDate() : x.createdAt().toLocalDate(), from, to))
                 .forEach(x -> t.row(x.number(), x.assetCode(), x.assetName(), label(x.type().name()), label(x.status().name()),
                         x.exitDate(), x.proceeds(), x.bookValue(), x.currency(), x.reason()));
-        return new ReportDocument("Exits", orgName(), List.of(new Fact("Period", from + " to " + to)), List.of(t.build()));
+        return new ReportDocument("Exits", orgName(), periodFacts(from, to, sector), List.of(t.build()));
     }
 
-    private ReportDocument damageReport(LocalDate from, LocalDate to, UUID branchId) {
+    private ReportDocument damageReport(LocalDate from, LocalDate to, UUID branchId, String sector) {
         TableBuilder t = new TableBuilder("Damage", ReportLayouts.DAMAGE);
-        all(page -> condition.list(page, null, true, null, branchId)).stream()
+        all(page -> condition.list(page, null, true, null, branchId, sector)).stream()
                 .filter(d -> within(d.occurredOn() != null ? d.occurredOn() : d.createdAt().toLocalDate(), from, to))
                 .forEach(d -> t.row(d.assetCode(), d.assetName(), d.occurredOn(), label(d.cause().name()), label(d.severity().name()),
                         label(d.status().name()), d.costEstimate(), d.currency(), d.resolution() == null ? null : label(d.resolution().name()),
                         d.description()));
-        return new ReportDocument("Damage reports", orgName(), List.of(new Fact("Period", from + " to " + to)), List.of(t.build()));
+        return new ReportDocument("Damage reports", orgName(), periodFacts(from, to, sector), List.of(t.build()));
     }
 
     private ReportDocument stocktakesReport(LocalDate from, LocalDate to, UUID branchId) {
@@ -359,6 +359,13 @@ public class ReportService {
     }
 
     // ---- helpers
+
+    private static List<Fact> periodFacts(LocalDate from, LocalDate to, String sector) {
+        List<Fact> facts = new ArrayList<>();
+        facts.add(new Fact("Period", from + " to " + to));
+        if (sector != null && !sector.isBlank()) facts.add(new Fact("Sector", sector.strip().toUpperCase(Locale.ROOT)));
+        return facts;
+    }
 
     /** Every page of a paged list, at most {@value #MAX_ROWS} items (400 {@code TOO_MANY_ROWS} past it). */
     static <T> List<T> all(Function<PageRequest, PagedResult<T>> pages) {

@@ -136,6 +136,17 @@ public class AssetLedger {
         return ref(entity(id));
     }
 
+    /**
+     * The organisation's assets among these ids, whatever the reach, in one query; removed or unknown ids are left out
+     * (no 404, which would spoil a read transaction).
+     */
+    @Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
+    public List<AssetRef> findExisting(Collection<UUID> ids) {
+        if (ids == null || ids.isEmpty()) return List.of();
+        return Asset.query(cs.getEm()).whereIn(Asset._id, List.copyOf(new LinkedHashSet<>(ids)))
+                .andWhereIsNull(Asset._deletedAt).list().stream().map(AssetLedger::ref).toList();
+    }
+
     // ---- holds
 
     /**

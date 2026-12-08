@@ -67,8 +67,9 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
   manager limited to some sectors invites into theirs by default, and sees and manages only invitations within them
   (404 otherwise). Accepting gives the sectors still enabled (none left: 400 `INVITATION_INVALID`), and the inviter
   must still reach them. The invitation view shows `sectorScope` and `sectorCodes`.
-- Not started: plans and billing (`plan` is `STANDARD` for now); trial expiry; disabling a sector; moving an
-  organisation to a newer template version.
+- Done later: plans and billing, trial expiry, and ending a sector (a cancelled or unpaid line becomes read only) in
+  Phase 10 (`PHASE10-STATUS.md`); moving an organisation to a newer template version in Phase 9 (upgrade offers,
+  `POST /organisation/sectors/{code}/upgrade`).
 
 ## Categories and fields
 
@@ -133,7 +134,7 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
   not written or run, by instruction; `CrossTenantApiTest` and `RowLevelSecurityTest` got their location entries
   but were not run.
 - Done: closing a location that still holds assets (not disposed of) is 409 `LOCATION_HAS_ASSETS` (`AssetOccupancy`).
-- Not yet: a map view.
+- Done later: the map view, in Phase 9 (`PHASE9-SHARED-BLOCKS.md`).
 
 ## Asset register and event ledger
 

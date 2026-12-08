@@ -55,4 +55,24 @@ class MovementDocumentsTest {
         assertThat(MovementOverview.inSubtree("b1.b3.b7", "b1.b3")).isTrue();
         assertThat(MovementOverview.inSubtree("b1.b30", "b1.b3")).isFalse();
     }
+
+    @Test
+    void asAtAPastDayTheExpectedDateIsTheOneBeforeLaterExtensions() {
+        UUID org = UUID.randomUUID();
+        OffsetDateTime end = OffsetDateTime.of(2026, 12, 4, 0, 0, 0, 0, ZoneOffset.UTC);
+        // counting now, no extension can come after: the date now, without a lookup per item
+        assertThat(MovementOverview.scope(org, null, null, null, end, false).expected()).isEqualTo("m.expected_on");
+        assertThat(MovementOverview.scope(org, null, null, null, end, true).expected())
+                .contains("xs.step = 'EXTENDED' AND xs.occurred_at >= :end").contains("xs.data -> 'from'").contains("to_jsonb(m.expected_on)");
+
+        // a movement due 1 Dec, extended on 5 Dec to 20 Dec, as at 3 Dec: due 1 Dec and overdue then
+        MovementService.MovementSummaryView now = new MovementService.MovementSummaryView(UUID.randomUUID(), "MV-1",
+                Movement.Type.BRANCH_TO_BRANCH, Movement.Status.IN_TRANSIT, null, null, null, null, null, null, null, null, null,
+                LocalDate.of(2026, 12, 20), false, 7, null, "GHS", 1, 0, null, null, 3, null, null, Map.of());
+        MovementService.MovementSummaryView then = now.dueAsAt(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 3));
+        assertThat(then.expectedOn()).isEqualTo(LocalDate.of(2026, 12, 1));
+        assertThat(then.overdue()).isTrue();
+        assertThat(then.number()).isEqualTo("MV-1");
+        assertThat(now.dueAsAt(null, LocalDate.of(2026, 12, 3)).overdue()).isFalse();
+    }
 }

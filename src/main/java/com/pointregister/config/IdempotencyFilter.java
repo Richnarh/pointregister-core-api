@@ -55,6 +55,8 @@ public class IdempotencyFilter extends OncePerRequestFilter {
     static final java.util.List<java.util.regex.Pattern> CREATE_PATTERNS = java.util.List.of(
             java.util.regex.Pattern.compile("^/biological-groups/[0-9a-fA-F-]{36}/(movements|counts|valuations)$"),
             java.util.regex.Pattern.compile("^/sites/[0-9a-fA-F-]{36}/(placements|audits)$"),
+            // a damage report of an asset (its own record: a retry must not open a second report)
+            java.util.regex.Pattern.compile("^/assets/[0-9a-fA-F-]{36}/damage-reports$"),
             java.util.regex.Pattern.compile("^/machines/[0-9a-fA-F-]{36}/parts$"),
             java.util.regex.Pattern.compile("^/construction/projects/[0-9a-fA-F-]{36}/allocations$"),
             java.util.regex.Pattern.compile("^/banking/licences/[0-9a-fA-F-]{36}/seats$"),
