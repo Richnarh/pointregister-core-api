@@ -608,7 +608,20 @@ public class QueryBuilder<T> {
     @SuppressWarnings("unchecked")
     public List<Row> rows() {
         if (deleteMode) throw new IllegalStateException("Cannot read rows in delete mode");
-        Query query = nativeSqlQuery != null ? buildNativeTupleQuery() : buildTupleQuery();
+        if (nativeSqlQuery != null) {
+            // read every column by position with its own label: a Tuple keeps one column per label, so two columns
+            // of the same name (a.name and b.name, or unaliased expressions, all "?column?") would collapse into one
+            Query query = entityManager.createNativeQuery(nativeSqlQuery);
+            setParameters(query);
+            applyPagination(query);
+            query.unwrap(org.hibernate.query.NativeQuery.class).setTupleTransformer((tuple, aliases) -> {
+                String[] labels = new String[tuple.length];
+                for (int i = 0; i < labels.length; i++) labels[i] = aliases != null && i < aliases.length && aliases[i] != null ? aliases[i] : "c" + i;
+                return new Row(labels, tuple);
+            });
+            return (List<Row>) query.getResultList();
+        }
+        Query query = buildTupleQuery();
         applyPagination(query);
         List<Tuple> tuples = query.getResultList();
         List<Row> out = new ArrayList<>(tuples.size());
@@ -863,12 +876,6 @@ public class QueryBuilder<T> {
         Query query = clazz.isAnnotationPresent(Entity.class)
                 ? entityManager.createNativeQuery(nativeSqlQuery, clazz)
                 : entityManager.createNativeQuery(nativeSqlQuery);
-        setParameters(query);
-        return query;
-    }
-
-    private Query buildNativeTupleQuery() {
-        Query query = entityManager.createNativeQuery(nativeSqlQuery, Tuple.class);
         setParameters(query);
         return query;
     }
