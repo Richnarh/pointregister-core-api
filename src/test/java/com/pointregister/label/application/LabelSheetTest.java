@@ -98,6 +98,19 @@ class LabelSheetTest {
     }
 
     @Test
+    void thermalModulesAreWholePrintHeadDots() {
+        double dot = 25.4 / 203;
+        // 2.6 dots would print as 2 or 3: it becomes 2 on thermal, and stays as it is on A4
+        assertThat(LabelSheet.snapMm(2.6 * dot, true)).isCloseTo(2 * dot, org.assertj.core.data.Offset.offset(1e-9));
+        assertThat(LabelSheet.snapMm(3 * dot, true)).isCloseTo(3 * dot, org.assertj.core.data.Offset.offset(1e-9));
+        assertThat(LabelSheet.snapMm(2.6 * dot, false)).isEqualTo(2.6 * dot);
+        // a short code on a 50 mm thermal label: a whole number of dots, at least the two a scanner needs
+        double module = LabelSheet.code128ModuleMm("DESK-00042", Layout.THERMAL_50X25);
+        assertThat(module / dot).isCloseTo(Math.rint(module / dot), org.assertj.core.data.Offset.offset(1e-6));
+        assertThat(module).isGreaterThanOrEqualTo(LabelSheet.MIN_MODULE_THERMAL);
+    }
+
+    @Test
     void documentsRenderedAtOnceDoNotShareFonts() throws Exception {
         // PDFBox fonts cache widths in plain maps: each document has its own, so concurrent requests cannot clash
         var pool = java.util.concurrent.Executors.newFixedThreadPool(8);

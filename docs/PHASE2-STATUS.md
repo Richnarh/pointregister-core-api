@@ -316,9 +316,35 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
   `CrossTenantApiTest` gets B's asset code for `/scan/{code}`; it compiles but was not run.
 - Done: a rate limit on `POST /labels`, per member, 10 sheets a minute by default
   (`pointregister.rate-limits.labels-per-minute`).
-- Not yet:
-  - label templates per organisation (logo, which fields);
-  - snapping barcode bars to whole thermal dots.
+- Done (V90): label templates per organisation, `label_template` (RLS; `RowLevelSecurityTest`), at `/label-templates`.
+  - A template has a name, a layout, a symbol, `showLogo` (the organisation's logo in the top right corner; none
+    while it has no logo, and one that can't be read is left out) and 1 to 4 `lines`, top to bottom (`LabelLines`):
+    ORGANISATION, NAME, CODE (always exactly once), BRANCH_CATEGORY, BRANCH, CATEGORY, LOCATION, TAG_CODE, SECTOR or
+    `field:<key>` (printed "Label: value"; lists joined with ", ", yes/no as Yes or No).
+  - Reading: `GET /label-templates` (the default first), `GET /label-templates/{id}` and `GET /label-templates/lines`
+    (the fixed lines and a `field:<key>` per visible field of the organisation's sectors) take LABEL_PRINT.
+  - Changing takes LABEL_TEMPLATE_MANAGE (new; Owner, Admin and Asset manager):
+    - `POST` (opted into `Idempotency-Key`);
+    - `PATCH /{id}` with the version;
+    - `POST /{id}/default {version}`;
+    - `DELETE /{id}?version=`.
+  - The first template is the default, and there is at most one default (a partial unique index). Removing the
+    default makes the oldest template left the default; two defaults set at the same moment answer 409
+    `VERSION_CONFLICT` to one of them. Names are unique
+    ignoring case; an organisation keeps at most 30 templates. Changes are logged by the audit listener.
+  - Errors: 400 `NAME_REQUIRED`, `NAME_TOO_LONG`, `LINES_INVALID`, `TOO_MANY_TEMPLATES`, `VERSION_REQUIRED`; 404
+    `TEMPLATE_NOT_FOUND`; 409 `VERSION_CONFLICT`, `TEMPLATE_NAME_TAKEN`.
+  - `POST /labels {templateId?}` prints with the template named, else the default, else the standard label. A layout
+    or symbol sent wins over the template's. A field line whose field was removed since is left out, and
+    `LABELS_PRINTED` records the `templateId`.
+  - Without templates nothing changes: the standard lines are ORGANISATION, NAME, CODE, BRANCH_CATEGORY.
+  - Demo: Ridgeview has "Asset sheet" (the default), "Thermal with logo" and "Barcode with serial" (`DemoLabels`).
+  - `/label-templates` is in the API keys' register area (`ApiScopes`).
+  - Tests: `LabelLinesTest`, `LabelServiceTest` (a template's lines and logo in the PDF). `CrossTenantApiTest` needs
+    an idsOfB line for `/label-templates/{id}` (sent to the core session).
+- Done: barcode bars snapped to whole thermal dots. On thermal layouts every module (Code 128 bars and QR cells) is
+  rounded down to whole 203 dpi dots (0.125 mm), so bars of one width print alike. `BARCODE_TOO_DENSE` compares the
+  snapped width, so a code needs at least 2 dots a bar.
 
 ## Excel import
 
@@ -437,7 +463,17 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
 - Done: the sector limit of members (V28). Search finds only assets of the sectors the member reaches. A filter
   naming another sector answers 404 `SECTOR_NOT_FOUND`, and naming a category of one 404 `CATEGORY_NOT_FOUND`;
   its fields are never read. A saved view of such a sector still lists, and running it gives an empty page.
-- Not yet: full-text ranking.
+- Done: full-text ranking.
+  - A search of several words also matches every word as a prefix of a word of the name or description, in any
+    order: "dell laptop" finds "Dell Latitude laptop". That is `to_tsvector('simple', ...) @@ to_tsquery` of letters
+    and digits only, so nothing typed reaches the query syntax. One term ("DSK-1") is matched as text, as before.
+  - With `q` and no sort, results come by relevance:
+    1. the asset whose code or tag is the text;
+    2. then codes or names starting with it;
+    3. then `ts_rank` on the name and description;
+    4. then the newest.
+  - `sort: "relevance"` asks for it explicitly; any other sort wins.
+  - No index: the text match already reads the filtered rows. A GIN index waits for a measured need (V91 is held).
 
 ## Required evidence
 

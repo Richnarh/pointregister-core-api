@@ -29,8 +29,10 @@ class LabelServiceTest {
     AssetService assets = mock(AssetService.class);
     OrganisationService organisations = mock(OrganisationService.class);
     AuditService audit = mock(AuditService.class);
+    LabelTemplateService templates = mock(LabelTemplateService.class);
+    com.pointregister.organisation.application.OrganisationFilesService files = mock(com.pointregister.organisation.application.OrganisationFilesService.class);
     LabelService service = new LabelService(assets, organisations, audit, mock(PlatformTransactionManager.class),
-            "https://app.example.com/");
+            "https://app.example.com/", templates, files);
     UUID orgId = UUID.randomUUID();
     UUID me = UUID.randomUUID();
 
@@ -44,6 +46,36 @@ class LabelServiceTest {
         dto.setName("Hill School");
         dto.setCode("ORG-ABC123");
         when(organisations.current()).thenReturn(dto);
+        // no template: the standard label, with what the print asks for
+        when(templates.resolve(any(), any(), any())).thenAnswer(inv -> new LabelTemplateService.Resolved(null,
+                inv.getArgument(1) == null ? LabelSheet.Layout.A4_3X8 : inv.getArgument(1),
+                inv.getArgument(2) == null ? LabelSheet.Symbol.QR : inv.getArgument(2), false, LabelLines.STANDARD));
+    }
+
+    @Test
+    void aTemplatePrintsItsLinesAndLogo() throws Exception {
+        UUID a = UUID.randomUUID(), template = UUID.randomUUID();
+        var attributes = tools.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("serial_number", "SN-778");
+        when(assets.labelInfo(List.of(a))).thenReturn(List.of(new LabelInfo(a, "DESK-00001", null, "Desk", "EDUCATION", "Furniture",
+                "Head office", "Room 4", attributes)));
+        when(templates.resolve(template, null, null)).thenReturn(new LabelTemplateService.Resolved(template, LabelSheet.Layout.THERMAL_62X29,
+                LabelSheet.Symbol.QR, true, List.of("CODE", "LOCATION", "field:serial_number", "field:gone")));
+        when(templates.fieldLabels()).thenReturn(Map.of("serial_number", "Serial number"));
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(40, 20, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(img, "png", png);
+        when(files.logoBytes()).thenReturn(png.toByteArray());
+
+        LabelService.Pdf pdf = service.print(List.of(a), template, null, null, 0);
+        try (var doc = org.apache.pdfbox.Loader.loadPDF(pdf.content())) {
+            String text = new org.apache.pdfbox.text.PDFTextStripper().getText(doc);
+            assertThat(text).contains("DESK-00001", "Room 4", "Serial number: SN-778").doesNotContain("Hill School", "gone");
+            // one page of the thermal layout, with the logo drawn on it
+            assertThat(doc.getNumberOfPages()).isEqualTo(1);
+            var resources = doc.getPage(0).getResources();
+            assertThat(resources.getXObjectNames()).isNotEmpty();
+        }
+        verify(files).logoBytes();
     }
 
     @AfterEach
@@ -52,7 +84,7 @@ class LabelServiceTest {
     }
 
     private static LabelInfo info(UUID id, String code, String tag) {
-        return new LabelInfo(id, code, tag, "Desk", "EDUCATION", "Furniture", "Head office");
+        return new LabelInfo(id, code, tag, "Desk", "EDUCATION", "Furniture", "Head office", "Room 4", null);
     }
 
     @Test

@@ -23,6 +23,10 @@ final class AssetSearchSql {
     /** Most attribute conditions in one search. */
     static final int MAX_ATTRIBUTES = 10;
     static final int MAX_LIST = 50;
+    /** The sort by how well an asset matches {@code q} (the default when searching for text). */
+    static final String RELEVANCE = "relevance";
+    /** The words of an asset, for full-text matching and ranking. */
+    static final String DOCUMENT = "to_tsvector('simple', coalesce(a.name, '') || ' ' || coalesce(a.description, ''))";
 
     /** A field of the sector: its type and, for SELECT and MULTI_SELECT, its options as stored. */
     record Field(FieldType type, List<String> options) {
@@ -61,11 +65,17 @@ final class AssetSearchSql {
             p.put("sectors", c.reachableSectors().isEmpty() ? List.of("") : c.reachableSectors());
         }
         String q = f.q() == null ? null : f.q().strip();
+        String words = null;
         if (q != null && !q.isEmpty()) {
             if (q.length() > 100) throw invalid("Search for at most 100 characters.");
+            words = prefixQuery(q);
+            // the text anywhere in the name, code, tag or description; or, for several words, every word starting a word
+            // of the name or description, in any order ("dell laptop" finds "Dell Latitude laptop")
             sql.append(" AND (a.name ILIKE :q ESCAPE '\\' OR a.code ILIKE :q ESCAPE '\\' OR a.tag_code ILIKE :q ESCAPE '\\'"
-                    + " OR a.description ILIKE :q ESCAPE '\\')");
+                    + " OR a.description ILIKE :q ESCAPE '\\'")
+                    .append(words != null ? " OR " + DOCUMENT + " @@ to_tsquery('simple', :words)" : "").append(")");
             p.put("q", "%" + likeEscape(q) + "%");
+            if (words != null) p.put("words", words);
         }
         if (f.sector() != null && !f.sector().isBlank()) {
             sql.append(" AND a.sector_code = :sector");
@@ -117,9 +127,22 @@ final class AssetSearchSql {
         }
         attributes(sql, p, f.attributes(), c.fields());
 
-        String column = sort == null ? null : SORTS.get(sort);
-        if (sort != null && column == null) throw invalid("Sort by one of " + new TreeSet<>(SORTS.keySet()) + ".");
-        if (column == null) sql.append(" ORDER BY a.created_at DESC, a.id DESC");
+        boolean searching = q != null && !q.isEmpty();
+        boolean relevance = RELEVANCE.equals(sort) || (sort == null && searching);
+        String column = sort == null || relevance ? null : SORTS.get(sort);
+        if (sort != null && !relevance && column == null) {
+            throw invalid("Sort by one of " + new TreeSet<>(SORTS.keySet()) + " or " + RELEVANCE + ".");
+        }
+        if (relevance && searching) {
+            // the asset whose code or tag is the text first, then those whose code or name starts with it, then by how
+            // well the words match the name and description, the newest first among equals
+            sql.append(" ORDER BY CASE WHEN upper(a.code) = upper(:exact) OR lower(a.tag_code) = lower(:exact) THEN 0"
+                    + " WHEN a.code ILIKE :prefix ESCAPE '\\' OR a.name ILIKE :prefix ESCAPE '\\' THEN 1 ELSE 2 END");
+            if (words != null) sql.append(", ts_rank(").append(DOCUMENT).append(", to_tsquery('simple', :words)) DESC");
+            sql.append(", a.created_at DESC, a.id DESC");
+            p.put("exact", q);
+            p.put("prefix", likeEscape(q) + "%");
+        } else if (column == null) sql.append(" ORDER BY a.created_at DESC, a.id DESC");
         else sql.append(" ORDER BY ").append(column).append(descending ? " DESC NULLS LAST" : " ASC NULLS LAST").append(", a.id");
         return new Query(sql.toString(), p);
     }
@@ -255,6 +278,20 @@ final class AssetSearchSql {
             if (!out.contains(match)) out.add(match);
         }
         return out;
+    }
+
+    /**
+     * The words of the text as a prefix query ({@code dell:* & lap:*}), each word letters and digits only, so nothing
+     * the client typed reaches the query's syntax; null for one term or fewer than two words (matched as text).
+     */
+    static String prefixQuery(String text) {
+        // one term ("DSK-1", "laptop") is matched as text: a code's parts are not words
+        if (text.strip().split("\\s+").length < 2) return null;
+        List<String> words = new ArrayList<>();
+        for (String w : text.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+")) {
+            if (!w.isEmpty() && words.size() < 8) words.add(w + ":*");
+        }
+        return words.size() < 2 ? null : String.join(" & ", words);
     }
 
     /** {@code %}, {@code _} and the escape character itself, matched literally. */

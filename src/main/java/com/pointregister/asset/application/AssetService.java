@@ -591,9 +591,9 @@ public class AssetService {
 
     // ---- for labels and scan (the label module)
 
-    /** What a label prints about an asset. */
+    /** What a label can print of an asset; {@code attributes} its fields. */
     public record LabelInfo(UUID id, String code, String tagCode, String name, String sectorCode, String categoryName,
-                            String branchName) {
+                            String branchName, String locationName, JsonNode attributes) {
     }
 
     /** Most assets in one label request. */
@@ -615,8 +615,15 @@ public class AssetService {
         Map<UUID, Asset> byId = new HashMap<>();
         found.forEach(a -> byId.put(a.getId(), a));
         Names names = names(found);
+        Map<UUID, String> locations = new HashMap<>();
+        List<UUID> locationIds = found.stream().map(Asset::getLocationId).filter(Objects::nonNull).distinct().toList();
+        if (!locationIds.isEmpty()) {
+            com.pointregister.location.domain.Location.query(cs.getEm()).whereIn(com.pointregister.location.domain.Location._id, locationIds)
+                    .list().forEach(l -> locations.put(l.getId(), l.getName()));
+        }
         return ids.stream().map(byId::get).map(a -> new LabelInfo(a.getId(), a.getCode(), a.getTagCode(), a.getName(),
-                a.getSectorCode(), names.categories().get(a.getCategoryId()), names.branches().get(a.getBranchId()))).toList();
+                a.getSectorCode(), names.categories().get(a.getCategoryId()), names.branches().get(a.getBranchId()),
+                locations.get(a.getLocationId()), a.getAttributes() == null ? null : JSON.readTree(a.getAttributes()))).toList();
     }
 
     /**

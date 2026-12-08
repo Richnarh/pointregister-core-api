@@ -45,7 +45,7 @@ public class AssetSearch {
         this.assets = assets;
     }
 
-    /** A page of the reachable assets that match; {@code sort} is one of {@link #sorts()}, default newest first. */
+    /** A page of the reachable assets that match; {@code sort} is one of {@link #sorts()}, default newest first (with {@code q}: relevance). */
     public PagedResult<AssetService.AssetView> search(AssetFilter filter, Pageable pageable, String sort, boolean descending) {
         return run(filter, pageable, sort, descending, false);
     }
@@ -88,8 +88,11 @@ public class AssetSearch {
         AssetSearchSql.build(f, context(f), sort, false);
     }
 
+    /** The sort keys, and {@code relevance} (how well an asset matches the text searched for, the default with {@code q}). */
     public static Set<String> sorts() {
-        return AssetSearchSql.SORTS.keySet();
+        Set<String> out = new TreeSet<>(AssetSearchSql.SORTS.keySet());
+        out.add(AssetSearchSql.RELEVANCE);
+        return out;
     }
 
     private static List<String> options(String json) {

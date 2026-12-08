@@ -44,7 +44,7 @@ public final class ApiScopes {
     private static final Set<String> READ_ONLY = Set.of("organisation", "members", "roles", "sectors", "audit-log", "organisations");
 
     static {
-        area("register", "assets", "asset-codes", "locations", "categories", "fields", "labels", "scan", "media", "imports",
+        area("register", "assets", "asset-codes", "locations", "categories", "fields", "labels", "label-templates", "scan", "media", "imports",
                 "inventory", "sites", "site-placements", "map", "dashboard", "reference");
         area("movements", "movements", "asset-exits", "approvals", "approval-rules", "org-transfers", "organisations",
                 "third-parties", "disposals", "custody", "damage-reports", "evidence", "evidence-rules");

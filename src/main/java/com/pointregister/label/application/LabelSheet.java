@@ -13,6 +13,7 @@ import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -30,6 +31,8 @@ public final class LabelSheet {
     static final int QR_QUIET = 4, CODE128_QUIET = 10;
     /** Narrowest barcode bar a scanner reads reliably, in mm: A4 sheets (laser) and thermal (203 dpi = 0.125 mm dots). */
     static final double MIN_MODULE_A4 = 0.19, MIN_MODULE_THERMAL = 0.25;
+    /** One dot of a 203 dpi thermal print head, in mm: thermal modules are whole dots, so every bar prints the same width. */
+    static final double THERMAL_DOT_MM = 25.4 / 203;
 
     /**
      * The two fonts of one document. PDFBox fonts cache widths and encodings in plain maps, so they are made per
@@ -41,8 +44,24 @@ public final class LabelSheet {
         }
     }
 
-    /** What goes on one label. {@code payload} is what the QR code holds (a scan URL); the barcode holds the code. */
-    public record Label(String code, String name, String detail, String organisation, String payload) {
+    /**
+     * What goes on one label: the code (the barcode's), the QR code's {@code payload} (a scan URL) and the text lines,
+     * top to bottom.
+     */
+    public record Label(String code, String payload, List<Line> lines) {
+        public Label {
+            lines = List.copyOf(lines);
+        }
+
+        /** The standard label: organisation, name, code, then branch - category. */
+        public Label(String code, String name, String detail, String organisation, String payload) {
+            this(code, payload, List.of(new Line(organisation, LabelLines.Style.SMALL), new Line(name, LabelLines.Style.NAME),
+                    new Line(code, LabelLines.Style.CODE), new Line(detail, LabelLines.Style.SMALL)));
+        }
+    }
+
+    /** One text line and how it is drawn. */
+    public record Line(String text, LabelLines.Style style) {
     }
 
     /** The label's symbol: a QR code (opens the asset from a phone camera) or a Code 128 barcode (handheld scanners). */
@@ -89,10 +108,26 @@ public final class LabelSheet {
 
     /** The PDF. {@code skip} leaves that many positions empty on the first A4 sheet (a part-used sheet). */
     public static byte[] render(List<Label> labels, Layout layout, Symbol symbol, int skip) {
+        return render(labels, layout, symbol, skip, null);
+    }
+
+    /**
+     * As above, with {@code logo} (PNG or JPG bytes, or null) in each label's top right corner. A logo that can't be read
+     * is left out rather than failing the print.
+     */
+    public static byte[] render(List<Label> labels, Layout layout, Symbol symbol, int skip, byte[] logo) {
         if (labels.isEmpty()) throw new IllegalArgumentException("no labels");
         int offset = layout.perPage() == 1 ? 0 : Math.floorMod(skip, layout.perPage());
         Fonts fonts = Fonts.create();
         try (PDDocument pdf = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            PDImageXObject image = null;
+            if (logo != null && logo.length > 0) {
+                try {
+                    image = PDImageXObject.createFromByteArray(pdf, logo, "logo");
+                } catch (IOException | IllegalArgumentException e) {
+                    image = null;
+                }
+            }
             PDRectangle size = new PDRectangle(layout.pageWidth * MM, layout.pageHeight * MM);
             PDPage page = null;
             PDPageContentStream cs = null;
@@ -109,7 +144,8 @@ public final class LabelSheet {
                     int row = position / layout.columns;
                     float x = (layout.left + column * layout.pitchX) * MM;
                     float yTop = size.getHeight() - (layout.top + row * layout.pitchY) * MM;
-                    draw(cs, fonts, labels.get(i), symbol, x, yTop - layout.labelHeight * MM, layout.labelWidth * MM, layout.labelHeight * MM);
+                    draw(cs, fonts, labels.get(i), symbol, layout.thermal(), image, x, yTop - layout.labelHeight * MM, layout.labelWidth * MM,
+                            layout.labelHeight * MM);
                 }
             } finally {
                 if (cs != null) cs.close();
@@ -134,7 +170,20 @@ public final class LabelSheet {
      */
     public static double code128ModuleMm(String code, Layout layout) {
         int modules = code128(code).getWidth();
-        return (layout.labelWidth - 2 * padMm(layout)) / (modules + 2.0 * CODE128_QUIET);
+        return snapMm((layout.labelWidth - 2 * padMm(layout)) / (modules + 2.0 * CODE128_QUIET), layout.thermal());
+    }
+
+    /**
+     * On thermal labels, the module rounded down to whole print-head dots (a bar of 2.6 dots prints as 2 or 3, which
+     * makes bars of one width print unevenly and scan badly); as it is on A4.
+     */
+    static double snapMm(double moduleMm, boolean thermal) {
+        return thermal ? Math.floor(moduleMm / THERMAL_DOT_MM + 1e-9) * THERMAL_DOT_MM : moduleMm;
+    }
+
+    /** {@link #snapMm} in points. */
+    private static float snap(float modulePt, boolean thermal) {
+        return thermal ? (float) (snapMm(modulePt / MM, true) * MM) : modulePt;
     }
 
     public static double minModuleMm(Layout layout) {
@@ -142,45 +191,70 @@ public final class LabelSheet {
     }
 
     /** One label in the box (x, y) .. (x + w, y + h), in points, y up. */
-    private static void draw(PDPageContentStream cs, Fonts fonts, Label label, Symbol symbol, float x, float y, float w, float h)
-            throws IOException {
+    private static void draw(PDPageContentStream cs, Fonts fonts, Label label, Symbol symbol, boolean thermal, PDImageXObject logo,
+                             float x, float y, float w, float h) throws IOException {
         float pad = Math.min(2 * MM, h * 0.08f);
         if (symbol == Symbol.QR) {
             // the square left of the text holds the code and its quiet zone of 4 modules on every side
             float box = h - 2 * pad;
             BitMatrix matrix = qr(label.payload());
-            float module = box / (matrix.getWidth() + 2 * QR_QUIET);
+            float module = snap(box / (matrix.getWidth() + 2 * QR_QUIET), thermal);
             float side = module * matrix.getWidth();
             drawMatrix(cs, matrix, x + pad + QR_QUIET * module, y + pad + QR_QUIET * module, side, side);
-            textBlock(cs, fonts, label, x + pad + box + pad / 2, y + pad, w - box - 2.5f * pad, h - 2 * pad);
+            textBlock(cs, fonts, label, logo, x + pad + box + pad / 2, y + pad, w - box - 2.5f * pad, h - 2 * pad);
         } else {
             float barHeight = (h - 2 * pad) * 0.45f;
             float textHeight = h - 2 * pad - barHeight;
-            textBlock(cs, fonts, label, x + pad, y + pad + barHeight + pad / 2, w - 2 * pad, textHeight - pad / 2);
+            textBlock(cs, fonts, label, logo, x + pad, y + pad + barHeight + pad / 2, w - 2 * pad, textHeight - pad / 2);
             BitMatrix bars = code128(label.code());
-            float module = (w - 2 * pad) / (bars.getWidth() + 2 * CODE128_QUIET);
+            float module = snap((w - 2 * pad) / (bars.getWidth() + 2 * CODE128_QUIET), thermal);
             drawMatrix(cs, bars, x + pad + CODE128_QUIET * module, y + pad, module * bars.getWidth(), barHeight);
         }
     }
 
-    /** Organisation (small), name (bold), code (bold, larger) and the detail line, top to bottom, each cut to fit. */
-    private static void textBlock(PDPageContentStream cs, Fonts fonts, Label label, float x, float y, float w, float h)
+    /**
+     * The lines top to bottom, each cut to fit (the code shrinks first): small text, the name in bold, the code in
+     * larger bold. Their sizes are those of the standard four lines, so a label of fewer lines keeps the same look with
+     * more space between them. The logo, when there is one, sits in the top right corner beside the first lines.
+     */
+    private static void textBlock(PDPageContentStream cs, Fonts fonts, Label label, PDImageXObject logo, float x, float y, float w, float h)
             throws IOException {
-        // four lines whose heights add up to h: small + name + code + small, with a little space between
         float big = Math.max(4.5f, Math.min(10f, h / 4.4f));
-        float small = big * 0.7f;
-        float name = big * 0.9f;
-        float gap = Math.max(0f, (h - (small + name + big + small)) / 3);
-        float baseline = y + h - small * 0.8f;
-        line(cs, fonts.regular(), small, label.organisation(), x, baseline, w);
-        baseline -= gap + name;
-        line(cs, fonts.bold(), name, label.name(), x, baseline, w);
-        baseline -= gap + big;
-        // the code is what people read out and type: it shrinks to fit before it is ever cut
-        float codeSize = shrinkToFit(fonts.bold(), big, Math.min(big, 4f), printable(fonts.bold(), label.code()), w);
-        line(cs, fonts.bold(), codeSize, label.code(), x, baseline, w);
-        baseline -= gap + small;
-        line(cs, fonts.regular(), small, label.detail(), x, baseline, w);
+        float total = 0;
+        for (Line l : label.lines()) total += size(l.style(), big);
+        float gap = label.lines().size() < 2 ? 0f : Math.max(0f, (h - total) / (label.lines().size() - 1 + (label.lines().size() < 4 ? 1 : 0)));
+        // the logo: as tall as the first two lines (or a third of the block), at most a third of the width
+        float logoW = 0, logoBottom = y + h;
+        if (logo != null && logo.getHeight() > 0) {
+            float lh = Math.min(h / 3f, label.lines().isEmpty() ? h / 3f : size(label.lines().getFirst().style(), big) * 2.2f);
+            logoW = Math.min(w / 3f, lh * logo.getWidth() / logo.getHeight());
+            float drawnH = logoW * logo.getHeight() / logo.getWidth();
+            cs.drawImage(logo, x + w - logoW, y + h - drawnH, logoW, drawnH);
+            logoBottom = y + h - drawnH;
+        }
+        float top = y + h;
+        for (Line l : label.lines()) {
+            float size = size(l.style(), big);
+            float baseline = top - size * 0.8f;
+            // beside the logo, a line stops short of it
+            float width = logoW > 0 && top > logoBottom ? w - logoW - size * 0.4f : w;
+            PDType1Font font = l.style() == LabelLines.Style.SMALL ? fonts.regular() : fonts.bold();
+            if (l.style() == LabelLines.Style.CODE) {
+                // the code is what people read out and type: it shrinks to fit before it is ever cut
+                size = shrinkToFit(font, size, Math.min(size, 4f), printable(font, l.text()), width);
+            }
+            line(cs, font, size, l.text(), x, baseline, width);
+            top -= size(l.style(), big) + gap;
+        }
+    }
+
+    /** A line's font size: the code {@code big}, the name a little smaller, the rest smaller still. */
+    static float size(LabelLines.Style style, float big) {
+        return switch (style) {
+            case CODE -> big;
+            case NAME -> big * 0.9f;
+            case SMALL -> big * 0.7f;
+        };
     }
 
     /** The largest size from {@code size} down to {@code floor} at which {@code text} fits {@code width}. */

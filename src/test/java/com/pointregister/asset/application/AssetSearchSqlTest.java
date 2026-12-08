@@ -97,6 +97,33 @@ class AssetSearchSqlTest {
     }
 
     @Test
+    void textSearchesRankTheBestMatchFirst() {
+        AssetSearchSql.Query q = AssetSearchSql.build(filter("Dell laptop", null, null), all(), null, false);
+        // several words: each may start any word of the name or description, as a prefix query of letters and digits only
+        assertThat(q.params()).containsEntry("words", "dell:* & laptop:*").containsEntry("exact", "Dell laptop")
+                .containsEntry("prefix", "Dell laptop%");
+        assertThat(q.sql()).contains("@@ to_tsquery('simple', :words)")
+                .contains("ORDER BY CASE WHEN upper(a.code) = upper(:exact)")
+                .contains("ts_rank(" + AssetSearchSql.DOCUMENT + ", to_tsquery('simple', :words)) DESC, a.created_at DESC, a.id DESC");
+        // one word is matched as text, and ranked by an exact or starting code or name
+        AssetSearchSql.Query one = AssetSearchSql.build(filter("DSK-1", null, null), all(), null, false);
+        assertThat(one.params()).doesNotContainKey("words");
+        assertThat(one.sql()).doesNotContain("ts_rank").contains("THEN 1 ELSE 2 END, a.created_at DESC");
+        // a sort asked for wins; relevance without text is the default order
+        assertThat(AssetSearchSql.build(filter("DSK", null, null), all(), "name", false).sql()).endsWith("ORDER BY a.name ASC NULLS LAST, a.id");
+        assertThat(AssetSearchSql.build(filter(null, null, null), all(), "relevance", false).sql()).endsWith("ORDER BY a.created_at DESC, a.id DESC");
+        assertThat(AssetSearch.sorts()).contains("relevance", "name");
+    }
+
+    @Test
+    void prefixQueriesCarryNoQuerySyntax() {
+        assertThat(AssetSearchSql.prefixQuery("o'brien & | ! :* (x)")).isEqualTo("o:* & brien:* & x:*");
+        assertThat(AssetSearchSql.prefixQuery("Écran  42")).isEqualTo("écran:* & 42:*");
+        assertThat(AssetSearchSql.prefixQuery("laptop")).isNull();
+        assertThat(AssetSearchSql.prefixQuery("!!")).isNull();
+    }
+
+    @Test
     void subtreesRangesAndFlags() {
         UUID locBranch = UUID.randomUUID();
         AssetFilter f = new AssetFilter(null, null, null, null, null, UUID.randomUUID(), null, List.of(Asset.Condition.POOR),

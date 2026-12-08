@@ -40,18 +40,22 @@ public class LabelController {
     /**
      * {@code layout}: A4_3X8 (default), A4_2X7, THERMAL_50X25 or THERMAL_62X29; {@code symbol}: QR (default) or
      * CODE128; {@code skip}: label positions already used on the first A4 sheet. An asset listed twice gets one label.
+     * {@code templateId}: a label template (else the organisation's default, else the standard label); a layout or
+     * symbol sent wins over the template's.
      * Send {@code Accept: application/pdf, application/json}: errors are JSON.
      */
     public record LabelRequest(@NotEmpty @Size(max = 500) List<UUID> assetIds, LabelSheet.@Nullable Layout layout,
-                               LabelSheet.@Nullable Symbol symbol, @Nullable @Min(0) @Max(23) Integer skip) {
+                               LabelSheet.@Nullable Symbol symbol, @Nullable @Min(0) @Max(23) Integer skip, @Nullable UUID templateId) {
     }
 
     @PostMapping(value = "/labels", produces = {MediaType.APPLICATION_PDF_VALUE, MediaType.APPLICATION_JSON_VALUE})
     @PreAuthorize("@access.can('LABEL_PRINT')")
-    @Operation(summary = "Labels for these assets as a PDF (A4 sheets or thermal labels; QR code or Code 128)")
+    @Operation(summary = "Labels for these assets as a PDF (A4 sheets or thermal labels; QR code or Code 128), with a label template "
+            + "{templateId} or the default one. 404 TEMPLATE_NOT_FOUND")
     public ResponseEntity<byte[]> print(@Valid @RequestBody LabelRequest request) {
         limits.labels();
-        LabelService.Pdf pdf = labels.print(request.assetIds(), request.layout(), request.symbol(), request.skip() == null ? 0 : request.skip());
+        LabelService.Pdf pdf = labels.print(request.assetIds(), request.templateId(), request.layout(), request.symbol(),
+                request.skip() == null ? 0 : request.skip());
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename("asset-labels.pdf").build().toString())

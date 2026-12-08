@@ -37,9 +37,14 @@ public class LabelService {
     private final AuditService audit;
     private final TransactionTemplate writes;
     private final String webUrl;
+    private final LabelTemplateService templates;
+    private final com.pointregister.organisation.application.OrganisationFilesService files;
 
     public LabelService(AssetService assets, OrganisationService organisations, AuditService audit,
-                        PlatformTransactionManager transactions, @Value("${app.web-url}") String webUrl) {
+                        PlatformTransactionManager transactions, @Value("${app.web-url}") String webUrl,
+                        LabelTemplateService templates, com.pointregister.organisation.application.OrganisationFilesService files) {
+        this.templates = templates;
+        this.files = files;
         this.assets = assets;
         this.organisations = organisations;
         this.audit = audit;
@@ -63,11 +68,20 @@ public class LabelService {
      * printing is then audited as {@code LABELS_PRINTED}.
      */
     public Pdf print(List<UUID> assetIds, LabelSheet.Layout layout, LabelSheet.Symbol symbol, int skip) {
+        return print(assetIds, null, layout, symbol, skip);
+    }
+
+    /**
+     * As above, with a label template ({@code templateId}; else the organisation's default; else the standard label): its
+     * layout, symbol, logo and lines. A layout or symbol sent wins over the template's. 404 {@code TEMPLATE_NOT_FOUND}.
+     */
+    public Pdf print(List<UUID> assetIds, UUID templateId, LabelSheet.Layout requestedLayout, LabelSheet.Symbol requestedSymbol, int skip) {
         if (assetIds == null || assetIds.isEmpty()) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the assets to print labels for.", "ASSETS_REQUIRED");
         }
-        if (layout == null) layout = LabelSheet.Layout.A4_3X8;
-        if (symbol == null) symbol = LabelSheet.Symbol.QR;
+        LabelTemplateService.Resolved template = templates.resolve(templateId, requestedLayout, requestedSymbol);
+        LabelSheet.Layout layout = template.layout();
+        LabelSheet.Symbol symbol = template.symbol();
         if (!layout.thermal() && (skip < 0 || skip >= layout.perPage())) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "A sheet of this layout has " + layout.perPage()
                     + " labels: skip 0 to " + (layout.perPage() - 1) + ".", "SKIP_OUT_OF_RANGE");
@@ -88,13 +102,19 @@ public class LabelService {
                     "BARCODE_TOO_DENSE");
         }
         OrganisationDTO organisation = organisations.current();
+        // a field line needs the field's label; a field removed since prints nothing
+        boolean fieldLines = template.lines().stream().anyMatch(l -> l.startsWith(LabelLines.FIELD));
+        Map<String, String> fieldLabels = fieldLines ? templates.fieldLabels() : Map.of();
+        List<String> lines = template.lines().stream()
+                .filter(l -> !l.startsWith(LabelLines.FIELD) || fieldLabels.containsKey(l.substring(LabelLines.FIELD.length()))).toList();
         List<LabelSheet.Label> labels = new ArrayList<>();
         for (LabelInfo i : infos) {
             String code = LabelRules.printedCode(i.code(), i.tagCode());
-            labels.add(new LabelSheet.Label(code, i.name(), LabelRules.detail(i.branchName(), i.categoryName()),
-                    organisation.getName(), scanUrl(code, organisation.getCode())));
+            LabelLines.Source source = new LabelLines.Source(code, i.name(), organisation.getName(), i.branchName(), i.categoryName(),
+                    i.locationName(), i.tagCode(), i.sectorCode(), i.attributes(), fieldLabels);
+            labels.add(new LabelSheet.Label(code, scanUrl(code, organisation.getCode()), LabelLines.render(lines, source)));
         }
-        byte[] pdf = LabelSheet.render(labels, layout, symbol, skip);
+        byte[] pdf = LabelSheet.render(labels, layout, symbol, skip, template.showLogo() ? files.logoBytes() : null);
         int perPage = layout.perPage();
         int offset = perPage == 1 ? 0 : Math.floorMod(skip, perPage);
         int pages = (labels.size() + offset + perPage - 1) / perPage;
@@ -106,6 +126,7 @@ public class LabelService {
             details.put("count", labels.size());
             details.put("layout", usedLayout.name());
             details.put("symbol", usedSymbol.name());
+            if (template.templateId() != null) details.put("templateId", template.templateId().toString());
             details.put("assetIds", infos.stream().map(i -> i.id().toString()).toList());
             audit.record(CurrentUser.organisationId(), CurrentUser.id(), "LABELS_PRINTED", "organisation",
                     CurrentUser.organisationId(), details);

@@ -47,6 +47,18 @@ public class OrganisationFilesService {
         return uploads.ticket(CurrentUser.organisationId(), BRANDING, contentType, size, LOGO_MAX, Uploads.IMAGE_TYPES);
     }
 
+    /** The logo's bytes (for printing it, on labels), or null when there is none or it can't be read. */
+    @Transactional(readOnly = true)
+    public byte[] logoBytes() {
+        Organisation organisation = cs.getById(Organisation.class, CurrentUser.organisationId());
+        if (organisation.getLogoKey() == null) return null;
+        try {
+            return uploads.read(organisation.getId(), BRANDING, organisation.getLogoKey());
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
     /** Uses an uploaded logo; the previous one is deleted. */
     @Transactional
     public Organisation setLogo(String key) {
