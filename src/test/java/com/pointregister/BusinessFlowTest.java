@@ -84,8 +84,10 @@ class BusinessFlowTest extends FlowTestSupport {
         assertThat(candidates.size()).isEqualTo(2);
 
         // all or nothing: the desk is in use, so the laptop before it is not handed out either
-        assertThat(refused(api.post("/business/requests/" + request + "/issue", owner.token(), map("version", approved.path("version").asLong(),
-                "assetIds", List.of(laptop1, desk))), 409)).isEqualTo("ASSET_NOT_IN_STORE");
+        Response notInStore = api.post("/business/requests/" + request + "/issue", owner.token(), map("version", approved.path("version").asLong(),
+                "assetIds", List.of(laptop1, desk)));
+        assertThat(refused(notInStore, 409)).isEqualTo("ASSET_NOT_IN_STORE");
+        assertThat(notInStore.data().path("assetId").asString()).isEqualTo(desk);
         assertThat(ok(api.get("/assets/" + laptop1, owner.token())).data().path("status").asString()).isEqualTo("IN_STORE");
         JsonNode one = ok(api.post("/business/requests/" + request + "/issue", owner.token(), map("version", approved.path("version").asLong(),
                 "assetIds", List.of(laptop1), "condition", "NEW"))).data();

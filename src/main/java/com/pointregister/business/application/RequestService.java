@@ -274,7 +274,7 @@ public class RequestService {
      * {@code POST /business/requests/{id}/issue}: assigns each asset to the requester (custody); the request is
      * FULFILLED once as many were issued as asked for. 400 {@code ASSETS_REQUIRED}, {@code TOO_MANY_ASSETS}; 404
      * {@code ASSET_NOT_FOUND}; 409 {@code STATUS_INVALID} (not approved or ordered), {@code QUANTITY_EXCEEDED},
-     * {@code ALREADY_ISSUED}, {@code ASSET_NOT_IN_STORE}, and custody's {@code ASSET_IN_CUSTODY}, {@code ASSET_NOT_AVAILABLE}, {@code ASSET_HELD},
+     * {@code ALREADY_ISSUED}, {@code ASSET_NOT_IN_STORE} (both with data {assetId, assetCode}), and custody's {@code ASSET_IN_CUSTODY}, {@code ASSET_NOT_AVAILABLE}, {@code ASSET_HELD},
      * {@code CUSTODIAN_INACTIVE}. All or nothing: every asset is checked first, and a refusal part way rolls back the
      * assets handed out before it.
      */
@@ -299,10 +299,12 @@ public class RequestService {
             AssetService.AssetView a = assets.get(assetId);
             if (RequestIssue.query(cs.getEm()).where(RequestIssue._requestId, r.getId()).andWhere(RequestIssue._assetId, assetId)
                     .andWhereIsNull(RequestIssue._deletedAt).execute() != null) {
-                throw new ApiError(HttpStatus.CONFLICT, a.code() + " was issued on this request already.", "ALREADY_ISSUED");
+                throw new ApiError(HttpStatus.CONFLICT, a.code() + " was issued on this request already.", "ALREADY_ISSUED",
+                        Map.of("assetId", assetId, "assetCode", a.code()));
             }
             if (a.status() != Asset.Status.IN_STORE) {
-                throw new ApiError(HttpStatus.CONFLICT, a.code() + " is not in store.", "ASSET_NOT_IN_STORE");
+                throw new ApiError(HttpStatus.CONFLICT, a.code() + " is not in store.", "ASSET_NOT_IN_STORE",
+                        Map.of("assetId", assetId, "assetCode", a.code()));
             }
             checked.put(assetId, a);
         }
