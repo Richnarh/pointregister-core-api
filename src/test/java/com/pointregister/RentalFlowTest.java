@@ -68,6 +68,21 @@ class RentalFlowTest extends FlowTestSupport {
         assertThat(due.path("list").get(0).path("bookingId").asString()).isEqualTo(booking);
         assertThat(due.path("list").get(0).path("pieces").asInt()).isEqualTo(201);
         assertThat(due.path("list").get(0).path("daysOverdue").asInt()).isPositive();
+        // the return form's items: each lot's size, replacement cost and rate
+        JsonNode items = ok(api.get("/rental/bookings/" + booking + "/items", owner.token())).data();
+        assertThat(items.path("items").size()).isEqualTo(2);
+        for (JsonNode i : items.path("items")) {
+            if (i.path("assetId").asString().equals(chairs)) {
+                assertThat(i.path("quantity").asInt()).isEqualTo(200);
+                assertThat(i.path("replacementCost").decimalValue()).isEqualByComparingTo("45");
+                assertThat(i.path("ratePerDay").decimalValue()).isEqualByComparingTo("300");
+            } else {
+                assertThat(i.path("quantity").isNull() || i.path("quantity").isMissingNode()).isTrue();
+            }
+        }
+        // picking a rental booking by hirer or number
+        assertThat(ok(api.get("/rental/bookings?q=akosua", owner.token())).data().size()).isEqualTo(1);
+        assertThat(ok(api.get("/rental/bookings?q=nobody", owner.token())).data().size()).isZero();
     }
 
     @Test
@@ -92,6 +107,8 @@ class RentalFlowTest extends FlowTestSupport {
         returnId = r.path("id").asString();
         assertThat(r.path("number").asString()).startsWith("RI-");
         assertThat(r.path("daysLate").asInt()).isEqualTo(2);
+        assertThat(r.path("branchId").asString()).isEqualTo(head);
+        assertThat(r.path("branchName").asString()).isNotBlank();
         assertThat(r.path("piecesOut").asInt()).isEqualTo(201);
         assertThat(r.path("piecesBack").asInt()).isEqualTo(197);
         assertThat(r.path("piecesMissing").asInt()).isEqualTo(4);
@@ -131,6 +148,9 @@ class RentalFlowTest extends FlowTestSupport {
         JsonNode all = ok(api.get("/rental/charges", owner.token())).data();
         assertThat(all.path("totals").path("count").asInt()).isEqualTo(3);
         assertThat(all.path("totals").path("byStatus").path("OPEN").asInt()).isEqualTo(3);
+        assertThat(all.path("totals").path("currency").asString()).isEqualTo("GHS");
+        assertThat(all.path("totals").path("byCurrency").path("GHS").path("count").asInt()).isEqualTo(3);
+        assertThat(all.path("totals").path("byCurrency").path("GHS").path("amounts").path("OPEN").decimalValue()).isEqualByComparingTo("2715");
         assertThat(ok(api.get("/rental/charges?kind=LATE_RETURN", owner.token())).data().path("list").size()).isEqualTo(1);
         JsonNode missing = ok(api.get("/rental/charges/" + missingCharge, owner.token())).data();
         assertThat(api.patch("/rental/charges/" + missingCharge, owner.token(), map("status", "DEDUCTED")).error()).isEqualTo("VERSION_REQUIRED");
@@ -144,6 +164,8 @@ class RentalFlowTest extends FlowTestSupport {
         assertThat(api.patch("/rental/charges/" + lateCharge, owner.token(), map("version", late, "status", "DEDUCTED")).error()).isEqualTo("DEPOSIT_EXHAUSTED");
         JsonNode invoiced = ok(api.patch("/rental/charges/" + lateCharge, owner.token(), map("version", late, "status", "INVOICED"))).data();
         assertThat(invoiced.path("invoicedOn").asString()).isEqualTo(today().toString());
+        assertThat(api.patch("/rental/charges/" + lateCharge, owner.token(), map("version", invoiced.path("version").asLong(), "status", "PAID",
+                "settledOn", today().minusDays(1).toString())).error()).isEqualTo("DATE_INVALID");
         JsonNode paid = ok(api.patch("/rental/charges/" + lateCharge, owner.token(), map("version", invoiced.path("version").asLong(), "status", "PAID",
                 "receiptReference", "MoMo 0244123456"))).data();
         assertThat(paid.path("status").asString()).isEqualTo("PAID");
@@ -183,6 +205,8 @@ class RentalFlowTest extends FlowTestSupport {
         JsonNode use = ok(api.get("/rental/utilisation", owner.token())).data();
         assertThat(use.path("assets").asInt()).isEqualTo(2);
         assertThat(use.path("idle").asInt()).isZero();
+        assertThat(use.path("currency").asString()).isEqualTo("GHS");
+        assertThat(use.path("revenueByCurrency").path("GHS").decimalValue()).isPositive();
         for (JsonNode a : use.path("list")) {
             assertThat(a.path("bookings").asInt()).isEqualTo(1);
             assertThat(a.path("daysOut").asInt()).isEqualTo(1);
@@ -208,6 +232,8 @@ class RentalFlowTest extends FlowTestSupport {
         assertThat(api.get("/rental/charges/" + lateCharge, other.token()).error()).isEqualTo("CHARGE_NOT_FOUND");
         assertThat(api.patch("/rental/charges/" + lateCharge, other.token(), map("version", 0)).error()).isEqualTo("CHARGE_NOT_FOUND");
         assertThat(api.get("/rental/bookings/" + booking + "/settlement", other.token()).error()).isEqualTo("BOOKING_NOT_FOUND");
+        assertThat(api.get("/rental/bookings/" + booking + "/items", other.token()).error()).isEqualTo("BOOKING_NOT_FOUND");
+        assertThat(ok(api.get("/rental/bookings?q=akosua", other.token())).data().size()).isZero();
         assertThat(api.post("/rental/bookings/" + booking + "/returns", other.token(), map("version", 0)).error()).isEqualTo("BOOKING_NOT_FOUND");
         assertThat(api.post("/rental/charges", other.token(), map("bookingId", booking, "kind", "OTHER", "unitAmount", 1, "description", "x")).error())
                 .isEqualTo("BOOKING_NOT_FOUND");

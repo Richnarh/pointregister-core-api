@@ -327,7 +327,8 @@ on them, one every one to three days:
 
 Older charges were taken from the deposit, invoiced and paid by MoMo, or waived for regular customers; the last month's
 are mostly still open or invoiced. Some hires are out now, a few from the last three weeks are overdue, the next fortnight
-is booked (some only requested, one in twelve cancelled), and the two generators stand idle.
+is booked (some only requested, one in twelve cancelled), and the two generators stand idle. Its general stock is just six
+delivery vans, so the utilisation page is about the hire kit.
 
 The Telecom pilot (`owner@telecom.pilot.test`, Sunrise Towers Ghana, Sunyani) has four racks (two 42U racks in its
 Sunyani data centre, one nearly full; a 24U exchange cabinet and a 12U street cabinet) with core routers, switches,

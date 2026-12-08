@@ -104,13 +104,13 @@ public class RentalService {
                                  ReturnLine.Condition condition, UUID inspectionId, String note) {
     }
 
-    public record ReturnView(UUID id, String number, UUID bookingId, String bookingNumber, String customer, UUID branchId, OffsetDateTime returnedAt,
+    public record ReturnView(UUID id, String number, UUID bookingId, String bookingNumber, String customer, UUID branchId, String branchName, OffsetDateTime returnedAt,
                              int daysLate, int piecesOut, int piecesBack, int piecesDamaged, int piecesMissing, BigDecimal charged, String currency,
                              String note, String createdBy, List<ReturnLineView> lines, List<ChargeView> charges) {
     }
 
     /** A return in a list: its lines and charges left out ({@code charged}: their total). */
-    public record ReturnSummary(UUID id, String number, UUID bookingId, String bookingNumber, String customer, UUID branchId, OffsetDateTime returnedAt,
+    public record ReturnSummary(UUID id, String number, UUID bookingId, String bookingNumber, String customer, UUID branchId, String branchName, OffsetDateTime returnedAt,
                                 int daysLate, int piecesOut, int piecesBack, int piecesDamaged, int piecesMissing, BigDecimal charged, String currency,
                                 String createdBy) {
     }
@@ -136,7 +136,11 @@ public class RentalService {
 
     /** Of every status and kind (the other filters kept), whatever the status and kind asked for. */
     public record ChargeTotals(int count, Map<RentalCharge.Status, Integer> byStatus, Map<RentalCharge.Status, BigDecimal> amounts,
-                               Map<RentalCharge.Kind, BigDecimal> byKind) {
+                               Map<RentalCharge.Kind, BigDecimal> byKind, String currency, Map<String, CurrencyTotals> byCurrency) {
+    }
+
+    /** One currency's charges: amounts by status, and by kind (not waived). */
+    public record CurrencyTotals(int count, Map<RentalCharge.Status, BigDecimal> amounts, Map<RentalCharge.Kind, BigDecimal> byKind) {
     }
 
     public record Charges(ChargeTotals totals, boolean truncated, List<ChargeView> list) {
@@ -151,23 +155,99 @@ public class RentalService {
                              List<ChargeView> charges) {
     }
 
+    /** {@code currency}: of its revenue, null when it earned in more than one (see the utilisation's {@code revenueByCurrency}). */
     public record AssetUse(UUID assetId, String code, String name, UUID categoryId, String categoryName, Integer quantity, int bookings, int daysOut,
-                           BigDecimal utilisationPercent, BigDecimal revenue, LocalDate lastBackOn, Integer idleDays) {
+                           BigDecimal utilisationPercent, BigDecimal revenue, String currency, LocalDate lastBackOn, Integer idleDays) {
     }
 
+    /** {@code revenue}: in the utilisation's {@code currency}; when that is null the bookings were in several and it is a mixed sum. */
     public record CategoryUse(UUID categoryId, String categoryName, int assets, int bookings, int daysOut, BigDecimal utilisationPercent,
                               BigDecimal revenue) {
     }
 
+    /** {@code revenue}: as in {@link CategoryUse}. */
     public record MonthUse(LocalDate month, int bookings, int daysOut, BigDecimal revenue) {
     }
 
     /**
      * Rental assets in [from, to]: days out (from check-out to return, or to today while out), bookings and revenue
-     * (bookings starting in the window); {@code idle}: assets with no booking in it, longest idle first.
+     * (bookings starting in the window); {@code idle}: assets with no booking in it, longest idle first. The revenue
+     * figures are in {@code currency} when every booking was in one; otherwise {@code currency} is null and
+     * {@code revenueByCurrency} has the split.
      */
     public record Utilisation(LocalDate from, LocalDate to, int days, int assets, int idle, BigDecimal utilisationPercent, BigDecimal revenue,
+                              String currency, Map<String, BigDecimal> revenueByCurrency,
                               List<CategoryUse> byCategory, List<MonthUse> byMonth, boolean truncated, List<AssetUse> list, List<AssetUse> idleList) {
+    }
+
+    /** A rental booking to pick (a charge's booking): newest first. */
+    public record BookingPick(UUID bookingId, String number, String customer, Booking.Status status, UUID branchId, String branchName,
+                              OffsetDateTime startsAt, OffsetDateTime endsAt, String currency, BigDecimal deposit) {
+    }
+
+    /**
+     * An asset on a rental booking, for the return form: {@code quantity} the lot's pieces (null: a single item),
+     * {@code replacementCost} a piece (null when none or out of range), {@code ratePerDay} on the booking.
+     */
+    public record RentalItem(UUID assetId, String code, String name, String sectorCode, Integer quantity, BigDecimal replacementCost,
+                             BigDecimal ratePerDay, boolean returned) {
+    }
+
+    /** A rental booking's assets; answered only for a booking with a RENTAL_EVENTS asset (else 404), so it also says "rental". */
+    public record RentalItems(UUID bookingId, String number, Booking.Status status, String currency, BigDecimal deposit, OffsetDateTime endsAt,
+                              long version, List<RentalItem> items) {
+    }
+
+    // ---- rental bookings
+
+    /**
+     * {@code GET /rental/bookings}: rental bookings in reach (?q= number or hirer; ?status=, default checked out and
+     * returned; ?branchId=), newest first, at most 50.
+     */
+    public List<BookingPick> bookings(String q, Booking.Status status, UUID branchId) {
+        if (!features.enabled("RETURN_INSPECTION") && !features.enabled("DAMAGE_CHARGES")) require("DAMAGE_CHARGES", "Damage charges");
+        Map<String, Object> p = new HashMap<>();
+        StringBuilder w = new StringBuilder(bookingScope(branchId, p));
+        if (status != null) {
+            w.append(" AND k.status = :status");
+            p.put("status", status.name());
+        } else {
+            w.append(" AND k.status IN ('CHECKED_OUT', 'RETURNED')");
+        }
+        if (q != null && !q.isBlank()) {
+            String like = "%" + q.strip().toLowerCase(Locale.ROOT).replace("\\", "").replace("%", "").replace("_", "") + "%";
+            w.append(" AND (lower(k.number) LIKE :q OR lower(coalesce(k.customer_name, '')) LIKE :q OR lower(coalesce(k.customer_phone, '')) LIKE :q"
+                    + " OR EXISTS (SELECT 1 FROM third_party t WHERE t.id = k.third_party_id AND lower(t.name) LIKE :q))");
+            p.put("q", like);
+        }
+        return cs.sql("""
+                        SELECT k.id AS c0, k.number AS c1, coalesce(k.customer_name, (SELECT t.name FROM third_party t WHERE t.id = k.third_party_id),
+                                   (SELECT u.full_name FROM membership m JOIN app_user u ON u.id = m.user_id WHERE m.id = k.member_id)) AS c2,
+                               k.status AS c3, k.branch_id AS c4, (SELECT b.name FROM branch b WHERE b.id = k.branch_id) AS c5, k.starts_at AS c6,
+                               k.ends_at AS c7, k.currency AS c8, k.deposit AS c9
+                        FROM booking k WHERE k.deleted_at IS NULL""" + w + " ORDER BY k.starts_at DESC, k.number DESC LIMIT 50")
+                .params(p)
+                .list(r -> new BookingPick((UUID) r.get(0), r.getString(1), r.getString(2), Booking.Status.valueOf(r.getString(3)), (UUID) r.get(4),
+                        r.getString(5), offset(r.get(6)), offset(r.get(7)), r.getString(8), (BigDecimal) r.get(9)));
+    }
+
+    /** {@code GET /rental/bookings/{id}/items}: a rental booking's assets with their lot sizes and replacement costs. 404 {@code BOOKING_NOT_FOUND}. */
+    public RentalItems items(UUID bookingId) {
+        if (!features.enabled("RETURN_INSPECTION") && !features.enabled("DAMAGE_CHARGES")) require("RETURN_INSPECTION", "Return inspection");
+        BookingService.BookingView b = rentalBooking(bookingId);
+        List<RentalItem> items = cs.sql("""
+                        SELECT i.asset_id AS c0, a.code AS c1, a.name AS c2, a.sector_code AS c3, a.attributes ->> 'quantity' AS c4,
+                               a.attributes ->> 'replacement_cost' AS c5, i.rate_per_day AS c6, i.returned AS c7
+                        FROM booking_item i JOIN asset a ON a.id = i.asset_id
+                        WHERE i.booking_id = :b AND i.deleted_at IS NULL ORDER BY a.code, a.id""")
+                .param("b", b.id())
+                .list(r -> {
+                    BigDecimal cost = RentalRules.decimal(r.getString(5));
+                    if (cost != null && (cost.signum() < 0 || cost.compareTo(new BigDecimal("1000000000")) >= 0)) cost = null;
+                    return new RentalItem((UUID) r.get(0), r.getString(1), r.getString(2), r.getString(3), integer(r.getString(4)),
+                            cost == null ? null : cost.setScale(2, java.math.RoundingMode.HALF_UP), (BigDecimal) r.get(6), Boolean.TRUE.equals(r.get(7)));
+                });
+        return new RentalItems(b.id(), b.number(), b.status(), b.currency(), b.deposit(), b.endsAt(), b.version(), items);
     }
 
     // ---- returns (RETURN_INSPECTION)
@@ -268,12 +348,13 @@ public class RentalService {
             RentalRules.counts(out, back, damaged, missing);
             RentalRules.text(l.note(), 500);
             if (out > 100_000) throw new ApiError(HttpStatus.BAD_REQUEST, "At most 100,000 pieces in a lot.", "QUANTITY_INVALID");
-            BigDecimal replacement = RentalRules.decimal(attr(a.attributes(), "replacement_cost"));
-            if (replacement != null) replacement = RentalRules.money(replacement.setScale(2, java.math.RoundingMode.HALF_UP));
+            // the replacement cost only when a charge needs it (one out of range counts as none)
+            BigDecimal replacement = damaged > 0 && l.damagedEach() == null || missing > 0 && l.missingEach() == null
+                    ? replacementCost(a.attributes()) : null;
             BigDecimal damagedEach = l.damagedEach() != null ? RentalRules.money(l.damagedEach()) : RentalRules.damagedEach(replacement);
             BigDecimal missingEach = l.missingEach() != null ? RentalRules.money(l.missingEach()) : replacement;
             if (damaged > 0 && damagedEach == null || missing > 0 && missingEach == null) {
-                throw new ApiError(HttpStatus.BAD_REQUEST, a.name() + " has no replacement cost: give the charge per piece.", "AMOUNT_REQUIRED",
+                throw new ApiError(HttpStatus.BAD_REQUEST, a.name() + " has no usable replacement cost: give the charge per piece.", "AMOUNT_REQUIRED",
                         Map.of("assetId", l.assetId()));
             }
             counted.add(new Counted(l, a, lot, out, back, damaged, missing, damagedEach, missingEach));
@@ -384,6 +465,7 @@ public class RentalService {
     // ---- charges (DAMAGE_CHARGES)
 
     /** {@code GET /rental/charges}: charges in reach (?status=&kind=&bookingId=&branchId=&from=&to=&number=), newest first, with totals. */
+    @SuppressWarnings("unchecked")
     public Charges charges(RentalCharge.Status status, RentalCharge.Kind kind, UUID bookingId, UUID branchId, LocalDate from, LocalDate to,
                            String number) {
         require("DAMAGE_CHARGES", "Damage charges");
@@ -411,16 +493,26 @@ public class RentalService {
         Map<RentalCharge.Status, Integer> byStatus = new EnumMap<>(RentalCharge.Status.class);
         Map<RentalCharge.Status, BigDecimal> amounts = new EnumMap<>(RentalCharge.Status.class);
         Map<RentalCharge.Kind, BigDecimal> byKind = new EnumMap<>(RentalCharge.Kind.class);
+        Map<String, Object[]> currencies = new TreeMap<>();
         List<ChargeView> list = new ArrayList<>();
         for (ChargeView c : all) {
             byStatus.merge(c.status(), 1, Integer::sum);
             amounts.merge(c.status(), c.amount(), BigDecimal::add);
             if (c.status() != RentalCharge.Status.WAIVED) byKind.merge(c.kind(), c.amount(), BigDecimal::add);
+            Object[] t = currencies.computeIfAbsent(c.currency(), k -> new Object[]{new int[1], new EnumMap<RentalCharge.Status, BigDecimal>(RentalCharge.Status.class),
+                    new EnumMap<RentalCharge.Kind, BigDecimal>(RentalCharge.Kind.class)});
+            ((int[]) t[0])[0]++;
+            ((Map<RentalCharge.Status, BigDecimal>) t[1]).merge(c.status(), c.amount(), BigDecimal::add);
+            if (c.status() != RentalCharge.Status.WAIVED) ((Map<RentalCharge.Kind, BigDecimal>) t[2]).merge(c.kind(), c.amount(), BigDecimal::add);
             if (status != null && c.status() != status) continue;
             if (kind != null && c.kind() != kind) continue;
             list.add(c);
         }
-        return new Charges(new ChargeTotals(all.size(), byStatus, amounts, byKind), truncated, list);
+        Map<String, CurrencyTotals> byCurrency = new LinkedHashMap<>();
+        currencies.forEach((k, t) -> byCurrency.put(k, new CurrencyTotals(((int[]) t[0])[0], (Map<RentalCharge.Status, BigDecimal>) t[1],
+                (Map<RentalCharge.Kind, BigDecimal>) t[2])));
+        return new Charges(new ChargeTotals(all.size(), byStatus, amounts, byKind, byCurrency.size() == 1 ? byCurrency.keySet().iterator().next() : null,
+                byCurrency), truncated, list);
     }
 
     /** {@code GET /rental/charges/{id}}. 404 {@code CHARGE_NOT_FOUND}. */
@@ -484,7 +576,7 @@ public class RentalService {
         if (in.status() != null && in.status() != x.getStatus()) {
             RentalRules.requireStep(x.getStatus(), in.status());
             switch (in.status()) {
-                case INVOICED -> x.setInvoicedOn(past(in.invoicedOn(), today));
+                case INVOICED -> x.setInvoicedOn(notBefore(past(in.invoicedOn(), today), raisedOn(x), "the charge was raised"));
                 case DEDUCTED -> {
                     // the deposit is locked, so two deductions at once cannot both take its last cedis
                     BookingService.BookingView b = bookings.get(x.getBookingId());
@@ -498,9 +590,10 @@ public class RentalService {
                         throw new ApiError(HttpStatus.CONFLICT, "Only " + left.max(BigDecimal.ZERO) + " of the deposit is left.", "DEPOSIT_EXHAUSTED",
                                 Map.of("depositLeft", left.max(BigDecimal.ZERO)));
                     }
-                    x.setSettledOn(past(in.settledOn(), today));
+                    x.setSettledOn(notBefore(past(in.settledOn(), today), raisedOn(x), "the charge was raised"));
                 }
-                case PAID -> x.setSettledOn(past(in.settledOn(), today));
+                case PAID -> x.setSettledOn(notBefore(past(in.settledOn(), today), x.getInvoicedOn() != null ? x.getInvoicedOn() : raisedOn(x),
+                        "it was invoiced"));
                 case WAIVED -> {
                     String reason = RentalRules.text(in.reason(), 500);
                     if (reason == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Say why the charge is waived.", "REASON_REQUIRED");
@@ -572,6 +665,8 @@ public class RentalService {
         // the bookings out in the window (and those starting in it, for the revenue)
         Map<UUID, int[]> use = new HashMap<>();
         Map<UUID, BigDecimal> revenue = new HashMap<>();
+        Map<String, BigDecimal> revenueByCurrency = new TreeMap<>();
+        Map<UUID, String> assetCurrency = new HashMap<>();
         Map<LocalDate, int[]> months = new TreeMap<>();
         Map<LocalDate, BigDecimal> monthRevenue = new TreeMap<>();
         Map<UUID, LocalDate> lastBack = new HashMap<>();
@@ -586,7 +681,7 @@ public class RentalService {
                                    coalesce((SELECT max(rr.returned_at) FROM rnt_return rr JOIN rnt_return_line rl ON rl.return_id = rr.id
                                              WHERE rr.booking_id = k.id AND rl.asset_id = i.asset_id AND rr.deleted_at IS NULL),
                                             CASE WHEN i.returned THEN k.returned_at END) AS c5,
-                                   i.amount AS c6
+                                   i.amount AS c6, k.currency AS c7
                             FROM booking_item i JOIN booking k ON k.id = i.booking_id
                             WHERE i.deleted_at IS NULL AND k.deleted_at IS NULL AND k.status IN ('CHECKED_OUT', 'RETURNED')
                               AND coalesce(k.checked_out_at, k.starts_at) < :until AND (k.status = 'CHECKED_OUT' OR k.returned_at >= :since)
@@ -613,6 +708,9 @@ public class RentalService {
                         if (!starts.isBefore(f) && !starts.isAfter(u)) {
                             BigDecimal amount = (BigDecimal) r.get(6);
                             revenue.merge(asset, amount, BigDecimal::add);
+                            String cur = r.getString(7);
+                            revenueByCurrency.merge(cur, amount, BigDecimal::add);
+                            assetCurrency.merge(asset, cur, (x, y) -> x.equals(y) ? x : "*");
                             monthRevenue.merge(starts.withDayOfMonth(1), amount, BigDecimal::add);
                             months.computeIfAbsent(starts.withDayOfMonth(1), k -> new int[2])[0]++;
                         }
@@ -637,7 +735,7 @@ public class RentalService {
             LocalDate back = lastBack.get(a.id());
             Integer idle = c[0] == 0 && back != null ? (int) ChronoUnit.DAYS.between(back, today) : null;
             uses.add(new AssetUse(a.id(), a.code(), a.name(), a.category(), a.categoryName(), a.quantity(), c[0], c[1], RentalRules.percent(c[1], days),
-                    earned, back, idle));
+                    earned, "*".equals(assetCurrency.get(a.id())) ? null : assetCurrency.get(a.id()), back, idle));
             daysOut += c[1];
             total = total.add(earned);
             Object[] k = categories.computeIfAbsent(a.category(), x -> new Object[]{a.categoryName(), 0, 0, 0, BigDecimal.ZERO});
@@ -655,7 +753,8 @@ public class RentalService {
                 .map(e -> new MonthUse(e.getKey(), e.getValue()[0], e.getValue()[1], monthRevenue.getOrDefault(e.getKey(), BigDecimal.ZERO))).toList();
         List<AssetUse> idle = uses.stream().filter(x -> x.bookings() == 0)
                 .sorted(Comparator.comparing((AssetUse x) -> x.idleDays() == null ? Integer.MAX_VALUE : x.idleDays()).reversed()).toList();
-        return new Utilisation(f, u, days, uses.size(), idle.size(), RentalRules.percent(daysOut, (long) uses.size() * days), total, byCategory, byMonth,
+        return new Utilisation(f, u, days, uses.size(), idle.size(), RentalRules.percent(daysOut, (long) uses.size() * days), total,
+                revenueByCurrency.size() == 1 ? revenueByCurrency.keySet().iterator().next() : null, revenueByCurrency, byCategory, byMonth,
                 truncated, uses, idle);
     }
 
@@ -674,7 +773,7 @@ public class RentalService {
                         ((Number) x.get(5)).intValue(), ((Number) x.get(6)).intValue(), x.get(7) == null ? null : ReturnLine.Condition.valueOf(x.getString(7)),
                         (UUID) x.get(8), x.getString(9)));
         List<ChargeView> charges = chargeViews(" AND x.return_id = :id", p, MAX_ROWS);
-        return new ReturnView(s.id(), s.number(), s.bookingId(), s.bookingNumber(), s.customer(), s.branchId(), s.returnedAt(), s.daysLate(), s.piecesOut(),
+        return new ReturnView(s.id(), s.number(), s.bookingId(), s.bookingNumber(), s.customer(), s.branchId(), s.branchName(), s.returnedAt(), s.daysLate(), s.piecesOut(),
                 s.piecesBack(), s.piecesDamaged(), s.piecesMissing(), s.charged(), s.currency(), r.getNote(), s.createdBy(), lines, charges);
     }
 
@@ -686,11 +785,12 @@ public class RentalService {
                                k.branch_id AS c5, r.returned_at AS c6, r.days_late AS c7, r.pieces_out AS c8, r.pieces_back AS c9, r.pieces_damaged AS c10,
                                r.pieces_missing AS c11,
                                (SELECT coalesce(sum(x.amount), 0) FROM rnt_charge x WHERE x.return_id = r.id AND x.deleted_at IS NULL AND x.status <> 'WAIVED') AS c12,
-                               k.currency AS c13, r.created_by AS c14
+                               k.currency AS c13, r.created_by AS c14, (SELECT br.name FROM branch br WHERE br.id = k.branch_id) AS c15
                         FROM rnt_return r JOIN booking k ON k.id = r.booking_id
                         WHERE r.deleted_at IS NULL AND k.deleted_at IS NULL""" + where + " ORDER BY r.returned_at DESC, r.number DESC LIMIT " + limit)
                 .params(p)
-                .list(r -> new ReturnSummary((UUID) r.get(0), r.getString(1), (UUID) r.get(2), r.getString(3), r.getString(4), (UUID) r.get(5), offset(r.get(6)),
+                .list(r -> new ReturnSummary((UUID) r.get(0), r.getString(1), (UUID) r.get(2), r.getString(3), r.getString(4), (UUID) r.get(5), r.getString(15),
+                        offset(r.get(6)),
                         ((Number) r.get(7)).intValue(), ((Number) r.get(8)).intValue(), ((Number) r.get(9)).intValue(), ((Number) r.get(10)).intValue(),
                         ((Number) r.get(11)).intValue(), (BigDecimal) r.get(12), r.getString(13), r.getString(14)));
     }
@@ -847,6 +947,23 @@ public class RentalService {
         return v;
     }
 
+    /** The day a charge was raised: a return's charges on the day of the return (which may be back-dated), others when made. */
+    private LocalDate raisedOn(RentalCharge x) {
+        if (x.getReturnId() != null) {
+            Object at = cs.sql("SELECT returned_at FROM rnt_return WHERE id = :id").param("id", x.getReturnId()).scalar(Object.class);
+            if (at != null) return localDay(offset(at));
+        }
+        return x.getCreatedAt() == null ? null : localDay(x.getCreatedAt());
+    }
+
+    /** 400 {@code DATE_INVALID} when {@code on} comes before {@code first}. */
+    private static LocalDate notBefore(LocalDate on, LocalDate first, String what) {
+        if (first != null && on.isBefore(first)) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "That day comes before " + what + " (" + first + ").", "DATE_INVALID");
+        }
+        return on;
+    }
+
     private static LocalDate past(LocalDate on, LocalDate today) {
         if (on == null) return today;
         if (on.isAfter(today)) throw new ApiError(HttpStatus.BAD_REQUEST, "That day has not come yet.", "DATE_IN_FUTURE");
@@ -857,9 +974,17 @@ public class RentalService {
         return attrs == null || attrs.path(key).isMissingNode() || attrs.path(key).isNull() ? null : attrs.path(key).asString(null);
     }
 
+    /** A lot's quantity: whole digits only, as the due list reads it; anything else is no quantity (a single item). */
     private static Integer integer(String v) {
-        BigDecimal d = RentalRules.decimal(v);
-        return d == null ? null : d.intValue();
+        if (v == null || !v.strip().matches("[0-9]{1,9}")) return null;
+        return Integer.parseInt(v.strip());
+    }
+
+    /** The asset's replacement cost a piece, to two decimals; null when absent or out of range. */
+    private static BigDecimal replacementCost(JsonNode attrs) {
+        BigDecimal v = RentalRules.decimal(attr(attrs, "replacement_cost"));
+        if (v == null || v.signum() < 0 || v.compareTo(new BigDecimal("1000000000")) >= 0) return null;
+        return v.setScale(2, java.math.RoundingMode.HALF_UP);
     }
 
     private static LocalDate localDay(OffsetDateTime t) {

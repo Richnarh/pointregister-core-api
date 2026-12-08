@@ -487,11 +487,16 @@ class DemoVolume {
                 if (sector.equals("TELECOM") && c.code().equals("RACKS")) continue;
                 // linen comes from the Hospitality pilot as lots with their quantity and par level
                 if (sector.equals("HOSPITALITY") && c.code().equals("LINEN")) continue;
+                // the hire kit comes from the Rental pilot as lots with their rates, deposits and replacement costs; only its delivery vans
+                // are general stock, so utilisation shows the kit (and its two idle generators), not a register of unhired office items
+                if (sector.equals("RENTAL_EVENTS") && !c.code().equals("TRANSPORT")) continue;
                 categories.add(new String[]{sector, c.id().toString()});
                 byId.put(c.id(), c);
             }
         }
         if (categories.isEmpty()) throw new IllegalStateException("No categories to register assets in");
+        // a Rental-only organisation has just its delivery vans as general stock: a fleet of six, not the full volume
+        if (categories.stream().allMatch(c -> c[0].equals("RENTAL_EVENTS"))) count = Math.min(count, 6);
         List<String> branchKeys = roomsOf.keySet().stream().filter(b -> !roomsOf.get(b).isEmpty()).toList();
         Map<UUID, tools.jackson.databind.node.ObjectNode> attributes = new HashMap<>();
         String[] suppliers = {"Melcom Ltd", "CompuGhana", "Telefonika", "Japan Motors", "Toyota Ghana", "Office World", "Franko Trading",

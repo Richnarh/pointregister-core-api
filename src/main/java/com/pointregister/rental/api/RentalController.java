@@ -1,5 +1,6 @@
 package com.pointregister.rental.api;
 
+import com.pointregister.booking.domain.Booking;
 import com.pointregister.rental.application.RentalService;
 import com.pointregister.rental.domain.RentalCharge;
 import com.pointregister.utils.ApiResponse;
@@ -14,6 +15,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -30,6 +32,22 @@ public class RentalController {
 
     public RentalController(RentalService rental) {
         this.rental = rental;
+    }
+
+    @GetMapping("/rental/bookings")
+    @PreAuthorize("@access.can('ASSET_VIEW')")
+    @Operation(summary = "Rental bookings to pick (?q= number, hirer or phone; ?status=, default CHECKED_OUT and RETURNED; ?branchId=), newest first, at most 50")
+    public ResponseEntity<ApiResponse<List<RentalService.BookingPick>>> bookings(@RequestParam(required = false) @Nullable String q,
+                                                                               @RequestParam(required = false) Booking.@Nullable Status status,
+                                                                               @RequestParam(required = false) @Nullable UUID branchId) {
+        return ResponseEntity.ok(ApiResponse.success("Bookings retrieved successfully", HttpStatus.OK, rental.bookings(q, status, branchId)));
+    }
+
+    @GetMapping("/rental/bookings/{bookingId}/items")
+    @PreAuthorize("@access.can('ASSET_VIEW')")
+    @Operation(summary = "A rental booking's assets for the return form: lot size (quantity), replacement cost a piece, rate a day, returned; 404 for a booking with no rental asset")
+    public ResponseEntity<ApiResponse<RentalService.RentalItems>> items(@PathVariable UUID bookingId) {
+        return ResponseEntity.ok(ApiResponse.success("Items retrieved successfully", HttpStatus.OK, rental.items(bookingId)));
     }
 
     @GetMapping("/rental/returns/due")

@@ -242,6 +242,7 @@ class CrossTenantApiTest {
         idsOfB.put("energy/inspectionId", UUID.randomUUID().toString());
         // the Retail pack: an outlet is a customer site (B's)
         idsOfB.put("retail/siteId", idsOfB.get("sites/id"));
+        idsOfB.put("retail/id", UUID.randomUUID().toString());
         idsOfB.put("ngo/id", UUID.randomUUID().toString());
         idsOfB.put("ngo/assetId", UUID.randomUUID().toString());
         // the Rental pack: B's booking; returns and charges by a random id

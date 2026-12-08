@@ -106,7 +106,7 @@ public class SiteController {
 
     @PostMapping("/site-placements/{id}/recover")
     @PreAuthorize("@access.can('SITE_MANAGE')")
-    @Operation(summary = "Close the placement {outcome RECOVERED (branchId?, locationId?) or LOST, note?}")
+    @Operation(summary = "Close the placement {outcome RECOVERED (branchId?, locationId?) or LOST, note?, version? (the placement's: 409 VERSION_CONFLICT when stale)}")
     public ResponseEntity<ApiResponse<SiteService.PlacementView>> recover(@PathVariable UUID id, @RequestBody SiteService.Recover request) {
         return ResponseEntity.ok(ApiResponse.success("Placement closed", HttpStatus.OK, sites.recover(id, request)));
     }

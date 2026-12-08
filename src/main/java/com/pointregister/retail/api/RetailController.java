@@ -79,9 +79,25 @@ public class RetailController {
 
     @PostMapping("/retail/volumes")
     @PreAuthorize("@access.can('SITE_MANAGE') or @access.can('SITE_AUDIT')")
-    @Operation(summary = "A month's cases {month (any day of it), lines: [{placementId, cases, note?, version? (replacing a figure)}]}; a second figure for a month replaces the first")
+    @Operation(summary = "A month's cases {month (any day of it), lines: [{placementId, cases, note? (left out: kept), clearNote?, version? (replacing a figure)}]}; a second figure for a month replaces the first")
     public ResponseEntity<ApiResponse<List<RetailService.VolumeView>>> recordVolumes(@RequestBody RetailService.VolumeIn request) {
         return new ResponseEntity<>(ApiResponse.success("Volumes recorded", HttpStatus.CREATED, retail.recordVolumes(request)), HttpStatus.CREATED);
+    }
+
+    @DeleteMapping("/retail/volumes/{id}")
+    @PreAuthorize("@access.can('SITE_MANAGE') or @access.can('SITE_AUDIT')")
+    @Operation(summary = "Take away a month's figure entered by mistake (?version=); the month then has no figure")
+    public ResponseEntity<ApiResponse<Void>> deleteVolume(@PathVariable UUID id, @RequestParam(required = false) @Nullable Long version) {
+        retail.deleteVolume(id, version);
+        return ResponseEntity.ok(ApiResponse.success("Figure removed", HttpStatus.OK, null));
+    }
+
+    @GetMapping("/retail/routes")
+    @PreAuthorize("@access.can('ASSET_VIEW')")
+    @Operation(summary = "The routes of the outlets in reach (?branchId=) with their outlets and equipment, by name, then route null (outlets with none: ?route=none)")
+    public ResponseEntity<ApiResponse<RetailService.Routes>> routes(@RequestParam(required = false) @Nullable UUID branchId) {
+        RetailService.Routes routes = retail.routes(branchId);
+        return listed(routes.truncated()).body(ApiResponse.success("Routes retrieved successfully", HttpStatus.OK, routes));
     }
 
     @GetMapping("/retail/audit-plan")

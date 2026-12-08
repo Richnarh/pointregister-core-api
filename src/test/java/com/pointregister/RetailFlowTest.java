@@ -71,6 +71,8 @@ class RetailFlowTest extends FlowTestSupport {
         assertThat(saved.path("profiled").asBoolean()).isTrue();
         assertThat(saved.path("outletType").asString()).isEqualTo("BAR");
         assertThat(api.patch("/retail/outlets/" + site, owner.token(), map("note", "x")).error()).isEqualTo("VERSION_REQUIRED");
+        assertThat(api.patch("/retail/outlets/" + site, owner.token(), map("version", saved.path("version").asLong(), "route", "None")).error())
+                .isEqualTo("ROUTE_INVALID");
         assertThat(api.patch("/retail/outlets/" + site, owner.token(), map("version", saved.path("version").asLong(), "auditDays", 3)).error())
                 .isEqualTo("DAYS_INVALID");
         JsonNode cleared = ok(api.patch("/retail/outlets/" + site, owner.token(), map("version", saved.path("version").asLong(), "salesRep", ""))).data();
@@ -80,6 +82,12 @@ class RetailFlowTest extends FlowTestSupport {
         assertThat(shops.path("list").size()).isZero();
         assertThat(shops.path("byType").path("BAR").asInt()).isEqualTo(1);
         assertThat(ok(api.get("/retail/outlets?route=adum%20-%20kejetia", owner.token())).data().path("list").size()).isEqualTo(1);
+        assertThat(ok(api.get("/retail/outlets?route=none", owner.token())).data().path("list").size()).isZero();
+        JsonNode routes = ok(api.get("/retail/routes", owner.token())).data().path("list");
+        assertThat(routes.size()).isEqualTo(1);
+        assertThat(routes.get(0).path("route").asString()).isEqualTo("Adum - Kejetia");
+        assertThat(routes.get(0).path("outlets").asInt()).isEqualTo(1);
+        assertThat(routes.get(0).path("equipment").asInt()).isEqualTo(2);
         // a site of no sector is not an outlet
         String plain = id(ok(api.post("/sites", owner.token(), map("code", "GEN-1", "name", "Head office canteen", "branchId", head))));
         assertThat(api.get("/retail/outlets/" + plain, owner.token()).error()).isEqualTo("OUTLET_NOT_FOUND");
@@ -128,6 +136,22 @@ class RetailFlowTest extends FlowTestSupport {
         assertThat(c.path("lastMonthCases").asInt()).isEqualTo(12);
         assertThat(c.path("months").size()).isEqualTo(6);
         assertThat(detail.path("months").size()).isEqualTo(12);
+        // a figure replaced without its note keeps the note; clearNote removes it
+        JsonNode kept = ok(api.post("/retail/volumes", owner.token(), map("month", last.toString(), "lines", List.of(
+                map("placementId", coolerPlacement, "cases", 12, "version", again.get(0).path("version").asLong()))))).data();
+        assertThat(kept.get(0).path("note").asString()).isEqualTo("Recounted");
+        JsonNode cleared = ok(api.post("/retail/volumes", owner.token(), map("month", last.toString(), "lines", List.of(
+                map("placementId", coolerPlacement, "cases", 12, "clearNote", true, "version", kept.get(0).path("version").asLong()))))).data();
+        assertThat(cleared.get(0).path("note").isNull() || cleared.get(0).path("note").isMissingNode()).isTrue();
+        // a figure entered by mistake is taken away, with its version
+        JsonNode wrong = ok(api.post("/retail/volumes", owner.token(), map("month", last.minusMonths(3).toString(), "lines", List.of(
+                map("placementId", coolerPlacement, "cases", 99))))).data().get(0);
+        String path = "/retail/volumes/" + wrong.path("id").asString();
+        assertThat(api.send("DELETE", path, owner.token(), null, null).error()).isEqualTo("VERSION_REQUIRED");
+        assertThat(api.send("DELETE", path + "?version=" + (wrong.path("version").asLong() + 1), owner.token(), null, null).error()).isEqualTo("VERSION_CONFLICT");
+        ok(api.send("DELETE", path + "?version=" + wrong.path("version").asLong(), owner.token(), null, null));
+        assertThat(api.send("DELETE", path + "?version=" + wrong.path("version").asLong(), owner.token(), null, null).error()).isEqualTo("VOLUME_NOT_FOUND");
+        assertThat(ok(api.get("/retail/volumes?siteId=" + site, owner.token())).data().path("totalCases").asLong()).isEqualTo(12 + 11 + 12);
     }
 
     @Test
@@ -179,7 +203,12 @@ class RetailFlowTest extends FlowTestSupport {
         assertThat(desk.path("candidates").asInt()).isEqualTo(1);
         assertThat(desk.path("open").asInt()).isEqualTo(1);
         assertThat(desk.path("requested").get(0).path("due").asString()).isEqualTo(today().plusDays(7).toString());
-        ok(api.post("/site-placements/" + rackPlacement + "/recover", owner.token(), map("outcome", "LOST", "note", "Gone")));
+        assertThat(desk.path("requested").get(0).path("branchId").asString()).isEqualTo(head);
+        assertThat(desk.path("requested").get(0).path("branchName").asString()).isNotBlank();
+        long open = desk.path("requested").get(0).path("version").asLong();
+        assertThat(api.post("/site-placements/" + rackPlacement + "/recover", owner.token(), map("outcome", "LOST", "version", open + 1)).error())
+                .isEqualTo("VERSION_CONFLICT");
+        ok(api.post("/site-placements/" + rackPlacement + "/recover", owner.token(), map("outcome", "LOST", "note", "Gone", "version", open)));
         desk = ok(api.get("/retail/recovery", owner.token())).data();
         assertThat(desk.path("lost").asInt()).isEqualTo(1);
         assertThat(desk.path("lostValue").path("GHS").decimalValue()).isEqualByComparingTo("1400");

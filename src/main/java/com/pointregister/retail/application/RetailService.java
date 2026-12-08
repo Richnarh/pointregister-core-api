@@ -99,8 +99,22 @@ public class RetailService {
     public record OutletDetail(OutletView outlet, List<Equipment> equipment, List<AuditLine> audits, List<MonthCases> months) {
     }
 
-    /** {@code version}: the figure's, when the month already has one (it is then replaced). */
-    public record VolumeLine(UUID placementId, Integer cases, String note, Long version) {
+    /**
+     * {@code version}: the figure's, when the month already has one (it is then replaced). A note left out keeps the
+     * figure's note; {@code clearNote} (or "") removes it.
+     */
+    public record VolumeLine(UUID placementId, Integer cases, String note, Long version, Boolean clearNote) {
+        public VolumeLine(UUID placementId, Integer cases, String note, Long version) {
+            this(placementId, cases, note, version, null);
+        }
+    }
+
+    /** A route of the outlets in reach ({@code route} null: outlets with none), with its outlets and their equipment. */
+    public record RouteCount(String route, int outlets, int equipment) {
+    }
+
+    /** {@code truncated}: the outlets stopped at 5000, so the counts are of those. */
+    public record Routes(boolean truncated, List<RouteCount> list) {
     }
 
     /** {@code month}: any day of it. */
@@ -136,11 +150,11 @@ public class RetailService {
     /** {@code lastMonths}: the last three full months, newest first (null: no figure). */
     public record Candidate(UUID placementId, UUID siteId, String siteCode, String siteName, String route, UUID assetId, String assetCode,
                             String assetName, Set<RecoveryReason> reasons, int monthsBelow, Integer minMonthlyVolume, List<Integer> lastMonths,
-                            Boolean lastFound, OffsetDateTime lastAuditAt, OffsetDateTime placedAt, long version) {
+                            Boolean lastFound, OffsetDateTime lastAuditAt, OffsetDateTime placedAt, long version, UUID branchId, String branchName) {
     }
 
     public record OpenRecovery(UUID placementId, UUID siteId, String siteCode, String siteName, String route, UUID assetId, String assetCode,
-                               String assetName, String reason, LocalDate due, int daysOverdue, long version) {
+                               String assetName, String reason, LocalDate due, int daysOverdue, long version, UUID branchId, String branchName) {
     }
 
     /**
@@ -158,7 +172,23 @@ public class RetailService {
     public record RecoveryIn(List<RecoveryItem> placements, String reason, LocalDate dueDate) {
     }
 
+    /** {@code ?route=none}: the outlets with no route. */
+    public static final String NO_ROUTE = "none";
+
     // ---- outlets (OUTLET_ASSETS)
+
+    /** {@code GET /retail/routes}: the routes of the outlets in reach (?branchId=), by name, then the outlets with none. */
+    public Routes routes(UUID branchId) {
+        if (!features.enabled("OUTLET_ASSETS") && !features.enabled("FIELD_AUDITS")) require("OUTLET_ASSETS", "Outlet assets");
+        Scan scan = scan(branchId, null, null, null);
+        Map<String, int[]> byRoute = new TreeMap<>(Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER));
+        for (OutletView o : scan.outlets) {
+            int[] c = byRoute.computeIfAbsent(o.route(), k -> new int[2]);
+            c[0]++;
+            c[1] += o.equipment();
+        }
+        return new Routes(scan.truncated, byRoute.entrySet().stream().map(e -> new RouteCount(e.getKey(), e.getValue()[0], e.getValue()[1])).toList());
+    }
 
     /** {@code GET /retail/outlets}: outlets in reach with their equipment and flags, by name. */
     public Outlets outlets(UUID branchId, String route, RetailOutlet.OutletType type, OutletFlag flag, String q) {
@@ -248,7 +278,13 @@ public class RetailService {
         }
         if (in != null) {
             if (in.outletType() != null) o.setOutletType(in.outletType());
-            if (in.route() != null) o.setRoute(RetailRules.text(in.route(), 60));
+            if (in.route() != null) {
+                String route = RetailRules.text(in.route(), 60);
+                if (route != null && route.equalsIgnoreCase(NO_ROUTE)) {
+                    throw new ApiError(HttpStatus.BAD_REQUEST, "\"" + NO_ROUTE + "\" stands for no route: leave the route empty instead.", "ROUTE_INVALID");
+                }
+                o.setRoute(route);
+            }
             if (in.salesRep() != null) o.setSalesRep(RetailRules.text(in.salesRep(), 120));
             if (in.auditDays() != null) o.setAuditDays(RetailRules.auditDays(in.auditDays()));
             if (in.note() != null) o.setNote(RetailRules.text(in.note(), 1000));
@@ -309,7 +345,8 @@ public class RetailService {
                 v.setMonth(month);
             } else lock(v, l.version());
             v.setCases(RetailRules.cases(l.cases()));
-            v.setNote(RetailRules.text(l.note(), 500));
+            if (Boolean.TRUE.equals(l.clearNote())) v.setNote(null);
+            else if (l.note() != null) v.setNote(RetailRules.text(l.note(), 500));
             cs.save(v);
             ids.add(v.getId());
         }
@@ -317,6 +354,23 @@ public class RetailService {
         Map<String, Object> p = new HashMap<>();
         p.put("ids", ids);
         return volumeViews(" AND v.id IN (:ids)", p, MAX_LINES);
+    }
+
+    /**
+     * {@code DELETE /retail/volumes/{id}?version=}: a month's figure entered by mistake, taken away (the month then has
+     * no figure, not "nothing sold"). 404 {@code VOLUME_NOT_FOUND}; 400 {@code VERSION_REQUIRED}; 409 {@code VERSION_CONFLICT}.
+     */
+    @Transactional
+    public void deleteVolume(UUID id, Long version) {
+        require("OUTLET_ASSETS", "Outlet assets");
+        SalesVolume v = id == null ? null : SalesVolume.query(cs.getEm()).where(SalesVolume._id, id).andWhereIsNull(SalesVolume._deletedAt).execute();
+        if (v == null || placementsInReach(List.of(v.getPlacementId()), true).isEmpty()) {
+            throw new ApiError(HttpStatus.NOT_FOUND, "Figure not found", "VOLUME_NOT_FOUND");
+        }
+        lock(v, version);
+        v.setDeletedAt(AppTime.now());
+        cs.save(v);
+        cs.flush();
     }
 
     /** {@code GET /retail/volumes}: the figures of the months [from, to] (default the 12 months to this one), newest first, with the cases by month. */
@@ -465,7 +519,7 @@ public class RetailService {
                     int late = RetailRules.daysOverdue(p.recoveryDue, today);
                     if (late > 0) overdue++;
                     requested.add(new OpenRecovery(p.id, o.siteId(), o.code(), o.name(), o.route(), p.assetId, p.code, p.name, p.recoveryReason,
-                            p.recoveryDue, late, p.version));
+                            p.recoveryDue, late, p.version, o.branchId(), o.branchName()));
                     continue;
                 }
                 List<Integer> three = newestFirst(scan.volumes.getOrDefault(p.id, Map.of()), last, RetailRules.MONTHS_BELOW);
@@ -475,7 +529,8 @@ public class RetailService {
                 reasons.forEach(r -> byReason.merge(r, 1, Integer::sum));
                 if (reason != null && !reasons.contains(reason)) continue;
                 candidates.add(new Candidate(p.id, o.siteId(), o.code(), o.name(), o.route(), p.assetId, p.code, p.name, reasons,
-                        RetailRules.monthsBelow(three, p.minimum), p.minimum, three, p.lastFound, p.lastAuditAt, p.placedAt, p.version));
+                        RetailRules.monthsBelow(three, p.minimum), p.minimum, three, p.lastFound, p.lastAuditAt, p.placedAt, p.version, o.branchId(),
+                        o.branchName()));
             }
         }
         requested.sort(Comparator.comparing(OpenRecovery::daysOverdue).reversed().thenComparing(OpenRecovery::siteName));
@@ -559,7 +614,9 @@ public class RetailService {
             w.append(" AND s.id = :site");
             p.put("site", siteId);
         }
-        if (route != null && !route.isBlank()) {
+        if (route != null && route.strip().equalsIgnoreCase(NO_ROUTE)) {
+            w.append(" AND o.route IS NULL");
+        } else if (route != null && !route.isBlank()) {
             w.append(" AND upper(o.route) = upper(:route)");
             p.put("route", route.strip());
         }

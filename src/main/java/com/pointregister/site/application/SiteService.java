@@ -98,7 +98,11 @@ public class SiteService {
     public enum Outcome { RECOVERED, LOST }
 
     /** RECOVERED: back to {@code branchId} (the site's by default) and {@code locationId}, in store; LOST: the asset is MISSING. */
-    public record Recover(Outcome outcome, UUID branchId, UUID locationId, String note) {
+    /** {@code version}: the placement's, optional; when sent and stale, 409 {@code VERSION_CONFLICT}. */
+    public record Recover(Outcome outcome, UUID branchId, UUID locationId, String note, Long version) {
+        public Recover(Outcome outcome, UUID branchId, UUID locationId, String note) {
+            this(outcome, branchId, locationId, note, null);
+        }
     }
 
     public record AuditLineIn(UUID assetId, Boolean found, String note) {
@@ -299,11 +303,14 @@ public class SiteService {
     /**
      * {@code POST /site-placements/{id}/recover}: RECOVERED (back to a branch in reach, in store) or LOST (the asset
      * MISSING). 400 {@code OUTCOME_REQUIRED}, {@code LOCATION_NOT_IN_BRANCH}; 404 {@code BRANCH_NOT_FOUND},
-     * {@code LOCATION_NOT_FOUND}; 409 {@code PLACEMENT_CLOSED}.
+     * {@code LOCATION_NOT_FOUND}; 409 {@code PLACEMENT_CLOSED}, {@code VERSION_CONFLICT} (a version sent and stale).
      */
     @Transactional
     public PlacementView recover(UUID placementId, Recover in) {
         SitePlacement p = lockedPlacement(placementId);
+        if (in != null && in.version() != null && in.version() != p.getVersion()) {
+            throw new ApiError(HttpStatus.CONFLICT, "This placement was changed by someone else. Reload it and try again.", "VERSION_CONFLICT");
+        }
         if (!OPEN.contains(p.getStatus())) throw closed(p);
         if (in == null || in.outcome() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Say whether it came back or is lost.", "OUTCOME_REQUIRED");
         CustomerSite s = cs.findById(CustomerSite.class, p.getSiteId()).orElseThrow();
