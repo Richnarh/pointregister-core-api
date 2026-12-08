@@ -95,9 +95,9 @@ public class ImportService {
      * is undone. Its own class so the commit's transaction rolls back on it (other ApiErrors there change nothing).
      */
     static final class RowFailed extends ApiError {
-        RowFailed(int row, String code, ApiError cause) {
+        RowFailed(int row, String code, UUID assetId, ApiError cause) {
             super(cause.getStatus(), "Row " + row + " (" + code + "): " + cause.getMessage() + " Nothing was changed.", cause.getDetails(),
-                    Map.of("row", row, "assetCode", code));
+                    Map.of("row", row, "assetCode", code, "assetId", assetId));
         }
     }
 
@@ -406,7 +406,7 @@ public class ImportService {
             try {
                 if (assets.change(u.assetId(), u.change())) changed++;
             } catch (ApiError e) {
-                throw new RowFailed(u.row(), u.code(), e);
+                throw new RowFailed(u.row(), u.code(), u.assetId(), e);
             }
             // a few hundred edited assets at a time in the persistence context, so its checks stay cheap
             if (++done % 200 == 0) {

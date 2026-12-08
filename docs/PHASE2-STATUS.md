@@ -415,7 +415,7 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
     - an asset that left the organisation.
   - The commit checks the file again, then applies each row through `AssetService.change`, the asset form's own edit:
     holds, custody, billing and the UPDATED event with its diff. An edit that a row's asset now refuses undoes the
-    whole update; the error's message starts "Row n (CODE):" with data `{row, assetCode}` (`RowFailed`, the one
+    whole update; the error's message starts "Row n (CODE):" with data `{row, assetCode, assetId}` (`RowFailed`, the one
     ApiError the commit rolls back on). Rows that change nothing are skipped. The assets read for the check are kept out
     of the persistence context, and the edited ones are flushed and cleared every 200, so 5,000 rows stay linear.
     `importedCount` is the assets that changed. One `ASSETS_UPDATED_BY_IMPORT`
