@@ -115,6 +115,38 @@ public class RackService {
         return elevation(rack);
     }
 
+    /** An asset that can go in the rack: in its branch, on the register, not a rack and not mounted anywhere. */
+    public record Candidate(UUID assetId, String code, String name, String category, Integer units, String locationName) {
+    }
+
+    /**
+     * {@code GET /telecom/racks/{id}/candidates}: assets in reach that can be mounted in this rack (its branch, on the
+     * register, not a rack, not already mounted), by code; {@code q}: code, name or serial number; at most 50.
+     * 404 {@code RACK_NOT_FOUND}.
+     */
+    public List<Candidate> candidates(UUID rackId, String q) {
+        scope.require(FEATURE, "Rack positions");
+        AssetLedger.AssetRef rack = rackRef(rackId);
+        Map<String, Object> p = new HashMap<>();
+        String where = scope.scope(null, null, p);
+        String like = q == null || q.isBlank() ? null : "%" + q.strip().toLowerCase(Locale.ROOT) + "%";
+        var query = cs.sql("""
+                SELECT a.id AS id, a.code AS code, a.name AS name, c.name AS category, a.attributes ->> 'rack_units_tall' AS height, l.name AS location_name
+                FROM asset a JOIN asset_category c ON c.id = a.category_id LEFT JOIN location l ON l.id = a.location_id
+                WHERE a.organisation_id = :org AND a.deleted_at IS NULL AND a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT')
+                  AND a.branch_id = :branch AND a.id <> :rack
+                  AND a.category_id NOT IN\s""" + TelecomScope.category(RACKS) + """
+
+                  AND NOT EXISTS (SELECT 1 FROM rack_mount m WHERE m.asset_id = a.id AND m.removed_at IS NULL AND m.deleted_at IS NULL)""" + where
+                + (like == null ? "" : " AND (lower(a.code) LIKE :q OR lower(a.name) LIKE :q OR lower(coalesce(a.attributes ->> 'serial_number', '')) LIKE :q)")
+                + " ORDER BY a.code LIMIT 50")
+                .param("org", CurrentUser.organisationId()).param("branch", rack.branchId()).param("rack", rack.id());
+        p.forEach(query::param);
+        if (like != null) query.param("q", like);
+        return query.list(r -> new Candidate((UUID) r.get(0), r.getString(1), r.getString(2), r.getString(3), TelecomRules.units(r.getString(4)),
+                r.getString(5)));
+    }
+
     // ---- writing
 
     /**

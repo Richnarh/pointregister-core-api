@@ -57,6 +57,14 @@ public class TelecomController {
         return ResponseEntity.ok(ApiResponse.success("Rack retrieved successfully", HttpStatus.OK, racks.rack(id)));
     }
 
+    @GetMapping("/telecom/racks/{id}/candidates")
+    @PreAuthorize("@access.can('ASSET_VIEW')")
+    @Operation(summary = "Assets that can be mounted in this rack (?q= code, name or serial): its branch, on the register, not a rack, "
+            + "not mounted anywhere; with their Height in U; at most 50")
+    public ResponseEntity<ApiResponse<List<RackService.Candidate>>> candidates(@PathVariable UUID id, @RequestParam(required = false) @Nullable String q) {
+        return ResponseEntity.ok(ApiResponse.success("Assets retrieved successfully", HttpStatus.OK, racks.candidates(id, q)));
+    }
+
     @PostMapping("/telecom/racks/{id}/mounts")
     @PreAuthorize("@access.can('ASSET_EDIT')")
     @Operation(summary = "Mount an asset {assetId, unit (lowest U), units? (its Height in U, else 1), face? FRONT|REAR|FULL (FRONT), note?}")
