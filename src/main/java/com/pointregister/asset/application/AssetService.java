@@ -115,12 +115,26 @@ public class AssetService {
      * below it (the active branch, as every list). Disposed assets are archived: they are listed only with
      * {@code status=DISPOSED}.
      */
+    /**
+     * More of the list's filters: only the branch itself (not those below it); in one member's custody; in no one's
+     * custody (when both custody filters are sent, the member wins).
+     */
+    public record ListFilter(boolean branchOnly, UUID custodianMembershipId, boolean noCustodian) {
+        public static final ListFilter NONE = new ListFilter(false, null, false);
+    }
+
     public PagedResult<AssetView> list(Pageable pageable, String sector, UUID categoryId, UUID branchId, Asset.Status status,
                                        String search) {
+        return list(pageable, sector, categoryId, branchId, status, search, ListFilter.NONE);
+    }
+
+    public PagedResult<AssetView> list(Pageable pageable, String sector, UUID categoryId, UUID branchId, Asset.Status status,
+                                       String search, ListFilter more) {
+        ListFilter f = more == null ? ListFilter.NONE : more;
         BranchScope scope = access.scope();
         List<UUID> reachable = scope.all() ? null : branches.reachableIds(scope);
         // the branch and those below it (JPQL has no ltree operators: resolved to ids)
-        List<UUID> branchSubtree = branchId == null ? null : cs.sql(
+        List<UUID> branchSubtree = branchId == null ? null : f.branchOnly() ? List.of(reachableBranch(branchId).getId()) : cs.sql(
                         "SELECT id FROM branch WHERE organisation_id = :org AND path <@ CAST(:path AS ltree)")
                 .param("org", CurrentUser.organisationId())
                 .param("path", reachableBranch(branchId).getPath())
@@ -134,6 +148,8 @@ public class AssetService {
             if (branchSubtree != null) qb.andWhereIn(Asset._branchId, branchSubtree);
             if (sector != null && !sector.isBlank()) qb.andWhere(Asset._sectorCode, sector.trim().toUpperCase(Locale.ROOT));
             if (categoryIds != null) qb.andWhereIn(Asset._categoryId, categoryIds);
+            if (f.custodianMembershipId() != null) qb.andWhere(Asset._custodianMembershipId, f.custodianMembershipId());
+            else if (f.noCustodian()) qb.andWhereIsNull(Asset._custodianMembershipId);
             if (!sectors.all()) qb.andWhereIn(Asset._sectorCode, sectors.codes().isEmpty() ? List.of("") : sectors.codes());
             // disposed assets are archived: listed only when asked for by status
             if (status != null) qb.andWhere(Asset._status, status);

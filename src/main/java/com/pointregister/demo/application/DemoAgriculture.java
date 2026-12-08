@@ -188,7 +188,7 @@ class DemoAgriculture {
         boolean abandon = i == 9 && name.startsWith("Main season " + (today.getYear() - 1));
         if (abandon) {
             c.run("abandoned", () -> agri.updateSeason(id, new AgricultureService.SeasonChange(s[0].version(), Season.Status.ABANDONED, null, null, null,
-                    null, null, null, "Flooded in August; replanting not possible")));
+                    null, null, null, "Flooded in August; replanting not possible", null)));
             return;
         }
         boolean lateToPlant = i % 5 == 2;
@@ -197,7 +197,7 @@ class DemoAgriculture {
             return;
         }
         c.run("planted", () -> s[0] = agri.updateSeason(id, new AgricultureService.SeasonChange(s[0].version(), Season.Status.PLANTED, null, null,
-                plant.plusDays(i % 4), null, null, null, null)));
+                plant.plusDays(i % 4), null, null, null, null, null)));
         doneTasks(c, id, today, i);
         LocalDate harvested = harvest.plusDays(3 + i % 9);
         // a few of this year's main season still standing past their harvest date
@@ -206,7 +206,7 @@ class DemoAgriculture {
         BigDecimal got = expected.multiply(BigDecimal.valueOf(70 + r.nextInt(45))).divide(BigDecimal.valueOf(100), 1, java.math.RoundingMode.HALF_UP);
         AgricultureService.SeasonView now = agri.season(id);
         c.run("harvested", () -> agri.updateSeason(id, new AgricultureService.SeasonChange(now.version(), Season.Status.HARVESTED, null, null, null,
-                harvested, null, got, null)));
+                harvested, null, got, null, null)));
     }
 
     /** The season's tasks before today done, with the machine's hours; every seventh left undone (overdue). */

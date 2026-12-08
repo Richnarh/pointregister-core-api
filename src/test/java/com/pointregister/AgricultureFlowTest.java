@@ -29,7 +29,6 @@ class AgricultureFlowTest extends FlowTestSupport {
         configure(registry, "asset_agriculture_flow");
     }
 
-    final LocalDate today = LocalDate.now();
     Member owner;
     String head;
     String field;
@@ -55,44 +54,52 @@ class AgricultureFlowTest extends FlowTestSupport {
     @Test
     @Order(2)
     void aSeasonTakesTheFieldsCropAndArea() {
-        JsonNode s = ok(api.post("/agriculture/seasons", owner.token(), map("fieldId", field, "name", "Main season " + today.getYear(),
-                "plantOn", today.plusDays(30).toString(), "harvestOn", today.plusDays(150).toString(), "expectedYieldT", 36))).data();
+        JsonNode s = ok(api.post("/agriculture/seasons", owner.token(), map("fieldId", field, "name", "Main season " + today().getYear(),
+                "plantOn", today().plusDays(30).toString(), "harvestOn", today().plusDays(150).toString(), "expectedYieldT", 36))).data();
         season = s.path("id").asString();
         assertThat(s.path("crop").asString()).isEqualTo("Maize");
         assertThat(s.path("areaHectares").decimalValue()).isEqualByComparingTo("12");
         assertThat(s.path("expectedPerHectare").decimalValue()).isEqualByComparingTo("3.00");
         assertThat(s.path("status").asString()).isEqualTo("PLANNED");
-        assertThat(api.post("/agriculture/seasons", owner.token(), map("fieldId", tractor, "name", "x", "plantOn", today.toString(),
-                "harvestOn", today.plusDays(9).toString())).error()).isEqualTo("NOT_A_FIELD");
-        assertThat(api.post("/agriculture/seasons", owner.token(), map("fieldId", field, "name", "x", "plantOn", today.toString(),
-                "harvestOn", today.toString())).error()).isEqualTo("DATES_INVALID");
+        assertThat(api.post("/agriculture/seasons", owner.token(), map("fieldId", tractor, "name", "x", "plantOn", today().toString(),
+                "harvestOn", today().plusDays(9).toString())).error()).isEqualTo("NOT_A_FIELD");
+        assertThat(api.post("/agriculture/seasons", owner.token(), map("fieldId", field, "name", "x", "plantOn", today().toString(),
+                "harvestOn", today().toString())).error()).isEqualTo("DATES_INVALID");
         assertThat(ok(api.get("/agriculture/seasons", owner.token())).data().path("seasons").asInt()).isEqualTo(1);
+        // the expected yield cleared
+        JsonNode cleared = ok(api.patch("/agriculture/seasons/" + season, owner.token(), map("version", s.path("version").asLong(),
+                "clearExpectedYield", true))).data();
+        assertThat(cleared.path("expectedYieldT").isNull() || cleared.path("expectedYieldT").isMissingNode()).as("cleared").isTrue();
+        // the counts by status are of every status, whatever the list shows
+        JsonNode harvested = ok(api.get("/agriculture/seasons?status=HARVESTED", owner.token())).data();
+        assertThat(harvested.path("seasons").asInt()).isZero();
+        assertThat(harvested.path("byStatus").path("PLANNED").asInt()).isEqualTo(1);
     }
 
     @Test
     @Order(3)
     void tasksAreBookedOnTheTractorAndItIsLent() {
         JsonNode s = ok(api.post("/agriculture/seasons/" + season + "/tasks", owner.token(), map("task", "PLOUGHING",
-                "plannedOn", today.plusDays(10).toString(), "days", 2, "machineId", tractor))).data();
+                "plannedOn", today().plusDays(10).toString(), "days", 2, "machineId", tractor))).data();
         JsonNode t = s.path("tasks").get(0);
         ploughing = t.path("id").asString();
         assertThat(t.path("bookingNumber").asString()).startsWith("BK-");
         assertThat(t.path("bookingStatus").asString()).isEqualTo("CONFIRMED");
-        assertThat(t.path("endsOn").asString()).isEqualTo(today.plusDays(11).toString());
+        assertThat(t.path("endsOn").asString()).isEqualTo(today().plusDays(11).toString());
         // the tractor is taken on those days
         assertThat(api.post("/agriculture/seasons/" + season + "/tasks", owner.token(), map("task", "PLANTING",
-                "plannedOn", today.plusDays(11).toString(), "machineId", tractor)).status()).isEqualTo(409);
+                "plannedOn", today().plusDays(11).toString(), "machineId", tractor)).status()).isEqualTo(409);
         // lent to the cooperative for two days at GHS 450 a day
         JsonNode lent = ok(api.post("/agriculture/seasons/" + season + "/tasks", owner.token(), map("task", "OTHER",
-                "plannedOn", today.plusDays(20).toString(), "days", 2, "machineId", tractor, "partner", "Savelugu Farmers' Cooperative",
+                "plannedOn", today().plusDays(20).toString(), "days", 2, "machineId", tractor, "partner", "Savelugu Farmers' Cooperative",
                 "ratePerDay", 450, "note", "Lent for their ploughing"))).data();
         JsonNode l = lent.path("tasks").get(1);
         loan = l.path("id").asString();
         assertThat(l.path("charge").decimalValue()).isEqualByComparingTo("900");
         assertThat(api.post("/agriculture/seasons/" + season + "/tasks", owner.token(), map("task", "OTHER",
-                "plannedOn", today.plusDays(40).toString(), "partner", "Someone")).error()).isEqualTo("MACHINE_REQUIRED");
+                "plannedOn", today().plusDays(40).toString(), "partner", "Someone")).error()).isEqualTo("MACHINE_REQUIRED");
         assertThat(api.post("/agriculture/seasons/" + season + "/tasks", owner.token(), map("task", "OTHER",
-                "plannedOn", today.plusDays(40).toString(), "machineId", field)).error()).isEqualTo("NOT_A_MACHINE");
+                "plannedOn", today().plusDays(40).toString(), "machineId", field)).error()).isEqualTo("NOT_A_MACHINE");
         // the shared equipment view and the work calendar
         JsonNode eq = ok(api.get("/agriculture/equipment", owner.token())).data();
         JsonNode m = eq.path("list").get(0);
@@ -100,9 +107,10 @@ class AgricultureFlowTest extends FlowTestSupport {
         assertThat(m.path("bookings").asInt()).isEqualTo(2);
         assertThat(m.path("bookedDays").asInt()).isEqualTo(4);
         assertThat(m.path("next").path("customer").asString()).isEqualTo("Own use");
-        assertThat(eq.path("partners").toString()).contains("Savelugu Farmers' Cooperative").contains("900");
-        assertThat(ok(api.get("/agriculture/tasks?from=" + today + "&to=" + today.plusDays(30), owner.token())).data().size()).isEqualTo(2);
-        assertThat(ok(api.get("/agriculture/tasks?machineId=" + tractor + "&from=" + today.plusDays(15), owner.token())).data().size()).isEqualTo(1);
+        assertThat(eq.path("partners").toString()).contains("Savelugu Farmers' Cooperative").contains("900").doesNotContain("Own use");
+        assertThat(m.path("partners").toString()).doesNotContain("Own use");
+        assertThat(ok(api.get("/agriculture/tasks?from=" + today() + "&to=" + today().plusDays(30), owner.token())).data().size()).isEqualTo(2);
+        assertThat(ok(api.get("/agriculture/tasks?machineId=" + tractor + "&from=" + today().plusDays(15), owner.token())).data().size()).isEqualTo(1);
     }
 
     @Test
@@ -112,13 +120,13 @@ class AgricultureFlowTest extends FlowTestSupport {
         JsonNode done = ok(api.patch("/agriculture/tasks/" + ploughing, owner.token(), map("version", t.path("version").asLong(), "status", "DONE",
                 "hours", 9.5))).data();
         assertThat(done.path("status").asString()).isEqualTo("DONE");
-        assertThat(done.path("doneOn").asString()).isEqualTo(today.toString());
+        assertThat(done.path("doneOn").asString()).isEqualTo(today().toString());
         assertThat(ok(api.get("/agriculture/equipment", owner.token())).data().path("list").get(0).path("engineHours").decimalValue())
                 .isEqualByComparingTo("509.5");
         assertThat(api.patch("/agriculture/tasks/" + ploughing, owner.token(), map("version", done.path("version").asLong(), "status", "CANCELLED")).error())
                 .isEqualTo("TASK_CLOSED");
         assertThat(api.patch("/agriculture/tasks/" + loan, owner.token(), map("version", taskOf(loan).path("version").asLong(), "status", "DONE",
-                "doneOn", today.plusDays(1).toString())).error()).isEqualTo("DATE_IN_FUTURE");
+                "doneOn", today().plusDays(1).toString())).error()).isEqualTo("DATE_IN_FUTURE");
         JsonNode cancelled = ok(api.patch("/agriculture/tasks/" + loan, owner.token(), map("version", taskOf(loan).path("version").asLong(),
                 "status", "CANCELLED"))).data();
         assertThat(cancelled.path("bookingStatus").asString()).isEqualTo("CANCELLED");
@@ -132,16 +140,16 @@ class AgricultureFlowTest extends FlowTestSupport {
         assertThat(api.patch("/agriculture/seasons/" + season, owner.token(), map("version", s.path("version").asLong(), "status", "HARVESTED",
                 "actualYieldT", 30)).error()).isEqualTo("STATUS_INVALID");
         JsonNode planted = ok(api.patch("/agriculture/seasons/" + season, owner.token(), map("version", s.path("version").asLong(), "status", "PLANTED",
-                "plantOn", today.minusDays(1).toString(), "harvestOn", today.plusDays(120).toString()))).data();
-        assertThat(planted.path("plantedOn").asString()).isEqualTo(today.toString());
+                "plantOn", today().minusDays(1).toString(), "harvestOn", today().plusDays(120).toString()))).data();
+        assertThat(planted.path("plantedOn").asString()).isEqualTo(today().toString());
         assertThat(api.patch("/agriculture/seasons/" + season, owner.token(), map("version", planted.path("version").asLong(), "status", "HARVESTED"))
                 .error()).isEqualTo("YIELD_REQUIRED");
         JsonNode harvested = ok(api.patch("/agriculture/seasons/" + season, owner.token(), map("version", planted.path("version").asLong(),
                 "status", "HARVESTED", "actualYieldT", 30))).data();
         assertThat(harvested.path("actualPerHectare").decimalValue()).isEqualByComparingTo("2.50");
-        assertThat(api.post("/agriculture/seasons/" + season + "/tasks", owner.token(), map("task", "WEEDING", "plannedOn", today.toString())).error())
+        assertThat(api.post("/agriculture/seasons/" + season + "/tasks", owner.token(), map("task", "WEEDING", "plannedOn", today().toString())).error())
                 .isEqualTo("SEASON_CLOSED");
-        JsonNode all = ok(api.get("/agriculture/seasons?status=HARVESTED&year=" + today.getYear(), owner.token())).data();
+        JsonNode all = ok(api.get("/agriculture/seasons?status=HARVESTED&year=" + today().getYear(), owner.token())).data();
         assertThat(all.path("actualT").decimalValue()).isEqualByComparingTo("30");
     }
 
@@ -165,5 +173,10 @@ class AgricultureFlowTest extends FlowTestSupport {
             if (t.path("id").asString().equals(id)) return t;
         }
         throw new AssertionError("no task " + id);
+    }
+
+    /** Today on the app's clock, asked each time: a run that crosses midnight still agrees with the server. */
+    private static LocalDate today() {
+        return com.pointregister.utils.AppTime.today();
     }
 }

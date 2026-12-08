@@ -40,6 +40,8 @@ import java.util.*;
 public class AgricultureService {
     public static final int MAX_ROWS = 5000;
     private static final String SECTOR = "AGRICULTURE";
+    /** The customer of a machine's booking for the farm's own work. */
+    public static final String OWN_USE = "Own use";
     private static final String FIELDS = "(SELECT c.id FROM asset_category c JOIN asset_category top ON c.path <@ top.path"
             + " WHERE top.sector_code = 'AGRICULTURE' AND top.code = 'LAND_FIELDS' AND top.deleted_at IS NULL)";
     private static final String MACHINES = "(SELECT c.id FROM asset_category c JOIN asset_category top ON c.path <@ top.path"
@@ -78,7 +80,7 @@ public class AgricultureService {
     }
 
     public record SeasonChange(Long version, Season.Status status, LocalDate plantOn, LocalDate harvestOn, LocalDate plantedOn, LocalDate harvestedOn,
-                               BigDecimal expectedYieldT, BigDecimal actualYieldT, String note) {
+                               BigDecimal expectedYieldT, BigDecimal actualYieldT, String note, Boolean clearExpectedYield) {
     }
 
     public record TaskIn(SeasonTask.Task task, LocalDate plannedOn, Integer days, UUID machineId, String partner, BigDecimal ratePerDay, String note) {
@@ -125,10 +127,6 @@ public class AgricultureService {
         require("SEASONAL_PLANS", "Seasonal plans");
         Map<String, Object> p = new HashMap<>();
         StringBuilder w = new StringBuilder(scope(branchId, p));
-        if (status != null) {
-            w.append(" AND s.status = :status");
-            p.put("status", status.name());
-        }
         if (year != null) {
             w.append(" AND (EXTRACT(YEAR FROM s.plant_on) = :year OR EXTRACT(YEAR FROM s.harvest_on) = :year)");
             p.put("year", year);
@@ -137,12 +135,14 @@ public class AgricultureService {
             w.append(" AND s.field_id = :field");
             p.put("field", fieldId);
         }
-        List<SeasonView> list = seasonViews(w.toString(), p);
+        // the counts by status are of every status (the other filters kept), so a list of one status still shows them all
+        List<SeasonView> all = seasonViews(w.toString(), p);
         Map<Season.Status, Integer> byStatus = new EnumMap<>(Season.Status.class);
+        all.forEach(s -> byStatus.merge(s.status(), 1, Integer::sum));
+        List<SeasonView> list = status == null ? all : all.stream().filter(s -> s.status() == status).toList();
         Map<AgricultureRules.SeasonFlag, Integer> flagged = new EnumMap<>(AgricultureRules.SeasonFlag.class);
         BigDecimal ha = BigDecimal.ZERO, expected = BigDecimal.ZERO, actual = BigDecimal.ZERO;
         for (SeasonView s : list) {
-            byStatus.merge(s.status(), 1, Integer::sum);
             s.flags().forEach(f -> flagged.merge(f, 1, Integer::sum));
             if (s.status() != Season.Status.ABANDONED) {
                 ha = ha.add(AgricultureRules.nz(s.areaHectares()));
@@ -205,6 +205,7 @@ public class AgricultureService {
         if (in.harvestOn() != null) s.setHarvestOn(in.harvestOn());
         if (!s.getHarvestOn().isAfter(s.getPlantOn())) throw new ApiError(HttpStatus.BAD_REQUEST, "The harvest comes after the planting.", "DATES_INVALID");
         if (in.expectedYieldT() != null) s.setExpectedYieldT(amount(in.expectedYieldT()));
+        else if (Boolean.TRUE.equals(in.clearExpectedYield())) s.setExpectedYieldT(null);
         if (in.note() != null) s.setNote(AgricultureRules.text(in.note(), 1000, "TEXT_TOO_LONG"));
         if (in.actualYieldT() != null) {
             if (s.getStatus() != Season.Status.HARVESTED && in.status() != Season.Status.HARVESTED) {
@@ -285,7 +286,7 @@ public class AgricultureService {
             AssetLedger.AssetRef m = machine(in.machineId());
             AssetLedger.AssetRef f = ledger.reachable(s.getFieldId());
             String purpose = label(in.task().name()) + ": " + f.name() + " (" + s.getName() + ")";
-            BookingService.BookingView b = bookings.create(new BookingService.NewBooking(null, partner != null ? partner : "Own use", null, null,
+            BookingService.BookingView b = bookings.create(new BookingService.NewBooking(null, partner != null ? partner : OWN_USE, null, null,
                     purpose, m.branchId(), start(in.plannedOn()), end(in.plannedOn(), days),
                     List.of(new BookingService.ItemIn(m.id(), partner != null && rate != null ? rate : BigDecimal.ZERO)), BigDecimal.ZERO, null,
                     t.getNote(), true));
@@ -387,13 +388,13 @@ public class AgricultureService {
         Map<UUID, List<Object[]>> uses = new HashMap<>();
         cs.sql("""
                         SELECT i.asset_id AS asset, k.id AS booking, k.number AS number, k.starts_at AS starts, k.ends_at AS ends,
-                               COALESCE(k.customer_name, 'Own use') AS customer, k.purpose AS purpose, i.amount AS amount, k.status AS status
+                               COALESCE(k.customer_name, :own) AS customer, k.purpose AS purpose, i.amount AS amount, k.status AS status
                         FROM booking_item i JOIN booking k ON k.id = i.booking_id
                         WHERE i.asset_id IN (:ids) AND i.deleted_at IS NULL AND k.deleted_at IS NULL
                           AND k.status IN ('CONFIRMED', 'CHECKED_OUT', 'RETURNED')
                           AND (k.ends_at >= :from AND k.starts_at < :to OR k.starts_at >= :now)
                         ORDER BY k.starts_at""")
-                .param("ids", ids).param("from", start(f)).param("to", start(u.plusDays(1))).param("now", AppTime.now())
+                .param("ids", ids).param("own", OWN_USE).param("from", start(f)).param("to", start(u.plusDays(1))).param("now", AppTime.now())
                 .list(r -> uses.computeIfAbsent((UUID) r.get(0), k -> new ArrayList<>())
                         .add(new Object[]{r.get(1), r.getString(2), offset(r.get(3)), offset(r.get(4)), r.getString(5), r.getString(6),
                                 r.get(7), r.getString(8)}));
@@ -418,6 +419,8 @@ public class AgricultureService {
                 count++;
                 booked += d;
                 String who = (String) b[4];
+                // the farm's own use is in the machine's bookings and days, not among the partners
+                if (OWN_USE.equalsIgnoreCase(who)) continue;
                 int[] c = mine.computeIfAbsent(who, k -> new int[2]);
                 c[0]++;
                 c[1] += d;

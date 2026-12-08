@@ -40,14 +40,19 @@ public class AssetController {
 
     @GetMapping
     @PreAuthorize("@access.can('ASSET_VIEW')")
-    @Operation(summary = "A page of assets (?page=0&size=25&sort=name,asc&sector=&categoryId=&branchId=&status=&q=)")
+    @Operation(summary = "A page of assets (?page=0&size=25&sort=name,asc&sector=&categoryId=&branchId=&branchOnly=&custodianMembershipId=&noCustodian="
+            + "&status=&q=): branchId is that branch and those below it, or only that branch with branchOnly=true; custodianMembershipId: in that "
+            + "member's custody; noCustodian=true: in no one's custody")
     public ResponseEntity<ApiResponse<PagedResult<AssetService.AssetView>>> list(
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size,
             @RequestParam(required = false) @Nullable String sort, @RequestParam(required = false) @Nullable String sector,
             @RequestParam(required = false) @Nullable UUID categoryId, @RequestParam(required = false) @Nullable UUID branchId,
-            @RequestParam(required = false) Asset.@Nullable Status status, @RequestParam(required = false) @Nullable String q) {
+            @RequestParam(required = false) Asset.@Nullable Status status, @RequestParam(required = false) @Nullable String q,
+            @RequestParam(required = false) @Nullable Boolean branchOnly, @RequestParam(required = false) @Nullable UUID custodianMembershipId,
+            @RequestParam(required = false) @Nullable Boolean noCustodian) {
         return ResponseEntity.ok(ApiResponse.success("Assets retrieved successfully", HttpStatus.OK,
-                assets.list(pageable(page, size, sort), sector, categoryId, branchId, status, q)));
+                assets.list(pageable(page, size, sort), sector, categoryId, branchId, status, q,
+                        new AssetService.ListFilter(Boolean.TRUE.equals(branchOnly), custodianMembershipId, Boolean.TRUE.equals(noCustodian)))));
     }
 
     @GetMapping("/summary")
