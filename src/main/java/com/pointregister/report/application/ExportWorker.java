@@ -206,7 +206,7 @@ class ExportWorker {
         ExportCsv.row(out, List.of("membership_id", "full_name", "email", "role_code", "status", "branch_scope", "home_branch_id", "joined_at"));
         List<Row> rows = read.execute(s -> cs.sql("""
                         SELECT m.id, u.full_name, u.email::text AS email, m.role_code, m.status, m.branch_scope, m.home_branch_id, m.joined_at
-                        FROM membership m JOIN app_user u ON u.id = m.user_id WHERE m.organisation_id = :org ORDER BY m.id""")
+                        FROM membership m JOIN app_user u ON u.id = m.user_id WHERE m.organisation_id = :org AND NOT m.service ORDER BY m.id""")
                 .param("org", org)
                 .list(r -> r));
         for (Row r : rows == null ? List.<Row>of() : rows) {

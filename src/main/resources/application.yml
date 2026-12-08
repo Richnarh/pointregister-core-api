@@ -220,6 +220,8 @@ public:
       - /sectors/*
       # the price list, on the public pricing page
       - /prices
+      # the integration contract (API keys' routes, with their scopes)
+      - /developer/openapi.json
       - /actuator/health
       - /v3/api-docs/**
       - /swagger-ui/**

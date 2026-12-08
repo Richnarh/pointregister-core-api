@@ -432,7 +432,7 @@ public class ClearanceService {
     /** The member: home branch, name, status, email; 404 {@code MEMBER_NOT_FOUND} when none or the home branch is out of reach. */
     private Row member(UUID membershipId) {
         List<Row> rows = membershipId == null ? List.of() : cs.sql("SELECT m.home_branch_id, COALESCE(NULLIF(btrim(u.full_name), ''), u.email::text),"
-                        + " m.status, u.email::text FROM membership m JOIN app_user u ON u.id = m.user_id WHERE m.id = :id AND m.deleted_at IS NULL")
+                        + " m.status, u.email::text FROM membership m JOIN app_user u ON u.id = m.user_id WHERE m.id = :id AND m.deleted_at IS NULL AND NOT m.service")
                 .param("id", membershipId).list(r -> r);
         if (rows.isEmpty() || !scope.reaches((UUID) rows.getFirst().get(0), null)) {
             throw new ApiError(HttpStatus.NOT_FOUND, "Member not found", "MEMBER_NOT_FOUND");

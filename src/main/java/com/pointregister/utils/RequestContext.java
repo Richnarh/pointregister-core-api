@@ -29,15 +29,23 @@ import java.util.UUID;
  * @param support        set for a support session (a platform admin under a support grant), else null
  * @param sessionId      the sign-in session (refresh-token family) the token belongs to (token {@code sid}); null for
  *                       tokens without one (support, enrol-only, or issued before sessions were named)
+ * @param apiKey         set when the request came with an API key: the key's service member is then the user and
+ *                       membership, and {@code authTime} is null (a key never passes a recent sign-in check)
  */
 public record RequestContext(UUID userId, UUID organisationId, UUID membershipId, String role,
                              List<String> amr, Instant authTime, boolean enrolOnly, Instant issuedAt, Support support,
-                             UUID sessionId) {
+                             UUID sessionId, ApiKey apiKey) {
+
+    /** A person's context (no API key). */
+    public RequestContext(UUID userId, UUID organisationId, UUID membershipId, String role, List<String> amr, Instant authTime,
+                          boolean enrolOnly, Instant issuedAt, Support support, UUID sessionId) {
+        this(userId, organisationId, membershipId, role, amr, authTime, enrolOnly, issuedAt, support, sessionId, null);
+    }
 
     /** A context without a named session. */
     public RequestContext(UUID userId, UUID organisationId, UUID membershipId, String role, List<String> amr, Instant authTime,
                           boolean enrolOnly, Instant issuedAt, Support support) {
-        this(userId, organisationId, membershipId, role, amr, authTime, enrolOnly, issuedAt, support, null);
+        this(userId, organisationId, membershipId, role, amr, authTime, enrolOnly, issuedAt, support, null, null);
     }
 
     /**
@@ -49,6 +57,17 @@ public record RequestContext(UUID userId, UUID organisationId, UUID membershipId
 
     public boolean isSupport() {
         return support != null;
+    }
+
+    /** The API key a request came with: its id, its prefix (named in the audit log) and its scopes. */
+    public record ApiKey(UUID id, String prefix, List<String> scopes) {
+        public ApiKey {
+            scopes = scopes == null ? List.of() : List.copyOf(scopes);
+        }
+    }
+
+    public boolean isApiKey() {
+        return apiKey != null;
     }
 
     public RequestContext {

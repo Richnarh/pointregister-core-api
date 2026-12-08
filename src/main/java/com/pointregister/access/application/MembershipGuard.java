@@ -45,6 +45,22 @@ public class MembershipGuard {
         return live == null || live == 0 ? SUPPORT_ENDED : null;
     }
 
+    /**
+     * An API key's service membership must still be active and a service membership, with the role the key was read
+     * with, and the organisation not suspended. Two-factor policy and sign-in sessions do not apply to keys.
+     */
+    private String keyDenial(RequestContext ctx) {
+        Membership membership = cs.findById(Membership.class, ctx.membershipId()).orElse(null);
+        if (membership == null || !membership.isActive() || !membership.isService()
+                || !membership.getUserId().equals(ctx.userId()) || !membership.getRoleCode().equals(ctx.role())) {
+            return ACCESS_REVOKED;
+        }
+        Organisation organisation = cs.findById(Organisation.class, ctx.organisationId()).orElse(null);
+        if (organisation == null) return ACCESS_REVOKED;
+        if (organisation.getStatus() == Organisation.Status.SUSPENDED) return ORGANISATION_SUSPENDED;
+        return null;
+    }
+
     private final CrudService cs;
 
     public MembershipGuard(CrudService cs) {
@@ -55,6 +71,7 @@ public class MembershipGuard {
     @Transactional(readOnly = true, noRollbackFor = com.pointregister.exception.ApiError.class)
     public String denialFor(RequestContext ctx) {
         if (ctx.isSupport()) return supportDenial(ctx);
+        if (ctx.isApiKey()) return keyDenial(ctx);
         Membership membership = cs.findById(Membership.class, ctx.membershipId()).orElse(null);
         if (membership == null || !membership.isActive() || !membership.getUserId().equals(ctx.userId())) {
             return ACCESS_REVOKED;

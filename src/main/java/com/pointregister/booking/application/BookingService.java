@@ -563,7 +563,7 @@ public class BookingService {
             b.setThirdPartyId(thirdPartyId);
         }
         if (memberId != null) {
-            Long n = cs.sql("SELECT count(*) FROM membership WHERE id = :id AND organisation_id = :org AND status = 'ACTIVE'")
+            Long n = cs.sql("SELECT count(*) FROM membership WHERE id = :id AND organisation_id = :org AND status = 'ACTIVE' AND NOT service")
                     .param("id", memberId).param("org", CurrentUser.organisationId()).scalar(Long.class);
             if (n == null || n == 0) throw new ApiError(HttpStatus.NOT_FOUND, "Member not found", "MEMBER_NOT_FOUND");
             b.setMemberId(memberId);

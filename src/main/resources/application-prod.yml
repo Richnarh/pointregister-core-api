@@ -16,8 +16,11 @@ auth:
     key-id: ${JWT_KEY_ID}
 
 springdoc:
+  # built only for GET /developer/openapi.json (the API-key routes); the full document's path is refused to every
+  # request (JwtAuthenticationFilter answers 404 under /internal)
   api-docs:
-    enabled: false
+    enabled: true
+    path: /internal/openapi
   swagger-ui:
     enabled: false
 

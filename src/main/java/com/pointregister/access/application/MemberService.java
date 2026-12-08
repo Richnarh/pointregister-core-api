@@ -38,14 +38,14 @@ public class MemberService {
             FROM membership m
             JOIN app_user u ON u.id = m.user_id
             JOIN branch b ON b.id = m.home_branch_id
-            WHERE m.organisation_id = :org""";
+            WHERE m.organisation_id = :org AND NOT m.service""";
 
     /** The organisation's active members by lower-case email (for imports that name a custodian). */
     public Map<String, UUID> activeByEmail() {
         Map<String, UUID> out = new HashMap<>();
         cs.sql("""
                         SELECT m.id, lower(u.email::text) FROM membership m JOIN app_user u ON u.id = m.user_id
-                        WHERE m.organisation_id = :org AND m.status = 'ACTIVE' """)
+                        WHERE m.organisation_id = :org AND m.status = 'ACTIVE' AND NOT m.service """)
                 .param("org", CurrentUser.organisationId())
                 .list(r -> new Object[]{r.get(0), r.get(1)})
                 .forEach(r -> out.put((String) r[1], (UUID) r[0]));
@@ -130,7 +130,7 @@ public class MemberService {
                         SELECT m.id AS id, COALESCE(NULLIF(btrim(u.full_name), ''), u.email::text) AS name, u.email::text AS email,
                                m.home_branch_id AS home, b.name AS home_name
                         FROM membership m JOIN app_user u ON u.id = m.user_id LEFT JOIN branch b ON b.id = m.home_branch_id
-                        WHERE m.organisation_id = :org AND m.status = 'ACTIVE' AND m.deleted_at IS NULL""" + where + " ORDER BY 2 LIMIT 50")
+                        WHERE m.organisation_id = :org AND m.status = 'ACTIVE' AND m.deleted_at IS NULL AND NOT m.service""" + where + " ORDER BY 2 LIMIT 50")
                 .params(p)
                 .list(r -> new MemberPick((UUID) r.get(0), r.getString(1), r.getString(2), (UUID) r.get(3), r.getString(4)));
     }
@@ -178,7 +178,7 @@ public class MemberService {
     }
 
     public MemberView get(UUID membershipId) {
-        requireInScope(cs.getById(Membership.class, membershipId));
+        requireInScope(person(membershipId));
         Row row = cs.sql(MEMBER_SELECT + " AND m.id = :id")
                 .param("org", CurrentUser.organisationId())
                 .param("id", membershipId)
@@ -190,7 +190,7 @@ public class MemberService {
 
     @Transactional
     public MemberView update(UUID membershipId, UpdateMemberRequest request) {
-        Membership member = cs.getById(Membership.class, membershipId);
+        Membership member = person(membershipId);
         if (member.getStatus() == Membership.Status.REMOVED) {
             throw new ApiError(HttpStatus.NOT_FOUND, "Member not found with id: " + membershipId, "NOT_FOUND");
         }
@@ -256,7 +256,7 @@ public class MemberService {
     /** Takes a member out of the organisation and ends their sessions in it. They can be invited again later. */
     @Transactional
     public void remove(UUID membershipId) {
-        Membership member = cs.getById(Membership.class, membershipId);
+        Membership member = person(membershipId);
         if (member.getStatus() == Membership.Status.REMOVED) return;
         if (member.getId().equals(CurrentUser.membershipId())) throw cannotChangeSelf();
         checkMayManage(member);
@@ -283,7 +283,7 @@ public class MemberService {
         if (!Role.OWNER.equals(current.getRoleCode())) {
             throw new ApiError(HttpStatus.FORBIDDEN, "Only the Owner can hand over ownership.", "FORBIDDEN");
         }
-        Membership target = cs.getById(Membership.class, targetMembershipId);
+        Membership target = person(targetMembershipId);
         if (target.getId().equals(current.getId())) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "Choose another member.", "CANNOT_CHANGE_SELF");
         }
@@ -304,7 +304,121 @@ public class MemberService {
         return get(target.getId());
     }
 
+    // ---- API keys' service members (managed only by ApiKeyService)
+
+    /**
+     * A new API key's service member: the user is the key's service user; role, branches and sectors are checked as
+     * for an invitation (never Owner; only branches and sectors the actor reaches).
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public Membership createService(UUID userId, String roleCode, UUID homeBranchId, Membership.BranchScope branchScope,
+                                    List<UUID> branchIds, Membership.SectorScope sectorScope, List<String> sectorCodes) {
+        String role = rules.checkAssignableRole(roleCode);
+        Membership.BranchScope scope = branchScope == null ? Membership.BranchScope.ALL : branchScope;
+        List<UUID> extras = rules.checkBranches(homeBranchId, scope, branchIds == null ? List.of() : branchIds);
+        Membership.SectorScope sectors = sectorScope == null ? Membership.SectorScope.ALL : sectorScope;
+        List<String> codes = checkSectors(role, sectors, sectorCodes == null ? List.of() : sectorCodes);
+        Membership m = new Membership();
+        m.setUserId(userId);
+        m.setRoleCode(role);
+        m.setHomeBranchId(homeBranchId);
+        m.setBranchScope(scope);
+        m.setService(true);
+        m.setJoinedAt(com.pointregister.utils.AppTime.now());
+        cs.save(m);
+        cs.flush();
+        rules.replaceBranches(m, extras);
+        writeSectors(m, sectors, codes);
+        cs.save(m);
+        cs.flush();
+        return m;
+    }
+
+    /** What a key's service member reaches, for the key's view. */
+    public record ServiceReach(String roleCode, UUID homeBranchId, Membership.BranchScope branchScope, List<UUID> branchIds,
+                               Membership.SectorScope sectorScope, List<String> sectorCodes, Membership.Status status) {
+    }
+
+    public Map<UUID, ServiceReach> serviceReach(Collection<UUID> membershipIds) {
+        Map<UUID, ServiceReach> out = new HashMap<>();
+        if (membershipIds.isEmpty()) return out;
+        Map<UUID, List<UUID>> extras = extrasOf(membershipIds);
+        Map<UUID, List<String>> sectors = sectorsOf(membershipIds);
+        Membership.query(cs.getEm()).whereIn(Membership._id, membershipIds).list().forEach(m -> out.put(m.getId(),
+                new ServiceReach(m.getRoleCode(), m.getHomeBranchId(), m.getBranchScope(), extras.getOrDefault(m.getId(), List.of()),
+                        m.getSectorScope(), sectors.getOrDefault(m.getId(), List.of()), m.getStatus())));
+        return out;
+    }
+
+    /** The service members (of every status) the actor reaches: their branches and sectors within the actor's. */
+    public List<UUID> serviceMembersInScope() {
+        List<Membership> all = Membership.query(cs.getEm()).where(Membership._service, true).list();
+        List<UUID> ids = all.stream().map(Membership::getId).toList();
+        Map<UUID, List<UUID>> extras = extrasOf(ids);
+        Map<UUID, List<String>> sectors = sectorsOf(ids);
+        BranchScope scope = access.scope();
+        SectorScope sectorScope = access.sectorScope();
+        return all.stream()
+                .filter(m -> access.reachesAll(scope, m.getBranchScope(), m.getHomeBranchId(), extras.getOrDefault(m.getId(), List.of())))
+                .filter(m -> sectorScope.reachesAll(m.getSectorScope() == Membership.SectorScope.ALL, sectors.getOrDefault(m.getId(), List.of())))
+                .map(Membership::getId).toList();
+    }
+
+    /** 404 unless the actor reaches everything the service member reaches (as for a member). */
+    public void requireServiceInScope(UUID membershipId) {
+        Membership m = cs.getById(Membership.class, membershipId);
+        requireInScope(m);
+        if (!access.sectorScope().reachesAll(m.getSectorScope() == Membership.SectorScope.ALL,
+                sectorsOf(List.of(membershipId)).getOrDefault(membershipId, List.of()))) {
+            throw new ApiError(HttpStatus.NOT_FOUND, "Not found with id: " + membershipId, "NOT_FOUND");
+        }
+    }
+
+    /** Changes a key's service member: any of role, branches, sectors (null keeps it); checked as {@link #update}. */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public void updateService(UUID membershipId, String roleCode, UUID homeBranchId, Membership.BranchScope branchScope,
+                              List<UUID> branchIds, Membership.SectorScope sectorScope, List<String> sectorCodes) {
+        Membership m = cs.getById(Membership.class, membershipId);
+        if (!m.isService()) throw new ApiError(HttpStatus.NOT_FOUND, "Not found with id: " + membershipId, "NOT_FOUND");
+        if (roleCode != null && !roleCode.equalsIgnoreCase(m.getRoleCode())) {
+            m.setRoleCode(rules.checkAssignableRole(roleCode));
+        }
+        if (homeBranchId != null || branchScope != null || branchIds != null) {
+            UUID home = homeBranchId != null ? homeBranchId : m.getHomeBranchId();
+            Membership.BranchScope scope = branchScope != null ? branchScope : m.getBranchScope();
+            List<UUID> wanted = branchIds != null ? branchIds : rules.extraBranchIds(m.getId());
+            List<UUID> extras = rules.checkBranches(home, scope, wanted);
+            m.setHomeBranchId(home);
+            m.setBranchScope(scope);
+            rules.replaceBranches(m, extras);
+            m.clearHomeReview();
+        }
+        if (sectorScope != null || sectorCodes != null) {
+            setSectors(m, sectorScope != null ? sectorScope : m.getSectorScope(),
+                    sectorCodes != null ? sectorCodes : sectorsOf(List.of(m.getId())).getOrDefault(m.getId(), List.of()));
+        }
+        cs.save(m);
+        cs.flush();
+    }
+
+    /** Takes a key's service member out (the key was revoked): its next request is refused. */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public void removeService(UUID membershipId) {
+        Membership m = cs.getById(Membership.class, membershipId);
+        if (!m.isService()) throw new ApiError(HttpStatus.NOT_FOUND, "Not found with id: " + membershipId, "NOT_FOUND");
+        m.setStatus(Membership.Status.REMOVED);
+        cs.save(m);
+        cs.flush();
+    }
+
     // ---- helpers
+
+    /** A person's membership: an API key's service member answers 404 here (keys are managed under /api-keys). */
+    private Membership person(UUID membershipId) {
+        Membership m = cs.getById(Membership.class, membershipId);
+        if (m.isService()) throw new ApiError(HttpStatus.NOT_FOUND, "Member not found with id: " + membershipId, "NOT_FOUND");
+        return m;
+    }
 
     /** Only an Owner may change an Owner's membership, and only members within the actor's branches. */
     private void checkMayManage(Membership member) {

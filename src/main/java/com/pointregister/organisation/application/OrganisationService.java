@@ -70,7 +70,7 @@ public class OrganisationService {
                         SELECT (CASE WHEN u.notification_email_verified_at IS NOT NULL THEN u.notification_email ELSE u.email END)::text,
                                u.full_name, m.role_code
                         FROM membership m JOIN app_user u ON u.id = m.user_id
-                        WHERE m.organisation_id = :org AND m.status = 'ACTIVE' AND NOT u.mfa_enabled""")
+                        WHERE m.organisation_id = :org AND m.status = 'ACTIVE' AND NOT u.mfa_enabled AND NOT m.service""")
                 .setParameter("org", organisation.getId())
                 .getResultList();
         for (Object[] row : affected) {

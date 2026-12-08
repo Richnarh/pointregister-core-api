@@ -256,6 +256,9 @@ class CrossTenantApiTest {
         idsOfB.put("billing/sectorCode", "NOT_A_SECTOR");
         idsOfB.put("billing/reference", UUID.randomUUID().toString());
         idsOfB.put("construction/id", UUID.randomUUID().toString());
+        // B's API key (B signed in just now, as creating a key needs)
+        idsOfB.put("api-keys/id", api.post("/api-keys", tokenB, Map.of("name", "Bravo reporting", "roleCode", "VIEWER",
+                "scopes", List.of("register:read"))).data().path("apiKey").path("id").asString());
         idsOfB.put("biological-groups/id", api.post("/biological-groups", tokenB, Map.of("code", "BR-FLOCK", "name", "Bravo flock",
                 "kind", "POULTRY", "branchId", headB)).data().path("id").asString());
         assertThat(secret).isNotBlank();

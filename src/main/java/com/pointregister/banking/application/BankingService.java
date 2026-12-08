@@ -224,7 +224,7 @@ public class BankingService {
         UUID device = null;
         if (in.assetId() != null) device = ledger.reachable(in.assetId()).id();
         if (in.membershipId() != null) {
-            Long member = cs.sql("SELECT count(*) FROM membership WHERE id = :id AND deleted_at IS NULL AND status = 'ACTIVE'")
+            Long member = cs.sql("SELECT count(*) FROM membership WHERE id = :id AND deleted_at IS NULL AND status = 'ACTIVE' AND NOT service")
                     .param("id", in.membershipId()).scalar(Long.class);
             if (member == null || member == 0) throw new ApiError(HttpStatus.NOT_FOUND, "Member not found", "MEMBER_NOT_FOUND");
         }

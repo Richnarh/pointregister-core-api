@@ -44,6 +44,8 @@ public class Auditor implements AuditorAware<String> {
     public static Optional<String> find() {
         RequestContext ctx = RequestContext.find().orElse(null);
         if (ctx != null && ctx.isSupport()) return Optional.of("platform:" + ctx.support().adminEmail());
+        // an API key's changes name the key (its prefix), not its service user's placeholder email
+        if (ctx != null && ctx.isApiKey()) return Optional.of("api-key:" + ctx.apiKey().prefix());
         UUID userId = ctx == null ? null : ctx.userId();
         if (userId == null) return Optional.empty();
         RequestAttributes request = RequestContextHolder.getRequestAttributes();

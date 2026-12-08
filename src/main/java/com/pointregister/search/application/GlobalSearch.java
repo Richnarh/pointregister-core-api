@@ -275,7 +275,7 @@ public class GlobalSearch {
         String sql = """
                 SELECT m.id, u.full_name, u.email::text, m.role_code, m.status
                 FROM membership m JOIN app_user u ON u.id = m.user_id
-                WHERE m.organisation_id = :org AND m.deleted_at IS NULL
+                WHERE m.organisation_id = :org AND m.deleted_at IS NULL AND NOT m.service
                   AND (lower(coalesce(u.full_name, '')) LIKE :like ESCAPE '\\' OR lower(u.email::text) LIKE :prefix ESCAPE '\\')
                 ORDER BY CASE WHEN lower(coalesce(u.full_name, '')) LIKE :prefix ESCAPE '\\' THEN 0 ELSE 1 END,
                          lower(coalesce(u.full_name, u.email::text)), m.id

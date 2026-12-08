@@ -221,7 +221,7 @@ public class FleetService {
         if (Boolean.TRUE.equals(in.clearMember())) {
             d.setMembershipId(null);
         } else if (in.membershipId() != null) {
-            Long member = cs.sql("SELECT count(*) AS n FROM membership WHERE id = :id AND deleted_at IS NULL").param("id", in.membershipId())
+            Long member = cs.sql("SELECT count(*) AS n FROM membership WHERE id = :id AND deleted_at IS NULL AND NOT service").param("id", in.membershipId())
                     .scalar(Long.class);
             if (member == null || member == 0) throw new ApiError(HttpStatus.NOT_FOUND, "Member not found", "MEMBER_NOT_FOUND");
             boolean taken = FleetDriver.query(cs.getEm()).where(FleetDriver._membershipId, in.membershipId()).andWhereIsNull(FleetDriver._deletedAt)

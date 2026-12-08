@@ -106,6 +106,19 @@ public class Membership extends OrganisationRecord {
         this.homeReviewAt = null;
     }
 
+    /** An API key's member: never a person, managed only under /api-keys, left out of member lists and pickers. */
+    public static final String _service = "service";
+    @Column(name = "service", nullable = false, updatable = false)
+    private boolean service;
+
+    public boolean isService() {
+        return service;
+    }
+
+    public void setService(boolean service) {
+        this.service = service;
+    }
+
     public static final String _joinedAt = "joinedAt";
     @Column(name = "joined_at")
     private OffsetDateTime joinedAt;

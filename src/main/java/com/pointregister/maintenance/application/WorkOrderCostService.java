@@ -292,7 +292,9 @@ public class WorkOrderCostService {
     }
 
     private void requireMember(UUID membershipId) {
-        if (membershipId == null || access.memberNames(List.of(membershipId)).isEmpty()) {
+        // an API key's service member has no labour rate
+        if (membershipId == null || access.memberNames(List.of(membershipId)).isEmpty()
+                || Boolean.TRUE.equals(cs.sql("SELECT service FROM membership WHERE id = :id").param("id", membershipId).scalar(Boolean.class))) {
             throw new ApiError(HttpStatus.NOT_FOUND, "Member not found", "MEMBER_NOT_FOUND");
         }
     }

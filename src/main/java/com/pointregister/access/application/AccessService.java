@@ -57,7 +57,7 @@ public class AccessService {
         return cs.sql("""
                         SELECT m.id, u.email::text AS email, u.full_name
                         FROM membership m JOIN app_user u ON u.id = m.user_id
-                        WHERE m.organisation_id = :org AND m.status = 'ACTIVE' AND (m.id IN (:also) OR (m.role_code IN (:roles) AND (m.branch_scope = 'ALL'
+                        WHERE m.organisation_id = :org AND m.status = 'ACTIVE' AND NOT m.service AND (m.id IN (:also) OR (m.role_code IN (:roles) AND (m.branch_scope = 'ALL'
                             OR EXISTS (SELECT 1 FROM branch target JOIN branch own ON own.organisation_id = target.organisation_id
                                        WHERE target.id IN (:branches) AND target.path <@ own.path
                                          AND (own.id = m.home_branch_id
@@ -86,7 +86,7 @@ public class AccessService {
         if (roles != null && roles.isEmpty() || onlyMembers != null && onlyMembers.isEmpty()) return List.of();
         return cs.sql("""
                         SELECT m.id FROM membership m
-                        WHERE m.organisation_id = :org AND m.status = 'ACTIVE' AND (:anyRole OR m.role_code IN (:roles))
+                        WHERE m.organisation_id = :org AND m.status = 'ACTIVE' AND NOT m.service AND (:anyRole OR m.role_code IN (:roles))
                           AND (:anyMember OR m.id IN (:members))
                           AND (m.branch_scope = 'ALL'
                             OR EXISTS (SELECT 1 FROM branch target JOIN branch own ON own.organisation_id = target.organisation_id

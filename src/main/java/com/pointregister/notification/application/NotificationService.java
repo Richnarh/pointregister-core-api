@@ -196,7 +196,7 @@ public class NotificationService {
                         FROM membership m JOIN app_user u ON u.id = m.user_id
                         LEFT JOIN sms_consent c ON c.organisation_id = m.organisation_id AND c.membership_id = m.id
                              AND c.withdrawn_at IS NULL AND c.deleted_at IS NULL
-                        WHERE m.organisation_id = :org AND m.id IN (:ids) AND m.status = 'ACTIVE'""")
+                        WHERE m.organisation_id = :org AND m.id IN (:ids) AND m.status = 'ACTIVE' AND NOT m.service""")
                 .param("org", org).param("ids", members.stream().filter(Objects::nonNull).distinct().toList())
                 .list(r -> new Recipient((UUID) r.get(0), r.getString(1), r.getString(2), r.getString(3)));
     }

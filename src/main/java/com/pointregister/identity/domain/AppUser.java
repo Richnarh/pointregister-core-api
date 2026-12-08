@@ -127,6 +127,18 @@ public class AppUser extends BaseModel {
         this.passwordHash = passwordHash;
     }
 
+    /** An API key's user (status DISABLED, no password): never signs in. */
+    @Column(name = "service", nullable = false, updatable = false)
+    private boolean service;
+
+    public boolean isService() {
+        return service;
+    }
+
+    public void setService(boolean service) {
+        this.service = service;
+    }
+
     public Status getStatus() {
         return status;
     }

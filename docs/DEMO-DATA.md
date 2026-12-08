@@ -456,6 +456,23 @@ Payments of those invoices (Settings, Billing, Payments; each one that went thro
 Online payments need Paystack test keys (`PAYSTACK_SECRET_KEY`, `PAYSTACK_PUBLIC_KEY`); without them checkout answers
 503 and the demo's payments are only on record.
 
+### API keys (Phase 11)
+
+Settings, API keys. Each key acts as its own service member, with a role and scopes:
+
+- **Ridgeview:**
+  - "Power BI reporting": Viewer; register, finance and reports read.
+  - "SAP ERP sync": Asset manager; register and movements write, finance read; 300 requests a minute; only from
+    196.216.0.0/16; expires in a year.
+  - "Old helpdesk connector": Field officer; maintenance write; revoked five weeks ago.
+- **Lakeside Academy:** "School MIS sync": Asset manager; register write and sectors read.
+
+Each key has 30 days of hourly usage and about ten logged requests a day. Most are 200s and 201s, with some 404s and
+422s, one scope refusal (403) and a burst over the rate limit (429) a week ago.
+
+The keys themselves are random and never shown. To call the API, create a key in the app and send it as
+`Authorization: Bearer pr_live_...`.
+
 ### Load-test organisations
 
 `DEMO_LOAD_ORGS` organisations (3 by default) named after made-up Ghanaian businesses with "(Load test)", each with
