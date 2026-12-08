@@ -202,6 +202,9 @@ public final class ReportLayouts {
     /** The NGO pack: the assets of a project handover certificate. */
     public static final Layout NGO_HANDOVER_ITEMS = portrait("ngo_handover_items", t("#", 5), t("Code", 17), t("Asset", 38), t("Serial number", 22),
             t("Condition", 18));
+    /** The General Business pack: the assets of a leaver's clearance certificate. */
+    public static final Layout BIZ_CLEARANCE_ITEMS = portrait("biz_clearance_items", t("#", 5), t("Code", 16), t("Asset", 33), t("Outcome", 22),
+            t("Condition", 12), t("Charge", 12));
 
     private ReportLayouts() {
     }

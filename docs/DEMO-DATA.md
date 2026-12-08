@@ -93,6 +93,8 @@ Their emails are verified and none has two-factor sign-in, so they sign in at on
 | `kumasi.officer@ridgeview.test` | Kofi Adjei | Field officer | Kumasi Campus and Kumasi Annex only |
 | `tema.storekeeper@ridgeview.test` | Kojo Frimpong | Field officer | Tema Depot only |
 | `teacher@ridgeview.test` | Abena Owusu-Ansah | Viewer | Kumasi branches, Education sector only |
+| `sales.officer@ridgeview.test` | Akua Sarpong | Field officer | Takoradi Office only |
+| `leaver.it@ridgeview.test`, `leaver.sales@`, `leaver.driver@`, `leaver.contract@` | Selorm Kpodo, Nana Yeboah, Ato Quansah, Esi Nyarko | Field officers (Esi: viewer) | their home branch only (the leavers of the General Business pack) |
 
 ## What is in it
 
@@ -207,6 +209,32 @@ Their emails are verified and none has two-factor sign-in, so they sign in at on
   (`owner@harbourline.test`, `admin@`, `manager@`, `finance@`, `port.officer@`; the same password) has two port
   offices and 100 assets. Ridgeview sold it two items (completed: scanned out and in), handed over two more (in
   transit), has a draft to it, and has a donation from Harbourline waiting to be accepted.
+
+- **General Business pack (Phase 9):**
+  - **Store stock:** 14 Lenovo laptops and 10 Samsung phones at the head office, 6 mesh chairs and 4 cordless drills at
+    Tema, in store for staff requests.
+  - **Equipment requests:** 24 from staff at every branch (`sales.officer@` and `teacher@` included):
+    - submitted, some past the day they were needed;
+    - approved, one partly issued (2 of 3 laptops);
+    - ordered, with the day expected;
+    - fulfilled from the store stock (issued to the requester);
+    - declined with a reason, and cancelled.
+  - **Insurance:** seven policies:
+    - all risks on the office assets (renewal due in two months);
+    - last year's motor policy on the Tema pickups, expired and renewed (the renewal ends within a month);
+    - fire and perils on the Tema depot;
+    - electronic equipment on the new laptops, starting in ten days;
+    - goods in transit, due for renewal with no assets;
+    - a cancelled burglary cover.
+
+    Seven claims: settled (with the excess off), approved, under assessment, rejected, withdrawn and just lodged.
+    Most Education assets have no cover, so the uncovered list has plenty in it.
+  - **Leaver clearance:**
+    - Nana Yeboah: cleared two months ago, everything returned, with its certificate;
+    - Selorm Kpodo: leaving on Friday, with a laptop returned, a laptop handed to Akua Sarpong, a phone lost and
+      charged GHS 1,200, and a phone still out;
+    - Ato Quansah: past his last day with nothing settled yet;
+    - Esi Nyarko: cancelled (contract extended).
 
 ### Sector pack pilots (Phase 9)
 

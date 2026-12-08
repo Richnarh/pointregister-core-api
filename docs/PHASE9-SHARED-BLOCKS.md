@@ -7,8 +7,10 @@ Each block is generic, and a sector switches it on through its features (`Sector
 feature when one of its sectors in use (trial or active), released to it, lists it.
 
 - **Keys:** MAP, INSPECTIONS, BOOKINGS, THIRD_PARTY_SITES and BIOLOGICAL_ASSETS.
-- **Education** (V58) lists MAP, INSPECTIONS, BOOKINGS and BIOLOGICAL_ASSETS.
-- **General Business** lists MAP, INSPECTIONS, BOOKINGS and THIRD_PARTY_SITES.
+- **Education** (V58) lists MAP, INSPECTIONS, BOOKINGS and BIOLOGICAL_ASSETS; its pack (V83, template v2) adds PUPIL_LOANS,
+  TERM_RETURNS and FUNDING_REPORT.
+- **General Business** (V58) lists MAP, INSPECTIONS, BOOKINGS and THIRD_PARTY_SITES; its pack (V84) adds
+  EQUIPMENT_REQUESTS, INSURANCE and LEAVER_CLEARANCE.
 - **When a feature is off,** each block's create and list entry points answer 404 `FEATURE_NOT_ENABLED`:
   - map: GET /map, features list and create, set position;
   - inspections: checklists list and create, begin, list;

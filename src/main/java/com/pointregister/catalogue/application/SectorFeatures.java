@@ -53,7 +53,9 @@ public class SectorFeatures {
             // Education
             "PUPIL_LOANS", "TERM_RETURNS", "FUNDING_REPORT",
             // Telecom and ICT Infrastructure
-            "RACK_POSITIONS", "CUSTOMER_EQUIPMENT", "END_OF_LIFE");
+            "RACK_POSITIONS", "CUSTOMER_EQUIPMENT", "END_OF_LIFE",
+            // General Business
+            "EQUIPMENT_REQUESTS", "INSURANCE", "LEAVER_CLEARANCE");
 
     private final CrudService cs;
 

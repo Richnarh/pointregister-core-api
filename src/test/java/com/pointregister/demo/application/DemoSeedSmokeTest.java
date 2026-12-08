@@ -120,6 +120,21 @@ class DemoSeedSmokeTest {
         assertThat(made.get("completed handovers")).as("the NGO pilot's handovers done").isPositive();
         assertThat(made.get("draft handovers")).as("the NGO pilot's handovers in draft").isPositive();
         assertThat(made.get("lowbed moves")).as("the Mining pilot's moves between pits").isPositive();
+        assertThat(made.get("edu_term")).as("the Education pilot's terms").isGreaterThanOrEqualTo(3);
+        assertThat(made.get("edu_pupil")).as("the Education pilot's pupils").isGreaterThanOrEqualTo(120);
+        assertThat(made.get("edu_loan")).as("the Education pilot's loans").isPositive();
+        assertThat(made.get("edu_charge")).as("the Education pilot's charges").isPositive();
+        assertThat(made.get("biz_request")).as("Ridgeview's equipment requests").isGreaterThan(20);
+        assertThat(made.get("fulfilled requests")).as("Ridgeview's requests fulfilled from the store").isPositive();
+        assertThat(made.get("biz_request_issue")).as("Ridgeview's assets issued on requests").isPositive();
+        assertThat(made.get("biz_policy")).as("Ridgeview's insurance policies").isGreaterThanOrEqualTo(7);
+        assertThat(made.get("renewed policies")).as("Ridgeview's policy renewals").isPositive();
+        assertThat(made.get("biz_policy_asset")).as("Ridgeview's insured assets").isGreaterThan(20);
+        assertThat(made.get("settled claims")).as("Ridgeview's settled claims").isPositive();
+        assertThat(made.get("biz_claim")).as("Ridgeview's insurance claims").isGreaterThanOrEqualTo(6);
+        assertThat(made.get("cleared leavers")).as("Ridgeview's cleared leavers").isPositive();
+        assertThat(made.get("open clearances")).as("Ridgeview's open clearances").isPositive();
+        assertThat(made.get("lost on clearance")).as("Ridgeview's assets lost by a leaver").isPositive();
     }
 
     @Test
@@ -156,7 +171,12 @@ class DemoSeedSmokeTest {
                     "rental hires out:booking k WHERE k.status = 'CHECKED_OUT' AND EXISTS (SELECT 1 FROM rnt_return r WHERE r.organisation_id = k.organisation_id)",
                     "donor", "donor_grant", "donor_grant_asset",
                     "approved donor approvals:donor_approval WHERE status = 'APPROVED'", "awaited donor approvals:donor_approval WHERE status = 'REQUESTED'",
-                    "completed handovers:project_handover WHERE status = 'COMPLETED'", "draft handovers:project_handover WHERE status = 'DRAFT'"}) {
+                    "completed handovers:project_handover WHERE status = 'COMPLETED'", "draft handovers:project_handover WHERE status = 'DRAFT'",
+                    "edu_term", "edu_pupil", "edu_loan", "edu_charge",
+                    "biz_request", "fulfilled requests:biz_request WHERE status = 'FULFILLED'", "biz_request_issue", "biz_policy",
+                    "renewed policies:biz_policy WHERE renewed_from_id IS NOT NULL", "biz_policy_asset", "biz_claim",
+                    "settled claims:biz_claim WHERE status = 'SETTLED'", "cleared leavers:biz_clearance WHERE status = 'CLEARED'",
+                    "open clearances:biz_clearance WHERE status = 'OPEN'", "lost on clearance:biz_clearance_item WHERE outcome = 'LOST'"}) {
                 String[] k = table.split(":");
                 String name = k.length == 2 ? k[1] : k[0];
                 try (ResultSet r = s.executeQuery("SELECT count(*) FROM " + name)) {

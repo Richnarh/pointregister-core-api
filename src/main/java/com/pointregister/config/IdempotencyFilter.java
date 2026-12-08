@@ -45,7 +45,7 @@ public class IdempotencyFilter extends OncePerRequestFilter {
      * (recovery codes, authenticator keys, tokens) must never be listed. Add new create endpoints here.
      */
     static final java.util.Set<String> CREATE_ENDPOINTS = java.util.Set.of("/branches", "/invitations", "/organisation/verification",
-            "/organisation/sectors", "/categories", "/fields", "/fleet/drivers", "/fleet/fuel", "/fleet/trips", "/fleet/accidents", "/real-estate/leases", "/real-estate/documents", "/manufacturing/cycles", "/banking/data-wipes", "/public-sector/embossing-checks", "/public-sector/board-surveys", "/land/documents", "/religious/donations/letters", "/religious/postings", "/religious/resolutions", "/agriculture/seasons", "/telecom/cpe", "/hospitality/rooms", "/hospitality/damage", "/hospitality/par-stock/entries", "/energy/certificates", "/energy/hse/rounds", "/energy/hse/actions", "/ngo/donors", "/ngo/grants", "/ngo/donor-approvals", "/ngo/handovers", "/retail/volumes", "/retail/recovery/requests", "/rental/charges", "/education/pupils", "/education/loans", "/education/loans/class", "/education/terms", "/education/charges",
+            "/organisation/sectors", "/categories", "/fields", "/fleet/drivers", "/fleet/fuel", "/fleet/trips", "/fleet/accidents", "/real-estate/leases", "/real-estate/documents", "/manufacturing/cycles", "/banking/data-wipes", "/public-sector/embossing-checks", "/public-sector/board-surveys", "/land/documents", "/religious/donations/letters", "/religious/postings", "/religious/resolutions", "/agriculture/seasons", "/telecom/cpe", "/hospitality/rooms", "/hospitality/damage", "/hospitality/par-stock/entries", "/energy/certificates", "/energy/hse/rounds", "/energy/hse/actions", "/ngo/donors", "/ngo/grants", "/ngo/donor-approvals", "/ngo/handovers", "/retail/volumes", "/retail/recovery/requests", "/rental/charges", "/education/pupils", "/education/loans", "/education/loans/class", "/education/terms", "/education/charges", "/business/requests", "/business/policies", "/business/claims", "/business/clearances",
             "/locations", "/assets", "/imports",
             "/media", "/saved-views", "/evidence-rules", "/approval-rules", "/asset-exits", "/movements", "/third-parties", "/stocktakes",
             "/org-transfers", "/maintenance-plans", "/work-orders", "/fault-requests", "/stores", "/parts", "/part-movements", "/service-contracts", "/organisation/reminder-rules", "/disposals", "/store-counts", "/map/features", "/inspection-templates", "/inspections", "/bookings", "/sites", "/biological-groups",
@@ -62,7 +62,8 @@ public class IdempotencyFilter extends OncePerRequestFilter {
             java.util.regex.Pattern.compile("^/agriculture/seasons/[0-9a-fA-F-]{36}/tasks$"),
             java.util.regex.Pattern.compile("^/telecom/racks/[0-9a-fA-F-]{36}/mounts$"),
             java.util.regex.Pattern.compile("^/hospitality/rooms/[0-9a-fA-F-]{36}/checklists$"),
-            java.util.regex.Pattern.compile("^/rental/bookings/[0-9a-fA-F-]{36}/returns$"));
+            java.util.regex.Pattern.compile("^/rental/bookings/[0-9a-fA-F-]{36}/returns$"),
+            java.util.regex.Pattern.compile("^/business/policies/[0-9a-fA-F-]{36}/renew$"));
 
     static boolean creates(String path) {
         return CREATE_ENDPOINTS.contains(path) || CREATE_PATTERNS.stream().anyMatch(p -> p.matcher(path).matches());
