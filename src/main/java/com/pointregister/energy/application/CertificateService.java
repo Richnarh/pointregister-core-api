@@ -68,7 +68,7 @@ public class CertificateService {
     }
 
     /** The current certificates in reach by kind and state. */
-    public record Summary(int current, Map<EnergyRules.CertificateState, Integer> states, List<KindLine> byKind) {
+    public record Summary(boolean truncated, int current, Map<EnergyRules.CertificateState, Integer> states, List<KindLine> byKind) {
     }
 
     /** A certificate, or a renewal of the asset's current one of its kind. {@code title} is needed for OTHER. */
@@ -76,10 +76,16 @@ public class CertificateService {
                            String note) {
     }
 
-    /** Only the values sent change; {@code clearExpiry} empties the expiry. */
+    /**
+     * Only the values sent change (a blank text is left as it is); {@code clearExpiry} empties the expiry, and
+     * {@code clear} names texts to empty: title (not of OTHER), number, issuer, note.
+     */
     public record ChangeIn(Long version, String title, String number, String issuer, LocalDate issuedOn, LocalDate expiresOn, Boolean clearExpiry,
-                           String note) {
+                           String note, List<String> clear) {
     }
+
+    /** The texts {@link ChangeIn#clear()} may empty. */
+    static final Set<String> CLEARABLE = Set.of("title", "number", "issuer", "note");
 
     // ---- reading
 
@@ -112,7 +118,7 @@ public class CertificateService {
             byKind.add(new KindLine(k, EnergyRules.label(k), count(of, EnergyRules.CertificateState.VALID), count(of, EnergyRules.CertificateState.EXPIRING),
                     count(of, EnergyRules.CertificateState.EXPIRED), count(of, EnergyRules.CertificateState.NO_EXPIRY)));
         }
-        return new Summary(all.size(), states, byKind);
+        return new Summary(all.size() >= MAX_ROWS, all.size(), states, byKind);
     }
 
     /** {@code GET /energy/certificates/{id}}. 404 {@code CERTIFICATE_NOT_FOUND}. */
@@ -194,6 +200,13 @@ public class CertificateService {
         String number = EnergyRules.text(in.number(), 60);
         String issuer = EnergyRules.text(in.issuer(), 120);
         String note = EnergyRules.text(in.note(), 1000);
+        Set<String> clear = new HashSet<>(in.clear() == null ? List.of() : in.clear());
+        for (String k : clear) {
+            if (!CLEARABLE.contains(k)) throw new ApiError(HttpStatus.BAD_REQUEST, k + " cannot be cleared.", "CLEAR_NOT_ALLOWED");
+        }
+        if (clear.contains("title") && c.getKind() == ComplianceCertificate.Kind.OTHER) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "Name the certificate.", "TITLE_REQUIRED");
+        }
         ledger.lockCurrent(c.getAssetId());
         cs.getEm().refresh(c, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
         if (in.version() != c.getVersion()) {
@@ -209,6 +222,10 @@ public class CertificateService {
         if (number != null) c.setNumber(number);
         if (issuer != null) c.setIssuer(issuer);
         if (note != null) c.setNote(note);
+        if (clear.contains("title")) c.setTitle(null);
+        if (clear.contains("number")) c.setNumber(null);
+        if (clear.contains("issuer")) c.setIssuer(null);
+        if (clear.contains("note")) c.setNote(null);
         c.setIssuedOn(issued);
         c.setExpiresOn(expires);
         cs.save(c);
@@ -291,7 +308,10 @@ public class CertificateService {
                 + (like == null ? "" : """
                  AND (lower(coalesce(c.number, '')) LIKE :q OR lower(coalesce(c.issuer, '')) LIKE :q OR lower(coalesce(c.title, '')) LIKE :q
                       OR lower(coalesce(a.code, '')) LIKE :q OR lower(a.name) LIKE :q)""")
-                + " ORDER BY c.expires_on NULLS LAST, a.code, c.created_at DESC LIMIT " + MAX_ROWS).param("org", CurrentUser.organisationId());
+                // with the history, the current ones first, then the replaced ones latest first
+                + (history ? " ORDER BY c.replaced_at DESC NULLS FIRST, c.expires_on NULLS LAST, a.code"
+                           : " ORDER BY c.expires_on NULLS LAST, a.code, c.created_at DESC")
+                + " LIMIT " + MAX_ROWS).param("org", CurrentUser.organisationId());
         p.forEach(query::param);
         if (only != null) query.param("only", only);
         if (kind != null) query.param("kind", kind.name());

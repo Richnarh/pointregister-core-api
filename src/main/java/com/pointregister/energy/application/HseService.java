@@ -1,6 +1,7 @@
 package com.pointregister.energy.application;
 
 import com.pointregister.asset.application.AssetLedger;
+import com.pointregister.asset.domain.Asset;
 import com.pointregister.energy.domain.HseAction;
 import com.pointregister.energy.domain.HseRound;
 import com.pointregister.exception.ApiError;
@@ -68,14 +69,16 @@ public class HseService {
                             String note, long version) {
     }
 
-    public record RoundList(Map<EnergyRules.RoundState, Integer> states, List<RoundView> rounds) {
+    /** {@code truncated}: more than 5000 rounds were in reach. */
+    public record RoundList(Map<EnergyRules.RoundState, Integer> states, boolean truncated, List<RoundView> rounds) {
     }
 
     /** One of {@code assetId} or {@code locationId}; {@code name}: the checklist's and the subject's by default; {@code startsOn}: today. */
     public record RoundIn(UUID assetId, UUID locationId, UUID templateId, String name, Integer everyDays, LocalDate startsOn, String note) {
     }
 
-    public record RoundChangeIn(Long version, String name, Integer everyDays, LocalDate startsOn, Boolean active, String note) {
+    /** Only the values sent change; {@code clearNote} empties the note. */
+    public record RoundChangeIn(Long version, String name, Integer everyDays, LocalDate startsOn, Boolean active, String note, Boolean clearNote) {
     }
 
     public record ActionView(UUID id, String number, UUID branchId, String branchName, UUID assetId, UUID locationId, String subjectCode,
@@ -100,8 +103,12 @@ public class HseService {
     public record FromInspectionIn(EnergyRules.Severity severity, UUID ownerMembershipId, String ownerName, LocalDate dueOn) {
     }
 
+    /**
+     * Only the values sent change. A member as owner takes their name unless one is sent; a name alone is an owner who
+     * is not a member. {@code clearOwner} / {@code clearNote} empty them.
+     */
     public record ActionChangeIn(Long version, String title, EnergyRules.Severity severity, UUID ownerMembershipId, String ownerName, LocalDate dueOn,
-                                 Boolean clearOwner, String note) {
+                                 Boolean clearOwner, String note, Boolean clearNote) {
     }
 
     public enum Outcome { DONE, CANCELLED }
@@ -128,7 +135,7 @@ public class HseService {
         Map<EnergyRules.RoundState, Integer> states = new EnumMap<>(EnergyRules.RoundState.class);
         for (EnergyRules.RoundState s : EnergyRules.RoundState.values()) states.put(s, 0);
         all.forEach(r -> states.merge(r.state(), 1, Integer::sum));
-        return new RoundList(states, state == null ? all : all.stream().filter(r -> r.state() == state).toList());
+        return new RoundList(states, all.size() >= MAX_ROWS, state == null ? all : all.stream().filter(r -> r.state() == state).toList());
     }
 
     /** {@code GET /energy/hse/rounds/{id}}. 404 {@code ROUND_NOT_FOUND}. */
@@ -140,7 +147,7 @@ public class HseService {
     /**
      * {@code POST /energy/hse/rounds}. 400 {@code SUBJECT_REQUIRED}, {@code TEMPLATE_REQUIRED}, {@code TEMPLATE_NOT_HSE},
      * {@code TEMPLATE_INACTIVE}, {@code INTERVAL_INVALID}, {@code TEXT_TOO_LONG}; 404 {@code ASSET_NOT_FOUND},
-     * {@code LOCATION_NOT_FOUND}, {@code TEMPLATE_NOT_FOUND}; 409 {@code ROUND_EXISTS}.
+     * {@code LOCATION_NOT_FOUND}, {@code TEMPLATE_NOT_FOUND}; 409 {@code ROUND_EXISTS}, {@code ASSET_NOT_AVAILABLE}.
      */
     @Transactional
     public RoundView createRound(RoundIn in) {
@@ -152,6 +159,9 @@ public class HseService {
         String subject;
         if (in.assetId() != null) {
             AssetLedger.AssetRef a = ledger.reachable(in.assetId());
+            if (a.status() == Asset.Status.DISPOSED || a.status() == Asset.Status.TRANSFERRED_OUT) {
+                throw new ApiError(HttpStatus.CONFLICT, (a.code() == null ? a.name() : a.code()) + " has left the register.", "ASSET_NOT_AVAILABLE");
+            }
             branch = a.branchId();
             subject = a.code() == null ? a.name() : a.code();
         } else {
@@ -208,6 +218,7 @@ public class HseService {
         if (in.startsOn() != null) r.setStartsOn(in.startsOn());
         if (in.active() != null) r.setActive(in.active());
         if (note != null) r.setNote(note);
+        if (Boolean.TRUE.equals(in.clearNote())) r.setNote(null);
         cs.save(r);
         cs.flush();
         return roundView(r.getId());
@@ -237,13 +248,13 @@ public class HseService {
     // ---- actions
 
     /**
-     * {@code GET /energy/hse/actions}: actions in reach, the soonest due first; by state, severity, asset, inspection,
+     * {@code GET /energy/hse/actions}: actions in reach, the soonest due first; by state, severity, asset, location, inspection,
      * search ({@code q}: number, title, owner), branch and sector switcher.
      */
-    public ActionList actions(EnergyRules.ActionState state, EnergyRules.Severity severity, UUID assetId, UUID inspectionId, String q, UUID branchId,
-                              String sector, Pageable pageable) {
+    public ActionList actions(EnergyRules.ActionState state, EnergyRules.Severity severity, UUID assetId, UUID locationId, UUID inspectionId, String q,
+                              UUID branchId, String sector, Pageable pageable) {
         scope.require(FEATURE, "HSE inspections");
-        List<ActionView> all = actionRows(severity, assetId, inspectionId, q, branchId, sector, null);
+        List<ActionView> all = actionRows(severity, assetId, locationId, inspectionId, q, branchId, sector, null);
         Map<EnergyRules.ActionState, Integer> states = new EnumMap<>(EnergyRules.ActionState.class);
         for (EnergyRules.ActionState s : EnergyRules.ActionState.values()) states.put(s, 0);
         all.forEach(a -> states.merge(a.state(), 1, Integer::sum));
@@ -326,7 +337,7 @@ public class HseService {
         String title = EnergyRules.text(in.title(), 200);
         String owner = EnergyRules.text(in.ownerName(), 120);
         String note = EnergyRules.text(in.note(), 1000);
-        if (in.ownerMembershipId() != null) requireMember(in.ownerMembershipId());
+        String memberName = in.ownerMembershipId() == null ? null : memberName(in.ownerMembershipId());
         lock(a, in.version());
         if (a.getStatus() != HseAction.Status.OPEN) throw new ApiError(HttpStatus.CONFLICT, "This action is closed.", "ACTION_CLOSED");
         if (title != null) a.setTitle(title);
@@ -335,10 +346,16 @@ public class HseService {
             a.setOwnerMembershipId(null);
             a.setOwnerName(null);
         }
-        if (in.ownerMembershipId() != null) a.setOwnerMembershipId(in.ownerMembershipId());
-        if (owner != null) a.setOwnerName(owner);
+        if (in.ownerMembershipId() != null) {
+            a.setOwnerMembershipId(in.ownerMembershipId());
+            a.setOwnerName(owner != null ? owner : memberName);
+        } else if (owner != null) {
+            a.setOwnerMembershipId(null);
+            a.setOwnerName(owner);
+        }
         if (in.dueOn() != null) a.setDueOn(in.dueOn());
         if (note != null) a.setNote(note);
+        if (Boolean.TRUE.equals(in.clearNote())) a.setNote(null);
         cs.save(a);
         cs.flush();
         return actionView(a.getId());
@@ -375,7 +392,7 @@ public class HseService {
     public Summary summary(UUID branchId, String sector) {
         scope.require(FEATURE, "HSE inspections");
         List<RoundView> rounds = roundRows(null, branchId, sector, null);
-        List<ActionView> actions = actionRows(null, null, null, null, branchId, sector, null).stream()
+        List<ActionView> actions = actionRows(null, null, null, null, null, branchId, sector, null).stream()
                 .filter(a -> a.state() == EnergyRules.ActionState.OPEN || a.state() == EnergyRules.ActionState.OVERDUE).toList();
         Map<String, Object> p = new HashMap<>();
         String where = scope.scopeOn("i.branch_id", "i.sector_code", true, branchId, sector, p);
@@ -479,13 +496,15 @@ public class HseService {
             FROM hse_action x LEFT JOIN asset a ON a.id = x.asset_id LEFT JOIN location l ON l.id = x.location_id
             JOIN branch b ON b.id = coalesce(a.branch_id, x.branch_id) LEFT JOIN inspection i ON i.id = x.inspection_id""";
 
-    private List<ActionView> actionRows(EnergyRules.Severity severity, UUID assetId, UUID inspectionId, String q, UUID branchId, String sector, UUID only) {
+    private List<ActionView> actionRows(EnergyRules.Severity severity, UUID assetId, UUID locationId, UUID inspectionId, String q, UUID branchId,
+                                        String sector, UUID only) {
         Map<String, Object> p = new HashMap<>();
         String where = only == null ? scope.scopeOn("coalesce(a.branch_id, x.branch_id)", "a.sector_code", true, branchId, sector, p) : " AND x.id = :only";
         String like = q == null || q.isBlank() ? null : "%" + q.strip().toLowerCase(Locale.ROOT) + "%";
         var query = cs.sql(ACTION_SELECT + " WHERE x.organisation_id = :org AND x.deleted_at IS NULL" + where
                 + (severity == null ? "" : " AND x.severity = :severity")
                 + (assetId == null ? "" : " AND x.asset_id = :asset")
+                + (locationId == null ? "" : " AND x.location_id = :location")
                 + (inspectionId == null ? "" : " AND x.inspection_id = :inspection")
                 + (like == null ? "" : " AND (lower(x.number) LIKE :q OR lower(x.title) LIKE :q OR lower(coalesce(x.owner_name, '')) LIKE :q)")
                 + " ORDER BY (x.status = 'OPEN') DESC, x.due_on NULLS LAST, x.number LIMIT " + MAX_ROWS).param("org", CurrentUser.organisationId());
@@ -493,6 +512,7 @@ public class HseService {
         if (only != null) query.param("only", only);
         if (severity != null) query.param("severity", severity.name());
         if (assetId != null) query.param("asset", assetId);
+        if (locationId != null) query.param("location", locationId);
         if (inspectionId != null) query.param("inspection", inspectionId);
         if (like != null) query.param("q", like);
         LocalDate today = AppTime.today();
@@ -508,14 +528,17 @@ public class HseService {
     }
 
     private ActionView actionView(UUID id) {
-        return actionRows(null, null, null, null, null, null, id).getFirst();
+        return actionRows(null, null, null, null, null, null, null, id).getFirst();
     }
 
     private HseAction newAction(UUID branch, UUID asset, UUID location, UUID inspection, String itemKey, String title, EnergyRules.Severity severity,
                                 UUID owner, String ownerName, LocalDate dueOn, String note) {
         EnergyRules.Severity s = severity == null ? EnergyRules.Severity.MEDIUM : severity;
         String name = EnergyRules.text(ownerName, 120);
-        if (owner != null) requireMember(owner);
+        if (owner != null) {
+            String member = memberName(owner);
+            if (name == null) name = member;
+        }
         HseAction a = new HseAction();
         a.setId(JavaUtils.genId());
         a.setOrganisationId(CurrentUser.organisationId());
@@ -552,9 +575,13 @@ public class HseService {
         return every;
     }
 
-    private void requireMember(UUID membershipId) {
-        Long n = cs.sql("SELECT count(*) FROM membership WHERE id = :id AND deleted_at IS NULL").param("id", membershipId).scalar(Long.class);
-        if (n == null || n == 0) throw new ApiError(HttpStatus.NOT_FOUND, "Member not found", "MEMBER_NOT_FOUND");
+    /** The member's name (their email when they have none); 404 {@code MEMBER_NOT_FOUND}. */
+    private String memberName(UUID membershipId) {
+        List<String> names = cs.sql("SELECT coalesce(nullif(btrim(u.full_name), ''), u.email::text) FROM membership m JOIN app_user u ON u.id = m.user_id"
+                + " WHERE m.id = :id AND m.deleted_at IS NULL").param("id", membershipId).list(r -> r.getString(0));
+        if (names.isEmpty()) throw new ApiError(HttpStatus.NOT_FOUND, "Member not found", "MEMBER_NOT_FOUND");
+        String name = names.getFirst();
+        return name == null ? null : name.length() > 120 ? name.substring(0, 120) : name;
     }
 
     /** The round, its branch (and asset) in reach; 404 {@code ROUND_NOT_FOUND} otherwise. */

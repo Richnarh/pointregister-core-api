@@ -27,6 +27,8 @@ import java.util.UUID;
 @NullMarked
 @Tag(name = "Energy")
 public class EnergyController {
+    /** Set when a list or summary stopped at its cap, as the other packs do. */
+    static final String TRUNCATED = "X-Result-Truncated";
     private final CertificateService certificates;
     private final HseService hse;
 
@@ -60,7 +62,8 @@ public class EnergyController {
     @Operation(summary = "The current certificates by kind and state (?branchId=&sector=)")
     public ResponseEntity<ApiResponse<CertificateService.Summary>> certificateSummary(@RequestParam(required = false) @Nullable UUID branchId,
                                                                                      @RequestParam(required = false) @Nullable String sector) {
-        return ResponseEntity.ok(ApiResponse.success("Summary retrieved successfully", HttpStatus.OK, certificates.summary(branchId, sector)));
+        CertificateService.Summary summary = certificates.summary(branchId, sector);
+        return truncated(summary.truncated()).body(ApiResponse.success("Summary retrieved successfully", HttpStatus.OK, summary));
     }
 
     @GetMapping("/energy/certificates/{id}")
@@ -80,7 +83,8 @@ public class EnergyController {
 
     @PatchMapping("/energy/certificates/{id}")
     @PreAuthorize("@access.can('ASSET_EDIT')")
-    @Operation(summary = "Correct a current certificate {version, title?, number?, issuer?, issuedOn?, expiresOn?, clearExpiry?, note?}")
+    @Operation(summary = "Correct a current certificate {version, title?, number?, issuer?, issuedOn?, expiresOn?, clearExpiry?, note?, "
+            + "clear? [title (not of OTHER), number, issuer, note]}")
     public ResponseEntity<ApiResponse<CertificateService.CertificateView>> changeCertificate(@PathVariable UUID id,
                                                                                             @RequestBody CertificateService.ChangeIn request) {
         return ResponseEntity.ok(ApiResponse.success("Certificate updated", HttpStatus.OK, certificates.change(id, request)));
@@ -95,7 +99,8 @@ public class EnergyController {
                                                                    @RequestParam(required = false) @Nullable String q,
                                                                    @RequestParam(required = false) @Nullable UUID branchId,
                                                                    @RequestParam(required = false) @Nullable String sector) {
-        return ResponseEntity.ok(ApiResponse.success("Rounds retrieved successfully", HttpStatus.OK, hse.rounds(state, q, branchId, sector)));
+        HseService.RoundList rounds = hse.rounds(state, q, branchId, sector);
+        return truncated(rounds.truncated()).body(ApiResponse.success("Rounds retrieved successfully", HttpStatus.OK, rounds));
     }
 
     @GetMapping("/energy/hse/rounds/{id}")
@@ -114,7 +119,7 @@ public class EnergyController {
 
     @PatchMapping("/energy/hse/rounds/{id}")
     @PreAuthorize("@access.can('INSPECTION_MANAGE')")
-    @Operation(summary = "Change a round {version, name?, everyDays?, startsOn?, active?, note?}")
+    @Operation(summary = "Change a round {version, name?, everyDays?, startsOn?, active?, note?, clearNote?}")
     public ResponseEntity<ApiResponse<HseService.RoundView>> changeRound(@PathVariable UUID id, @RequestBody HseService.RoundChangeIn request) {
         return ResponseEntity.ok(ApiResponse.success("Round updated", HttpStatus.OK, hse.changeRound(id, request)));
     }
@@ -130,11 +135,12 @@ public class EnergyController {
 
     @GetMapping("/energy/hse/actions")
     @PreAuthorize("@access.can('ASSET_VIEW')")
-    @Operation(summary = "Corrective actions (?state=OPEN|OVERDUE|DONE|CANCELLED&severity=LOW|MEDIUM|HIGH|CRITICAL&assetId=&inspectionId=&q=&branchId=&"
+    @Operation(summary = "Corrective actions (?state=OPEN|OVERDUE|DONE|CANCELLED&severity=LOW|MEDIUM|HIGH|CRITICAL&assetId=&locationId=&inspectionId=&q=&branchId=&"
             + "sector=&page=&size=), open ones first by due date")
     public ResponseEntity<ApiResponse<HseService.ActionList>> actions(@RequestParam(required = false) EnergyRules.@Nullable ActionState state,
                                                                      @RequestParam(required = false) EnergyRules.@Nullable Severity severity,
                                                                      @RequestParam(required = false) @Nullable UUID assetId,
+                                                                     @RequestParam(required = false) @Nullable UUID locationId,
                                                                      @RequestParam(required = false) @Nullable UUID inspectionId,
                                                                      @RequestParam(required = false) @Nullable String q,
                                                                      @RequestParam(required = false) @Nullable UUID branchId,
@@ -142,7 +148,7 @@ public class EnergyController {
                                                                      @RequestParam(defaultValue = "0") int page,
                                                                      @RequestParam(defaultValue = "25") int size) {
         return ResponseEntity.ok(ApiResponse.success("Actions retrieved successfully", HttpStatus.OK,
-                hse.actions(state, severity, assetId, inspectionId, q, branchId, sector, Pagination.pageRequest(page, size, 200))));
+                hse.actions(state, severity, assetId, locationId, inspectionId, q, branchId, sector, Pagination.pageRequest(page, size, 200))));
     }
 
     @GetMapping("/energy/hse/actions/{id}")
@@ -172,7 +178,8 @@ public class EnergyController {
 
     @PatchMapping("/energy/hse/actions/{id}")
     @PreAuthorize("@access.can('INSPECTION_PERFORM')")
-    @Operation(summary = "Change an open action {version, title?, severity?, ownerMembershipId?, ownerName?, clearOwner?, dueOn?, note?}")
+    @Operation(summary = "Change an open action {version, title?, severity?, ownerMembershipId? (takes their name unless one is sent), "
+            + "ownerName? (alone: an owner who is not a member), clearOwner?, dueOn?, note?, clearNote?}")
     public ResponseEntity<ApiResponse<HseService.ActionView>> changeAction(@PathVariable UUID id, @RequestBody HseService.ActionChangeIn request) {
         return ResponseEntity.ok(ApiResponse.success("Action updated", HttpStatus.OK, hse.changeAction(id, request)));
     }
@@ -190,5 +197,11 @@ public class EnergyController {
     public ResponseEntity<ApiResponse<HseService.Summary>> hseSummary(@RequestParam(required = false) @Nullable UUID branchId,
                                                                      @RequestParam(required = false) @Nullable String sector) {
         return ResponseEntity.ok(ApiResponse.success("Summary retrieved successfully", HttpStatus.OK, hse.summary(branchId, sector)));
+    }
+
+    private static ResponseEntity.BodyBuilder truncated(boolean cut) {
+        ResponseEntity.BodyBuilder ok = ResponseEntity.ok();
+        if (cut) ok.header(TRUNCATED, "true");
+        return ok;
     }
 }
