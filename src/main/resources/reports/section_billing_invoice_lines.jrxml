@@ -1,0 +1,73 @@
+<jasperReport name="section_billing_invoice_lines" language="java" pageWidth="539" pageHeight="842" whenNoDataType="NoDataSection" columnWidth="539" leftMargin="0" rightMargin="0" topMargin="0" bottomMargin="0" uuid="601cf7e4-cc3e-37dd-bd4a-182c879ee6a9">
+	<style name="row" mode="Transparent">
+		<conditionalStyle mode="Opaque" backcolor="#F3F6F9">
+			<conditionExpression><![CDATA[$V{REPORT_COUNT} % 2 == 0]]></conditionExpression>
+		</conditionalStyle>
+	</style>
+	<parameter name="H0" class="java.lang.String"/>
+	<parameter name="H1" class="java.lang.String"/>
+	<parameter name="H2" class="java.lang.String"/>
+	<parameter name="H3" class="java.lang.String"/>
+	<parameter name="NOTE" class="java.lang.String"/>
+	<field name="c0" class="java.lang.String"/>
+	<field name="c1" class="java.lang.String"/>
+	<field name="c2" class="java.lang.String"/>
+	<field name="c3" class="java.lang.String"/>
+	<columnHeader height="18">
+		<element kind="textField" uuid="908327f9-a523-3852-9a41-f550ecef58ea" mode="Opaque" x="0" y="0" width="237" height="18" forecolor="#FFFFFF" backcolor="#1F3A5F" fontName="DejaVu Sans" fontSize="7.0" blankWhenNull="true" bold="true" hTextAlign="Left" vTextAlign="Middle">
+			<expression><![CDATA[$P{H0}]]></expression>
+			<box leftPadding="3" rightPadding="3"/>
+		</element>
+		<element kind="textField" uuid="e101f79a-f511-3e74-beec-37f72d09024e" mode="Opaque" x="237" y="0" width="140" height="18" forecolor="#FFFFFF" backcolor="#1F3A5F" fontName="DejaVu Sans" fontSize="7.0" blankWhenNull="true" bold="true" hTextAlign="Left" vTextAlign="Middle">
+			<expression><![CDATA[$P{H1}]]></expression>
+			<box leftPadding="3" rightPadding="3"/>
+		</element>
+		<element kind="textField" uuid="641d86e4-b34f-3526-9ede-fcd9de4a26eb" mode="Opaque" x="377" y="0" width="70" height="18" forecolor="#FFFFFF" backcolor="#1F3A5F" fontName="DejaVu Sans" fontSize="7.0" blankWhenNull="true" bold="true" hTextAlign="Right" vTextAlign="Middle">
+			<expression><![CDATA[$P{H2}]]></expression>
+			<box leftPadding="3" rightPadding="3"/>
+		</element>
+		<element kind="textField" uuid="cef8c166-1ed3-384a-b575-a7c3fce4d130" mode="Opaque" x="447" y="0" width="92" height="18" forecolor="#FFFFFF" backcolor="#1F3A5F" fontName="DejaVu Sans" fontSize="7.0" blankWhenNull="true" bold="true" hTextAlign="Right" vTextAlign="Middle">
+			<expression><![CDATA[$P{H3}]]></expression>
+			<box leftPadding="3" rightPadding="3"/>
+		</element>
+	</columnHeader>
+	<detail>
+		<band height="15">
+			<element kind="textField" uuid="c91e5d72-ecce-308e-b68c-24a96f01f79e" stretchType="ContainerHeight" x="0" y="0" width="237" height="15" forecolor="#222B36" fontName="DejaVu Sans" fontSize="7.5" textAdjust="StretchHeight" blankWhenNull="true" bold="false" hTextAlign="Left" vTextAlign="Middle" style="row">
+				<expression><![CDATA[$F{c0}]]></expression>
+				<box leftPadding="3" rightPadding="3" style="row">
+					<bottomPen lineWidth="0.25" lineColor="#D9E0E8"/>
+				</box>
+			</element>
+			<element kind="textField" uuid="43920e64-596c-3e71-acbc-441c06d00728" stretchType="ContainerHeight" x="237" y="0" width="140" height="15" forecolor="#222B36" fontName="DejaVu Sans" fontSize="7.5" textAdjust="StretchHeight" blankWhenNull="true" bold="false" hTextAlign="Left" vTextAlign="Middle" style="row">
+				<expression><![CDATA[$F{c1}]]></expression>
+				<box leftPadding="3" rightPadding="3" style="row">
+					<bottomPen lineWidth="0.25" lineColor="#D9E0E8"/>
+				</box>
+			</element>
+			<element kind="textField" uuid="eca4fee4-4c69-30c9-9410-7e84c9470efa" stretchType="ContainerHeight" x="377" y="0" width="70" height="15" forecolor="#222B36" fontName="DejaVu Sans" fontSize="7.5" textAdjust="StretchHeight" blankWhenNull="true" bold="false" hTextAlign="Right" vTextAlign="Middle" style="row">
+				<expression><![CDATA[$F{c2}]]></expression>
+				<box leftPadding="3" rightPadding="3" style="row">
+					<bottomPen lineWidth="0.25" lineColor="#D9E0E8"/>
+				</box>
+			</element>
+			<element kind="textField" uuid="37c7dee0-21ed-3d61-8a4f-652455e67cbe" stretchType="ContainerHeight" x="447" y="0" width="92" height="15" forecolor="#222B36" fontName="DejaVu Sans" fontSize="7.5" textAdjust="StretchHeight" blankWhenNull="true" bold="false" hTextAlign="Right" vTextAlign="Middle" style="row">
+				<expression><![CDATA[$F{c3}]]></expression>
+				<box leftPadding="3" rightPadding="3" style="row">
+					<bottomPen lineWidth="0.25" lineColor="#D9E0E8"/>
+				</box>
+			</element>
+		</band>
+	</detail>
+	<summary height="16">
+		<element kind="textField" uuid="b1b78b0e-b9d4-3e46-a6a5-aba00392c2c3" x="0" y="3" width="539" height="13" forecolor="#5F6B7A" fontName="DejaVu Sans" fontSize="7.0" blankWhenNull="true" italic="true" bold="false" vTextAlign="Middle">
+			<printWhenExpression><![CDATA[$P{NOTE} != null]]></printWhenExpression>
+			<expression><![CDATA[$P{NOTE}]]></expression>
+		</element>
+	</summary>
+	<noData height="18">
+		<element kind="staticText" uuid="cf72ae3f-6718-3a19-a403-a4ffd3065d54" x="0" y="2" width="539" height="14" forecolor="#5F6B7A" fontName="DejaVu Sans" fontSize="8.0" italic="true" bold="false" vTextAlign="Middle">
+			<text><![CDATA[Nothing to show.]]></text>
+		</element>
+	</noData>
+</jasperReport>

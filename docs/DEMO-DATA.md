@@ -420,6 +420,28 @@ passed, the tower crane passed with defects and is due again within the month, t
 (it cannot go to another project until it passes), the compressor's pressure test, the generator's electrical test,
 and weekly scaffold inspections, lot B's last one overdue.
 
+### Subscriptions and billing (Phase 10)
+
+Every sector has a price on Starter (GHS 150 a month), Growth (GHS 400) and Enterprise (GHS 1,200); yearly is ten
+months. Three coupons: WELCOME20 (20% off one invoice), PUBLIC15 (15% off Public Sector for three renewals) and
+SCHOOLS100 (GHS 100 off Education every month). The billing history of six pilots was made by the renewal job itself,
+run on each past renewal day:
+
+- **Lakeside Academy** (`owner@education.pilot.test`): Education on Growth and Fleet on Starter, monthly by card, so
+  Fleet gets the 10% second-sector discount (GHS 535.00 a month). Seven renewals paid; the third was paid two days
+  late after a failed charge.
+- **Meridian Civil Works** (`owner@construction.pilot.test`): Construction on its trial, ending in five days.
+- **Coastline Beach Hotel** (`owner@hospitality.pilot.test`): the latest renewal is four days overdue, so Hospitality
+  is in grace.
+- **Kente Events Rentals** (`owner@rental-events.pilot.test`): the latest renewal is twenty days overdue, past the
+  14-day grace, so Rental and Events is read only.
+- **Savannah Water Trust** (`owner@ngo.pilot.test`): pays by bank transfer; last month is paid and this month's invoice
+  is open, due 14 days after it was issued.
+- **Ho Municipal Assembly** (`owner@public-sector.pilot.test`): Public Sector yearly on Enterprise with PUBLIC15; the
+  yearly renewal forty days ago is paid.
+
+The other organisations keep their sectors' trials. Their lines are billed once a trial ends.
+
 ### Load-test organisations
 
 `DEMO_LOAD_ORGS` organisations (3 by default) named after made-up Ghanaian businesses with "(Load test)", each with

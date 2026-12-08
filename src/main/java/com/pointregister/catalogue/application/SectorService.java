@@ -37,13 +37,16 @@ public class SectorService {
     private final OrgCounters counters;
     private final AuditService audit;
     private final org.springframework.beans.factory.ObjectProvider<SectorSetUp> setUps;
+    private final org.springframework.beans.factory.ObjectProvider<SectorEnabled> enabledHooks;
 
     public SectorService(CrudService cs, OrgCounters counters, AuditService audit,
-                         org.springframework.beans.factory.ObjectProvider<SectorSetUp> setUps) {
+                         org.springframework.beans.factory.ObjectProvider<SectorSetUp> setUps,
+                         org.springframework.beans.factory.ObjectProvider<SectorEnabled> enabledHooks) {
         this.cs = cs;
         this.counters = counters;
         this.audit = audit;
         this.setUps = setUps;
+        this.enabledHooks = enabledHooks;
     }
 
     /** A sector as the sign-up screen lists it; {@code monthlyPrice} null when no price is set yet. */
@@ -131,6 +134,30 @@ public class SectorService {
             codes.add(o.getSectorCode());
         }
         return codes;
+    }
+
+    /** A sector the organisation enabled, as billing reads it: its status and trial end. */
+    public record EnabledSector(String sectorCode, OrganisationSector.Status status, java.time.OffsetDateTime trialEndsAt) {
+    }
+
+    /** The organisation's enabled sectors (any status). Works in the system context once the organisation is bound. */
+    public List<EnabledSector> enabled(UUID organisationId) {
+        return OrganisationSector.query(cs.getEm()).where(OrganisationSector._organisationId, organisationId)
+                .andWhereIsNull(OrganisationSector._deletedAt).list().stream()
+                .map(o -> new EnabledSector(o.getSectorCode(), o.getStatus(), o.getTrialEndsAt())).toList();
+    }
+
+    /**
+     * Billing sets a sector's status as its subscription line moves: TRIAL, ACTIVE (paid or in grace), SUSPENDED
+     * (read only: unpaid after the grace) or CANCELLED; the audit listener records the change.
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public void setBillingStatus(UUID organisationId, String sectorCode, OrganisationSector.Status status) {
+        OrganisationSector o = OrganisationSector.query(cs.getEm()).where(OrganisationSector._organisationId, organisationId)
+                .andWhere(OrganisationSector._sectorCode, sectorCode).andWhereIsNull(OrganisationSector._deletedAt).execute();
+        if (o == null || o.getStatus() == status) return;
+        o.setStatus(status);
+        cs.save(o);
     }
 
     /** The codes of the organisation's sectors in use: on trial or active (not suspended or cancelled). */
@@ -222,6 +249,8 @@ public class SectorService {
         changes.put("evidenceRules", extras.evidenceRules().size());
         changes.put("maintenancePlans", extras.maintenancePlans().size());
         audit.record(organisationId, CurrentUser.id(), "SECTOR_ENABLED", "organisation_sector", id, changes);
+        OffsetDateTime trialEnds = trial ? now.plusDays(sector.getTrialDays()) : null;
+        enabledHooks.orderedStream().forEach(h -> h.enabled(organisationId, sector.getCode(), trialEnds));
     }
 
     /** What a copy added: categories, fields and the links between them. */

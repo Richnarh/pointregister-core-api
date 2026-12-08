@@ -206,6 +206,11 @@ public final class ReportLayouts {
     public static final Layout BIZ_CLEARANCE_ITEMS = portrait("biz_clearance_items", t("#", 5), t("Code", 16), t("Asset", 33), t("Outcome", 22),
             t("Condition", 12), t("Charge", 12));
 
+    /** Billing: an invoice's lines and its totals. */
+    public static final Layout BILLING_INVOICE_LINES = portrait("billing_invoice_lines", t("Item", 44), t("Period", 26), n("Discount", 13),
+            n("Amount", 17));
+    public static final Layout BILLING_TOTALS = portrait("billing_totals", t("Item", 70), n("Amount", 30));
+
     private ReportLayouts() {
     }
 

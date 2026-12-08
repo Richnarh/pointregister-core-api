@@ -234,6 +234,14 @@ class DemoOrganisations {
         });
     }
 
+    /** Demo only: runs {@code work} in a transaction bound to the organisation, as a job does (no member signed in). */
+    <T> T inOrganisation(DemoContext d, Supplier<T> work) {
+        return system(() -> {
+            TenantSession.bind(cs.getEm(), d.org, null);
+            return work.get();
+        });
+    }
+
     private static <T> List<T> rows(List<T> list) {
         return list;
     }

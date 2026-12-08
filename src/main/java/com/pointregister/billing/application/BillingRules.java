@@ -1,0 +1,220 @@
+package com.pointregister.billing.application;
+
+import com.pointregister.billing.domain.Subscription;
+import com.pointregister.exception.ApiError;
+import org.springframework.http.HttpStatus;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+
+/**
+ * The billing arithmetic, free of the database: periods, proration, the multi-sector discount, coupons and VAT.
+ * <p>
+ * Order on an invoice: each line's prorated price, then its multi-sector discount, then the coupon (a percent coupon on
+ * each line it covers, an amount coupon on what is left of the invoice), then the taxes on the result, then the
+ * organisation's credit. Every amount is rounded to the pesewa, half up, where it is worked out.
+ */
+public final class BillingRules {
+    /** A trial runs with this tier's limits, whatever tier is chosen for after it. */
+    public static final String TRIAL_TIER = "GROWTH";
+    /** The tier a new line starts on. */
+    public static final String DEFAULT_TIER = "GROWTH";
+    /** The RENEWAL invoice is made this many days before the cycle ends. */
+    public static final int INVOICE_DAYS_AHEAD = 3;
+    /** Bank transfer invoices are due this many days after the cycle starts. */
+    public static final int BANK_TRANSFER_DAYS = 14;
+    /** A failed card charge is tried again this many days after the due date. */
+    public static final List<Integer> RETRY_DAYS = List.of(1, 3, 5);
+    /** Usage at or above this share of a limit is warned about. */
+    public static final int WARN_PERCENT = 90;
+    public static final List<Integer> TRIAL_REMINDER_DAYS = List.of(7, 1);
+
+    private BillingRules() {
+    }
+
+    public static BigDecimal money(BigDecimal v) {
+        return v == null ? BigDecimal.ZERO.setScale(2) : v.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /** The day a cycle that starts on {@code start} ends (the next one's first day). */
+    public static LocalDate periodEnd(LocalDate start, Subscription.Interval interval) {
+        return interval == Subscription.Interval.YEARLY ? start.plusYears(1) : start.plusMonths(1);
+    }
+
+    public static int days(LocalDate from, LocalDate to) {
+        return (int) Math.max(0, ChronoUnit.DAYS.between(from, to));
+    }
+
+    /** The part of a period's price for {@code days} of its {@code periodDays}. */
+    public static BigDecimal prorate(BigDecimal fullPrice, int days, int periodDays) {
+        if (periodDays <= 0) throw new IllegalArgumentException("periodDays");
+        if (days >= periodDays) return money(fullPrice);
+        if (days <= 0) return money(BigDecimal.ZERO);
+        return fullPrice.multiply(BigDecimal.valueOf(days)).divide(BigDecimal.valueOf(periodDays), 2, RoundingMode.HALF_UP);
+    }
+
+    /** The multi-sector discount of the line at {@code rank} (0: the dearest paid line, which pays in full). */
+    public static BigDecimal discountPercent(int rank, List<BigDecimal> steps) {
+        if (rank <= 0 || steps == null || steps.isEmpty()) return BigDecimal.ZERO;
+        return steps.get(Math.min(rank, steps.size()) - 1);
+    }
+
+    public static BigDecimal percentOf(BigDecimal amount, BigDecimal percent) {
+        if (percent == null || percent.signum() == 0) return money(BigDecimal.ZERO);
+        return amount.multiply(percent).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+    }
+
+    /** "10,15,20" → [10, 15, 20]; each 0-100, rising or level. 400 {@code DISCOUNT_STEPS_INVALID}. */
+    public static List<BigDecimal> steps(String text) {
+        if (text == null || text.isBlank()) return List.of();
+        List<BigDecimal> out = new ArrayList<>();
+        try {
+            for (String s : text.split(",")) {
+                BigDecimal v = new BigDecimal(s.strip());
+                if (v.signum() < 0 || v.compareTo(BigDecimal.valueOf(100)) > 0) throw new NumberFormatException();
+                out.add(v.stripTrailingZeros().scale() < 0 ? v.setScale(0) : v.stripTrailingZeros());
+            }
+        } catch (NumberFormatException e) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "Discount steps are percents between 0 and 100, like 10,15,20.", "DISCOUNT_STEPS_INVALID");
+        }
+        if (out.size() > 10) throw new ApiError(HttpStatus.BAD_REQUEST, "At most 10 discount steps.", "DISCOUNT_STEPS_INVALID");
+        return List.copyOf(out);
+    }
+
+    /**
+     * The rank of each paid line for the multi-sector discount: dearest first (by its price for a whole cycle), then
+     * by sector code. Lines not in {@code paid} have no rank.
+     */
+    public static Map<String, Integer> ranks(Map<String, BigDecimal> paidLinePrices) {
+        List<Map.Entry<String, BigDecimal>> list = new ArrayList<>(paidLinePrices.entrySet());
+        list.sort(Comparator.<Map.Entry<String, BigDecimal>, BigDecimal>comparing(Map.Entry::getValue).reversed()
+                .thenComparing(Map.Entry::getKey));
+        Map<String, Integer> out = new HashMap<>();
+        for (int i = 0; i < list.size(); i++) out.put(list.get(i).getKey(), i);
+        return out;
+    }
+
+    /** A coupon as it applies to an invoice. {@code sectors} empty: every line. */
+    public record CouponTerms(String code, BigDecimal percentOff, BigDecimal amountOff, Set<String> sectors) {
+        boolean covers(String sector) {
+            return sectors == null || sectors.isEmpty() || (sector != null && sectors.contains(sector));
+        }
+    }
+
+    public record Tax(String name, BigDecimal rate) {
+    }
+
+    /**
+     * A line to price. {@code fullPrice}: the price of the whole period; {@code credit}: a credit for unused days (its
+     * amount goes negative, and the coupon is not applied to it).
+     */
+    public record LineDraft(UUID itemId, String sectorCode, String tierCode, String description, LocalDate from, LocalDate to,
+                            BigDecimal fullPrice, int days, int periodDays, BigDecimal discountPercent, boolean credit) {
+    }
+
+    public record PricedLine(LineDraft draft, BigDecimal listAmount, BigDecimal prorated, BigDecimal discount, BigDecimal couponDiscount,
+                             BigDecimal amount) {
+    }
+
+    public record TaxLine(String name, BigDecimal rate, BigDecimal amount) {
+    }
+
+    public record Priced(List<PricedLine> lines, BigDecimal subtotal, BigDecimal discountTotal, BigDecimal couponTotal, List<TaxLine> taxes,
+                         BigDecimal taxTotal, BigDecimal total, BigDecimal creditApplied, BigDecimal amountDue) {
+    }
+
+    /** Prices an invoice: lines, discounts, the coupon (may be null), taxes (none when VAT is off), then the credit. */
+    public static Priced price(List<LineDraft> drafts, CouponTerms coupon, List<Tax> taxes, BigDecimal creditBalance) {
+        List<PricedLine> lines = new ArrayList<>();
+        BigDecimal subtotal = BigDecimal.ZERO.setScale(2);
+        BigDecimal discounts = BigDecimal.ZERO.setScale(2);
+        BigDecimal coupons = BigDecimal.ZERO.setScale(2);
+        for (LineDraft d : drafts) {
+            BigDecimal prorated = prorate(d.fullPrice(), d.days(), d.periodDays());
+            BigDecimal discount = percentOf(prorated, d.discountPercent());
+            BigDecimal net = prorated.subtract(discount);
+            BigDecimal couponOff = BigDecimal.ZERO.setScale(2);
+            if (!d.credit() && coupon != null && coupon.percentOff() != null && coupon.covers(d.sectorCode())) {
+                couponOff = percentOf(net, coupon.percentOff());
+            }
+            BigDecimal amount = net.subtract(couponOff);
+            if (d.credit()) {
+                prorated = prorated.negate();
+                discount = discount.negate();
+                amount = amount.negate();
+            }
+            subtotal = subtotal.add(prorated);
+            discounts = discounts.add(discount);
+            coupons = coupons.add(couponOff);
+            lines.add(new PricedLine(d, money(d.fullPrice()), prorated, discount, couponOff, amount));
+        }
+        BigDecimal afterLines = subtotal.subtract(discounts).subtract(coupons);
+        // an amount off comes off the lines of the coupon's sectors only
+        BigDecimal covered = BigDecimal.ZERO;
+        if (coupon != null && coupon.amountOff() != null) {
+            for (PricedLine l : lines) if (!l.draft().credit() && coupon.covers(l.draft().sectorCode())) covered = covered.add(l.amount());
+        }
+        BigDecimal reach = covered.min(afterLines);
+        if (coupon != null && coupon.amountOff() != null && reach.signum() > 0) {
+            BigDecimal off = coupon.amountOff().min(reach);
+            coupons = coupons.add(money(off));
+            afterLines = afterLines.subtract(money(off));
+        }
+        BigDecimal taxable = afterLines.max(BigDecimal.ZERO);
+        List<TaxLine> taxLines = new ArrayList<>();
+        BigDecimal taxTotal = BigDecimal.ZERO.setScale(2);
+        for (Tax t : taxes == null ? List.<Tax>of() : taxes) {
+            BigDecimal a = percentOf(taxable, t.rate());
+            taxLines.add(new TaxLine(t.name(), t.rate(), a));
+            taxTotal = taxTotal.add(a);
+        }
+        BigDecimal total = money(afterLines.add(taxTotal));
+        BigDecimal credit = creditBalance == null ? BigDecimal.ZERO : creditBalance;
+        BigDecimal applied = total.signum() <= 0 ? BigDecimal.ZERO.setScale(2) : money(credit.min(total));
+        BigDecimal due = total.subtract(applied).max(BigDecimal.ZERO);
+        return new Priced(List.copyOf(lines), money(subtotal), money(discounts), money(coupons), List.copyOf(taxLines), money(taxTotal), total,
+                applied, money(due));
+    }
+
+    /**
+     * The day of the next charge after {@code attemptsSoFar} attempts, made {@code today}: the retry day after the due
+     * date, but never today or earlier (a first charge made late spaces its retries from today). Null when spent.
+     */
+    public static LocalDate nextAttempt(LocalDate dueOn, int attemptsSoFar, LocalDate today) {
+        LocalDate next = nextAttempt(dueOn, attemptsSoFar);
+        if (next == null || next.isAfter(today)) return next;
+        int retry = attemptsSoFar - 1;
+        int gap = retry <= 0 ? RETRY_DAYS.getFirst() : RETRY_DAYS.get(retry) - RETRY_DAYS.get(retry - 1);
+        return today.plusDays(gap);
+    }
+
+    /** The day a failed charge is tried next, or null when the retries are spent. */
+    public static LocalDate nextAttempt(LocalDate dueOn, int attemptsSoFar) {
+        // the first attempt is on the due date itself; the retries follow
+        int retry = attemptsSoFar - 1;
+        if (retry < 0) return dueOn;
+        return retry < RETRY_DAYS.size() ? dueOn.plusDays(RETRY_DAYS.get(retry)) : null;
+    }
+
+    /** Whether {@code used} of {@code limit} (null: no limit) has reached the warning share. */
+    public static boolean nearLimit(long used, Long limit) {
+        return limit != null && limit > 0 && used * 100 >= limit * WARN_PERCENT;
+    }
+
+    public static boolean atLimit(long used, Long limit) {
+        return limit != null && used >= limit;
+    }
+
+    public static String text(String s, int max, String field) {
+        if (s == null) return null;
+        String t = s.strip();
+        if (t.isEmpty()) return null;
+        if (t.length() > max) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, field + " is at most " + max + " characters.", "FIELD_TOO_LONG");
+        }
+        return t;
+    }
+}

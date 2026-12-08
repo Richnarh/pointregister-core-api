@@ -28,7 +28,7 @@ class AssetLedgerTest {
     AssetHold movements = mock(AssetHold.class);
     AssetHold stocktakes = mock(AssetHold.class);
     AssetLedger ledger = new AssetLedger(cs, mock(AccessService.class), mock(LocationService.class), mock(MemberService.class),
-            List.of(movements, stocktakes), mock(AssetCodeService.class));
+            List.of(movements, stocktakes), mock(AssetCodeService.class), mock(org.springframework.beans.factory.ObjectProvider.class));
     UUID a1 = UUID.randomUUID();
     UUID a2 = UUID.randomUUID();
     UUID mv = UUID.randomUUID();

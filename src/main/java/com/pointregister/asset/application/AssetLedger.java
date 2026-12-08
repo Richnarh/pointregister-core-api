@@ -42,10 +42,13 @@ public class AssetLedger {
     private final MemberService members;
     private final List<AssetHold> holds;
     private final AssetCodeService codes;
+    private final org.springframework.beans.factory.ObjectProvider<com.pointregister.billing.application.BillingGuard> billing;
 
     public AssetLedger(CrudService cs, AccessService access, LocationService locations, MemberService members,
-                       List<AssetHold> holds, AssetCodeService codes) {
+                       List<AssetHold> holds, AssetCodeService codes,
+                       org.springframework.beans.factory.ObjectProvider<com.pointregister.billing.application.BillingGuard> billing) {
         this.codes = codes;
+        this.billing = billing;
         this.cs = cs;
         this.access = access;
         this.locations = locations;
@@ -195,6 +198,8 @@ public class AssetLedger {
         if (AssetRules.gone(a.getStatus())) {
             throw new ApiError(HttpStatus.CONFLICT, "This asset has left the organisation and can no longer be changed.", "ASSET_DISPOSED");
         }
+        // a read-only sector (its subscription ended or unpaid) takes no changes: 402 SECTOR_READ_ONLY
+        billing.ifAvailable(b -> b.requireWritable(a.getOrganisationId(), a.getSectorCode()));
         Map<String, Object> before = AssetService.snapshot(a);
 
         if (c.branchId() != null && !c.branchId().equals(a.getBranchId())) {

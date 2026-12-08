@@ -57,11 +57,13 @@ public class AssetService {
     private final AssetCodeService codes;
     private final MediaService media;
     private final AssetLedger ledger;
+    private final com.pointregister.billing.application.BillingGuard billing;
 
     public AssetService(CrudService cs, AccessService access, BranchService branches, LocationService locations,
                         MemberService members, CategoryService categories, AssetCodeService codes, MediaService media,
-                        AssetLedger ledger) {
+                        AssetLedger ledger, com.pointregister.billing.application.BillingGuard billing) {
         this.ledger = ledger;
+        this.billing = billing;
         this.codes = codes;
         this.media = media;
         this.cs = cs;
@@ -278,6 +280,7 @@ public class AssetService {
             throw new ApiError(HttpStatus.BAD_REQUEST, "This category is hidden: new assets cannot be registered in it.", "CATEGORY_HIDDEN");
         }
         requireSectorActive(category.getSectorCode());
+        billing.requireRoomForAssets(CurrentUser.organisationId(), category.getSectorCode(), 1);
         Branch branch = reachableBranch(AssetRules.pickBranch(in.branchId(), openReachableBranches()));
         if (!branch.isActive()) throw new ApiError(HttpStatus.CONFLICT, "This branch is closed.", "BRANCH_CLOSED");
 
@@ -344,6 +347,7 @@ public class AssetService {
                 .andWhereIsNull(AssetCategory._deletedAt).execute();
         if (category == null) throw new ApiError(HttpStatus.NOT_FOUND, "Category not found", "CATEGORY_NOT_FOUND");
         requireSectorActive(category.getSectorCode());
+        billing.requireRoomForAssets(CurrentUser.organisationId(), category.getSectorCode(), 1);
         Branch branch = cs.findById(Branch.class, in.branchId()).filter(b -> b.getDeletedAt() == null)
                 .orElseThrow(() -> new ApiError(HttpStatus.NOT_FOUND, "Branch not found", "BRANCH_NOT_FOUND"));
         if (!branch.isActive()) throw new ApiError(HttpStatus.CONFLICT, "This branch is closed.", "BRANCH_CLOSED");
@@ -431,6 +435,7 @@ public class AssetService {
             throw new ApiError(HttpStatus.CONFLICT, "This asset was changed by someone else. Reload it and try again.", "VERSION_CONFLICT");
         }
         AssetRules.requireEditable(a);
+        billing.requireWritable(a.getOrganisationId(), a.getSectorCode());
         Map<String, Object> before = snapshot(a);
         Asset.Status statusBefore = a.getStatus();
         UUID locationBefore = a.getLocationId();
@@ -660,6 +665,9 @@ public class AssetService {
         Asset a = reachable(assetId);
         AssetRules.requireEditable(a);
         if (mediaId == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the file to attach.", "MEDIA_REQUIRED");
+        Long size = cs.sql("SELECT size_bytes FROM media WHERE id = :id AND target_id IS NULL AND deleted_at IS NULL").param("id", mediaId)
+                .scalar(Long.class);
+        if (size != null) billing.requireStorage(a.getOrganisationId(), a.getSectorCode(), size);
         String type = eventId == null ? AssetMediaTargets.ASSET : AssetMediaTargets.ASSET_EVENT;
         UUID target = eventId == null ? a.getId() : eventOf(a, eventId);
         MediaService.MediaView before = media.listFor(type, target).stream().filter(m -> m.id().equals(mediaId)).findFirst().orElse(null);

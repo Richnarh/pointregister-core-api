@@ -96,6 +96,19 @@ class DemoSectorPacks {
         this.assets = assets;
     }
 
+    /** The pilot of a pack, loaded (null when it was not built). */
+    DemoContext pilotOf(String sector) {
+        for (String[] p : PILOTS) {
+            if (!p[0].equals(sector)) continue;
+            DemoContext d = orgs.context(p[1] + " (" + sector.charAt(0) + sector.substring(1).toLowerCase(Locale.ROOT).replace('_', ' ') + " pilot)",
+                    "@" + sector.toLowerCase(Locale.ROOT).replace('_', '-') + ".pilot.test", 9000L + sector.hashCode());
+            if (!orgs.exists(d.email("owner"))) return null;
+            orgs.load(d, java.util.Map.of(), java.util.Map.of());
+            return d;
+        }
+        return null;
+    }
+
     void build() {
         if (!platform.enabled()) {
             log.info("Demo data: the sector pack pilots need the platform connection (platform.datasource.*): left out");
@@ -313,7 +326,7 @@ class DemoSectorPacks {
     }
 
     /** On the pack's pilot list, as the platform console puts it there. */
-    private void pilot(UUID organisationId, String sector) {
+    void pilot(UUID organisationId, String sector) {
         platform.inTransaction(jdbc -> jdbc.update("""
                         INSERT INTO sector_pilot (id, organisation_id, sector_code, note, created_at, created_by)
                         VALUES (?, ?, ?, 'Demo pilot', now(), 'demo-data') ON CONFLICT (organisation_id, sector_code) DO NOTHING""",

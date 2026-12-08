@@ -24,7 +24,7 @@ class AssetServiceTest {
     AccessService access = mock(AccessService.class);
     AssetService service = new AssetService(cs, access, mock(BranchService.class), mock(LocationService.class),
             mock(MemberService.class), mock(CategoryService.class), mock(AssetCodeService.class), mock(MediaService.class),
-            mock(AssetLedger.class));
+            mock(AssetLedger.class), mock(com.pointregister.billing.application.BillingGuard.class));
 
     @Test
     void labelsForNothingAreNothing() {

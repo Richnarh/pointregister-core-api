@@ -57,11 +57,14 @@ public class ImportService {
     private final Uploads uploads;
     private final AuditService audit;
     private final com.pointregister.access.application.MemberService members;
+    private final com.pointregister.billing.application.BillingGuard billing;
 
     public ImportService(CrudService cs, AccessService access, BranchService branches, CategoryService categories,
                          AssetCodeService codes, Uploads uploads, AuditService audit,
-                         com.pointregister.access.application.MemberService members) {
+                         com.pointregister.access.application.MemberService members,
+                         com.pointregister.billing.application.BillingGuard billing) {
         this.members = members;
+        this.billing = billing;
         this.cs = cs;
         this.access = access;
         this.branches = branches;
@@ -216,6 +219,7 @@ public class ImportService {
             writeProblems(job, result);
             return view(job);
         }
+        billing.requireRoomForAssets(CurrentUser.organisationId(), job.getSectorCode(), result.rows().size());
         AssetCodeService.Plan plan = codes.plan();
         OffsetDateTime now = AppTime.now();
         String by = Auditor.current();
