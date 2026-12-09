@@ -13,6 +13,11 @@ platform:
   datasource:
     username: ${PLATFORM_DB_USERNAME:asset_platform}
     password: ${PLATFORM_DB_PASSWORD:asset_platform_local}
+  # the first console admin (pointregister-console-ui on http://localhost:4320), created at startup when missing; the
+  # authenticator is set up at the first sign-in. Local-only defaults: staging and production set their own.
+  bootstrap:
+    email: ${PLATFORM_BOOTSTRAP_EMAIL:console@pointregister.local}
+    password: ${PLATFORM_BOOTSTRAP_PASSWORD:pr-console-7Kq2mWzX}
 
 auth:
   refresh-cookie:
