@@ -56,6 +56,14 @@ public class AssetLedger {
         this.holds = List.copyOf(holds);
     }
 
+    private com.pointregister.webhook.application.WebhookOutbox webhooks;
+
+    /** The outgoing webhooks' outbox (absent in unit tests built by hand). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setWebhooks(com.pointregister.webhook.application.WebhookOutbox webhooks) {
+        this.webhooks = webhooks;
+    }
+
     /** What other modules see of an asset. */
     public record AssetRef(UUID id, String sectorCode, UUID categoryId, UUID branchId, UUID locationId,
                            UUID custodianMembershipId, String code, String name, Asset.Status status,
@@ -302,7 +310,76 @@ public class AssetLedger {
                 .param("email", Auditor.current())
                 .param("data", JSON.writeValueAsString(stored))
                 .update();
+        announce(a, type, data, id);
         return id;
+    }
+
+    /** Ledger data keys that name what caused the event, copied into a webhook's snapshot. */
+    private static final List<String> CAUSES = List.of("movementId", "movementNumber", "exitId", "disposalId", "transferId",
+            "workOrderId", "stocktakeId", "custodyId", "requestId", "number", "importRow", "reason");
+
+    /**
+     * Raises the webhook events of a ledger event (asset.created, moved, transferred, disposed), for the endpoints of the
+     * organisation that want them, in the caller's transaction. The data is a snapshot of the asset as it now is (ids
+     * and names of its category, branch, location and holder, its status) and what caused the change. Also used by
+     * the import, which writes its events itself.
+     */
+    void announce(Asset a, String type, Map<String, ?> data, UUID eventId) {
+        if (webhooks == null) return;
+        Map<?, ?> diff = changesOf(type, data);
+        java.util.Set<String> changed = diff == null ? java.util.Set.of()
+                : diff.keySet().stream().map(String::valueOf).collect(java.util.stream.Collectors.toSet());
+        Map<String, Object> snapshot = null;
+        for (String event : com.pointregister.webhook.application.WebhookRules.eventsOf(type, changed)) {
+            if (!webhooks.wants(a.getOrganisationId(), event)) continue;
+            if (snapshot == null) snapshot = snapshot(a, type, data, eventId);
+            webhooks.publish(a.getOrganisationId(), event, a.getBranchId(), a.getSectorCode(), snapshot);
+        }
+    }
+
+    private Map<String, Object> snapshot(Asset a, String type, Map<String, ?> data, UUID eventId) {
+        var names = cs.sql("""
+                        SELECT (SELECT c.name FROM asset_category c WHERE c.id = :category) AS category,
+                               (SELECT b.name FROM branch b WHERE b.id = :branch) AS branch,
+                               (SELECT l.name FROM location l WHERE l.id = :location) AS location,
+                               (SELECT u.full_name FROM membership m JOIN app_user u ON u.id = m.user_id WHERE m.id = :holder) AS holder""")
+                .param("category", a.getCategoryId()).param("branch", a.getBranchId()).param("location", a.getLocationId())
+                .param("holder", a.getCustodianMembershipId()).rows().getFirst();
+        Map<String, Object> asset = new LinkedHashMap<>();
+        asset.put("id", a.getId());
+        asset.put("code", a.getCode());
+        asset.put("name", a.getName());
+        asset.put("status", a.getStatus() == null ? null : a.getStatus().name());
+        asset.put("sectorCode", a.getSectorCode());
+        asset.put("categoryId", a.getCategoryId());
+        asset.put("categoryName", names.getString("category"));
+        asset.put("branchId", a.getBranchId());
+        asset.put("branchName", names.getString("branch"));
+        asset.put("locationId", a.getLocationId());
+        asset.put("locationName", names.getString("location"));
+        asset.put("holderMembershipId", a.getCustodianMembershipId());
+        asset.put("holderName", names.getString("holder"));
+        Map<String, Object> cause = new LinkedHashMap<>();
+        cause.put("ledgerEventId", eventId);
+        cause.put("ledgerEventType", type);
+        if (data != null) {
+            for (String k : CAUSES) {
+                if (data.get(k) != null) cause.put(k, data.get(k));
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("asset", asset);
+        out.put("cause", cause);
+        Map<?, ?> diff = changesOf(type, data);
+        if (diff != null) out.put("changes", diff);
+        return out;
+    }
+
+    /** The event's {@code {field: [old, new]}}: under "changes", or the data itself for the form's UPDATED. */
+    private static Map<?, ?> changesOf(String type, Map<String, ?> data) {
+        if (data == null) return null;
+        if (data.get("changes") instanceof Map<?, ?> m) return m;
+        return "UPDATED".equals(type) ? data : null;
     }
 
     // ---- helpers

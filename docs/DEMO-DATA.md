@@ -507,3 +507,14 @@ on; a part that fails outright is logged and the next part is still built.
   demo is not completed on the next start.
 - Uploaded demo photos stay in the local storage folder after the database is dropped; delete them by hand if you
   care (`storage.local.dir`).
+
+## Webhooks (Phase 11)
+
+`DemoWebhooks`, once per organisation. The addresses are under `.example`, which never resolves, so a waiting
+delivery keeps failing when the worker tries it. Secrets are random: rotate one in the app to see a secret.
+
+- Ridgeview: "SAP ERP" (asset.created, moved, disposed), healthy, a dozen deliveries that succeeded and one disposal
+  FAILED after 8 tries (500); "Helpdesk" (work_order.closed, asset.transferred), failing since yesterday, a delivery
+  PENDING after 3 tries (a timeout, then 503 twice).
+- Lakeside Academy (the education pilot): "School MIS" (asset.created, asset.transferred), healthy; "Old MIS", turned
+  off by hand.

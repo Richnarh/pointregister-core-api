@@ -60,6 +60,13 @@ public class ImportService {
     private final com.pointregister.access.application.MemberService members;
     private final com.pointregister.billing.application.BillingGuard billing;
     private final AssetService assets;
+    private AssetLedger ledger;
+
+    /** The ledger, for the webhook events of the assets an import registers (absent in unit tests built by hand). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setLedger(AssetLedger ledger) {
+        this.ledger = ledger;
+    }
 
     public ImportService(CrudService cs, AccessService access, BranchService branches, CategoryService categories,
                          AssetCodeService codes, Uploads uploads, AuditService audit,
@@ -488,12 +495,13 @@ public class ImportService {
                 .update();
         Map<String, Object> data = AssetService.withoutNulls(AssetService.snapshot(a));
         data.put("importRow", p.row());
+        UUID eventId = JavaUtils.genId();
         cs.sql("""
                         INSERT INTO asset_event (id, organisation_id, asset_id, seq, event_type, occurred_at, actor_type, actor_id,
                                                  actor_email, data, created_at, created_by)
                         VALUES (:id, :org, :asset, 1, 'REGISTERED', :now, :actorType, CAST(:actorId AS uuid), :by, CAST(:data AS jsonb),
                                 :now, :by)""")
-                .param("id", JavaUtils.genId())
+                .param("id", eventId)
                 .param("org", org)
                 .param("asset", id)
                 .param("now", now)
@@ -502,6 +510,8 @@ public class ImportService {
                 .param("by", by)
                 .param("data", JSON.writeValueAsString(data))
                 .update();
+        // asset.created, for the endpoints that want it
+        if (ledger != null) ledger.announce(a, "REGISTERED", data, eventId);
     }
 
     // ---- what rows are checked against
