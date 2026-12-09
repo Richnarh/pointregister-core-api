@@ -107,8 +107,9 @@ followed (V92, the `webhook` module).
   normalising), `ApiKeySecretsTest` (format, hashing, rotation, CIDR ranges, the authenticator's checks and the
   rotation grace), `DeveloperDocsControllerTest`, and `ModuleBoundaryTest` (the `apikey` module).
 - Release-blocker lists: `RowLevelSecurityTest` (api_key, api_key_usage, api_key_request, webhook_endpoint, webhook_outbox,
-  webhook_delivery, webhook_attempt) and `CrossTenantApiTest`
-  (`api-keys/id`, a real key of organisation B). Integration tests were not run in this session.
+  webhook_delivery, webhook_attempt) and `CrossTenantApiTest` (`api-keys/id`, a real key of organisation B;
+  `webhook-endpoints/id` and `webhook-deliveries/id`, organisation B's endpoint and its test delivery, 8e617cc).
+  Integration tests were not run in this session.
 
 ## Demo data
 
@@ -116,8 +117,7 @@ See DEMO-DATA.md, "API keys (Phase 11)" and "Webhooks (Phase 11)".
 
 ## Not done here
 
-- `CrossTenantApiTest` entries for `/webhook-endpoints/{id}` and `/webhook-deliveries/{id}` (the core API session).
 - Webhooks: the connection is not pinned to the address checked, so a host that changes its address between the check
   and the connection could slip through (DNS rebinding); a proxy that pins addresses would close it.
-- The owner UI: a Webhooks page in Settings (endpoints, secret shown once, deliveries and tries, redeliver), and an API keys page in Settings (create, with the key shown once; scopes; usage chart; request log) and
+- The owner UI: the Webhooks page in Settings is built (owner UI 81fd8e5); the API keys page in Settings (create, with the key shown once; scopes; usage chart; request log) and
   the developer guide in help.
