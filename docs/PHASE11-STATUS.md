@@ -4,6 +4,11 @@ The spec is the "Technical Spec — Phase 11: Enterprise and Integrations" artif
 outgoing webhooks". API keys came first (V88, the `apikey` module); outgoing webhooks
 followed (V92, the `webhook` module).
 
+**Phase 11 closed on 2026-12-09 with batch 1.** The other items (single sign-on, data warehouse export, accounting
+integrations, GIFMIS exports, organisation groups, GPS tracker feeds, RFID and NFC, hosting in Ghana) are on request:
+each gets a short spec and a migration number when a paying customer needs it. The spec's "After Phase 11" section
+says what brings each one back.
+
 ## What is built
 
 - **Keys work on the existing `/api/v1` routes.** A key is sent as `Authorization: Bearer pr_live_<prefix>_<secret>`.
