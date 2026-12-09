@@ -264,6 +264,11 @@ class CrossTenantApiTest {
                 "scopes", List.of("register:read"))).data().path("apiKey").path("id").asString());
         idsOfB.put("biological-groups/id", api.post("/biological-groups", tokenB, Map.of("code", "BR-FLOCK", "name", "Bravo flock",
                 "kind", "POULTRY", "branchId", headB)).data().path("id").asString());
+        // B's webhook endpoint, and the delivery of its test event
+        String hookB = api.post("/webhook-endpoints", tokenB, Map.of("url", "https://hooks.bravo.example/pr",
+                "events", List.of("asset.created"))).data().path("endpoint").path("id").asString();
+        idsOfB.put("webhook-endpoints/id", hookB);
+        idsOfB.put("webhook-deliveries/id", api.post("/webhook-endpoints/" + hookB + "/test", tokenB, Map.of()).data().path("id").asString());
         assertThat(secret).isNotBlank();
     }
 
