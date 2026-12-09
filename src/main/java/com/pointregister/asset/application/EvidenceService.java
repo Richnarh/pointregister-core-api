@@ -36,6 +36,7 @@ import java.util.*;
 @Service
 @Transactional(readOnly = true, noRollbackFor = ApiError.class)
 public class EvidenceService {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(EvidenceService.class);
     private final CrudService cs;
     private final AccessService access;
     private final AssetService assets;
@@ -242,38 +243,16 @@ public class EvidenceService {
         if (sectorCode != null) access.requireSector(sectorCode);
         List<String> parts = new ArrayList<>();
         Map<String, Object> params = new HashMap<>();
+        UUID org = CurrentUser.organisationId();
+        params.put("org", org);
         int i = 0;
         for (EvidenceRule r : EvidenceRule.query(cs.getEm()).where(EvidenceRule._active, true).andWhereIsNull(EvidenceRule._deletedAt).list()) {
             String path = r.getCategoryId() == null ? null : categoryPath(r.getCategoryId());
             if (r.getCategoryId() != null && path == null) continue;
-            StringBuilder q = new StringBuilder("""
-                    SELECT e.asset_id FROM asset_event e JOIN asset ra ON ra.id = e.asset_id""");
-            if (path != null) q.append(" JOIN asset_category rc ON rc.id = ra.category_id");
-            q.append(" WHERE e.event_type = :type").append(i).append(" AND e.occurred_at >= :since").append(i);
-            params.put("type" + i, r.getEventType());
-            params.put("since" + i, r.getCreatedAt());
-            if (r.getSectorCode() != null) {
-                q.append(" AND ra.sector_code = :sector").append(i);
-                params.put("sector" + i, r.getSectorCode());
-            }
-            if (path != null) {
-                q.append(" AND rc.path <@ CAST(:path").append(i).append(" AS ltree)");
-                params.put("path" + i, path);
-            }
-            q.append(" AND (SELECT count(*) FROM media m WHERE m.target_type = 'asset_event' AND m.target_id = e.id")
-                    .append(" AND m.locked AND m.deleted_at IS NULL");
-            if (r.getMediaKind() != null) {
-                q.append(" AND m.kind = :kind").append(i);
-                params.put("kind" + i, r.getMediaKind());
-            }
-            q.append(") < :min").append(i);
-            params.put("min" + i, r.getMinCount());
-            parts.add(q.toString());
-            i++;
+            parts.add(rulePart(i++, r.getEventType(), r.getCreatedAt(), r.getSectorCode(), path, r.getMediaKind(), r.getMinCount(), params));
         }
         if (parts.isEmpty()) return new com.pointregister.records.PagedResult<>(List.of(), pageable.getPageNumber(), pageable.getPageSize(), 0, 0);
-        StringBuilder sql = new StringBuilder("SELECT a.id FROM asset a WHERE a.deleted_at IS NULL AND a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT') AND a.id IN (")
-                .append(String.join(" UNION ", parts)).append(")");
+        StringBuilder sql = missingQuery(parts);
         com.pointregister.access.application.BranchScope scope = access.scope();
         if (!scope.all()) {
             List<UUID> reachable = branches.reachableIds(scope);
@@ -301,10 +280,55 @@ public class EvidenceService {
             Asset.query(cs.getEm()).whereIn(Asset._id, ids.pageResult()).list().forEach(a -> byId.put(a.getId(), a));
         }
         List<Asset> page = ids.pageResult().stream().map(byId::get).filter(Objects::nonNull).toList();
+        if (page.size() != ids.pageResult().size()) {
+            // the id page and the assets loaded should always agree; a gap means the ids crossed organisations
+            log.warn("Missing evidence: {} of {} asset ids on the page could not be loaded for organisation {}",
+                    ids.pageResult().size() - page.size(), ids.pageResult().size(), org);
+        }
         return com.pointregister.factory.Pagination.withContent(ids, assets.views(page));
     }
 
     // ---- helpers
+
+    /**
+     * One rule's part of {@link #missing}: the ids of assets with an event of its type since {@code since}, of its sector
+     * and category subtree, with fewer locked files (of its kind) than it asks. Every table is limited to {@code :org}
+     * explicitly, so the query is right whatever role it runs as; row-level security stays the guard.
+     */
+    static String rulePart(int i, String eventType, OffsetDateTime since, String sector, String path, String kind, int min,
+                           Map<String, Object> params) {
+        StringBuilder q = new StringBuilder("SELECT e.asset_id FROM asset_event e JOIN asset ra ON ra.id = e.asset_id");
+        if (path != null) q.append(" JOIN asset_category rc ON rc.id = ra.category_id");
+        q.append(" WHERE e.organisation_id = :org AND ra.organisation_id = :org");
+        if (path != null) q.append(" AND rc.organisation_id = :org");
+        q.append(" AND e.event_type = :type").append(i).append(" AND e.occurred_at >= :since").append(i);
+        params.put("type" + i, eventType);
+        params.put("since" + i, since);
+        if (sector != null) {
+            q.append(" AND ra.sector_code = :sector").append(i);
+            params.put("sector" + i, sector);
+        }
+        if (path != null) {
+            q.append(" AND rc.path <@ CAST(:path").append(i).append(" AS ltree)");
+            params.put("path" + i, path);
+        }
+        q.append(" AND (SELECT count(*) FROM media m WHERE m.organisation_id = :org AND m.target_type = 'asset_event'")
+                .append(" AND m.target_id = e.id AND m.locked AND m.deleted_at IS NULL");
+        if (kind != null) {
+            q.append(" AND m.kind = :kind").append(i);
+            params.put("kind" + i, kind);
+        }
+        q.append(") < :min").append(i);
+        params.put("min" + i, min);
+        return q.toString();
+    }
+
+    /** The outer query of {@link #missing}: the organisation's assets still held, in any rule's part. */
+    static StringBuilder missingQuery(List<String> parts) {
+        return new StringBuilder("SELECT a.id FROM asset a WHERE a.organisation_id = :org AND a.deleted_at IS NULL")
+                .append(" AND a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT') AND a.id IN (")
+                .append(String.join(" UNION ", parts)).append(")");
+    }
 
     private void requireAllSectors(String what) {
         if (!access.sectorScope().all()) {

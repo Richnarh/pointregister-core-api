@@ -9,6 +9,10 @@ import com.pointregister.media.domain.Media;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 
+import java.time.OffsetDateTime;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -59,6 +63,24 @@ class EvidenceServiceTest {
         assertThat(code(() -> service.attach(null, UUID.randomUUID()))).isEqualTo("EVENT_REQUIRED");
         assertThat(code(() -> service.attach(UUID.randomUUID(), null))).isEqualTo("MEDIA_REQUIRED");
         verifyNoInteractions(cs);
+    }
+
+    @Test
+    void theMissingEvidenceQueryNamesTheOrganisationOnEveryTable() {
+        // right whatever role it runs as: a role that bypasses row-level security must not mix organisations
+        Map<String, Object> params = new HashMap<>();
+        String plain = EvidenceService.rulePart(0, "REGISTERED", OffsetDateTime.now(), null, null, null, 1, params);
+        String full = EvidenceService.rulePart(1, "DISPOSED", OffsetDateTime.now(), "EDUCATION", "lab.balances", "PHOTO", 2, params);
+        for (String part : List.of(plain, full)) {
+            assertThat(part).contains("e.organisation_id = :org", "ra.organisation_id = :org", "m.organisation_id = :org");
+        }
+        assertThat(plain).doesNotContain("rc.");
+        assertThat(full).contains("rc.organisation_id = :org", "ra.sector_code = :sector1", "m.kind = :kind1");
+        assertThat(params).containsEntry("type1", "DISPOSED").containsEntry("sector1", "EDUCATION")
+                .containsEntry("path1", "lab.balances").containsEntry("kind1", "PHOTO").containsEntry("min1", 2);
+        String outer = EvidenceService.missingQuery(List.of(plain, full)).toString();
+        assertThat(outer).startsWith("SELECT a.id FROM asset a WHERE a.organisation_id = :org AND")
+                .contains(plain + " UNION " + full);
     }
 
     private static String code(Runnable r) {
