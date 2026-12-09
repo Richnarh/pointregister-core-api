@@ -395,13 +395,25 @@ public class SiteService {
      */
     @Transactional
     public AuditView audit(UUID siteId, AuditIn in) {
+        return audit(siteId, in, null);
+    }
+
+    /**
+     * As {@link #audit(UUID, AuditIn)}, done at {@code doneAt} (an audit recorded offline; null: now). Placements made
+     * after it are left out of the judgement, since the auditor could not have seen them; the audit and the placements
+     * it judged carry its time.
+     */
+    @Transactional
+    public AuditView audit(UUID siteId, AuditIn in, OffsetDateTime doneAt) {
         requireFeature();
+        OffsetDateTime now = doneAt != null && doneAt.isBefore(AppTime.now()) ? doneAt : AppTime.now();
         CustomerSite s = siteEntity(siteId);
         cs.getEm().refresh(s, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
         Map<UUID, SitePlacement> open = new LinkedHashMap<>();
         // the auditor judges only what they can see: placed assets out of their reach are left out of the audit
         SitePlacement.query(cs.getEm()).where(SitePlacement._siteId, s.getId()).andWhereIn(SitePlacement._status, new ArrayList<>(OPEN))
                 .andWhereIsNull(SitePlacement._deletedAt).orderByAsc(SitePlacement._placedAt).list().stream()
+                .filter(p -> !p.getPlacedAt().isAfter(now))
                 .filter(p -> assetVisible(p.getAssetId())).forEach(p -> open.put(p.getAssetId(), p));
         if (open.isEmpty()) throw new ApiError(HttpStatus.CONFLICT, "Nothing you can see is placed at this site.", "NOTHING_PLACED");
         Map<UUID, AuditLineIn> given = new HashMap<>();
@@ -416,7 +428,6 @@ public class SiteService {
         }
         BigDecimal[] where = in == null || in.lat() == null && in.lng() == null ? null : position(in.lat(), in.lng());
         String note = text(in == null ? null : in.note(), 1000);
-        OffsetDateTime now = AppTime.now();
         SiteAudit a = new SiteAudit();
         a.setId(JavaUtils.genId());
         a.setOrganisationId(s.getOrganisationId());
@@ -447,9 +458,12 @@ public class SiteService {
                         s.getId())).id());
             }
             cs.save(line);
-            p.setLastAuditAt(now);
-            p.setLastFound(seen);
-            cs.save(p);
+            // an audit recorded offline after a later one: the later one stays the placement's last
+            if (p.getLastAuditAt() == null || !p.getLastAuditAt().isAfter(now)) {
+                p.setLastAuditAt(now);
+                p.setLastFound(seen);
+                cs.save(p);
+            }
             if (seen) found++;
         }
         a.setFound(found);

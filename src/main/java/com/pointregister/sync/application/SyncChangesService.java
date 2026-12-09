@@ -125,6 +125,10 @@ public class SyncChangesService {
         List<UUID> goneCategories = new ArrayList<>();
         List<UUID> newTransfers = new ArrayList<>();
         List<UUID> goneTransfers = new ArrayList<>();
+        List<UUID> goneStocktakes = new ArrayList<>();
+        List<UUID> newStocktakes = new ArrayList<>();
+        List<UUID> newSites = new ArrayList<>();
+        List<UUID> goneSites = new ArrayList<>();
         for (Candidate c : page) {
             String key = key(c.entity(), c.id());
             boolean had = held.contains(key);
@@ -133,12 +137,16 @@ public class SyncChangesService {
                 if (!had && c.entity().equals("asset")) newAssets.add(c.id());
                 if (!had && c.entity().equals("movement")) newMovements.add(c.id());
                 if (!had && c.entity().equals("org_transfer")) newTransfers.add(c.id());
+                if (!had && c.entity().equals("stocktake")) newStocktakes.add(c.id());
+                if (!had && c.entity().equals("customer_site")) newSites.add(c.id());
             } else if (had) {
                 out.put(key, new Change(c.entity(), Op.delete, c.id(), null, null));
                 if (c.entity().equals("asset")) goneAssets.add(c.id());
                 if (c.entity().equals("movement")) goneMovements.add(c.id());
                 if (c.entity().equals("asset_category")) goneCategories.add(c.id());
                 if (c.entity().equals("org_transfer")) goneTransfers.add(c.id());
+                if (c.entity().equals("stocktake")) goneStocktakes.add(c.id());
+                if (c.entity().equals("customer_site")) goneSites.add(c.id());
             }
         }
         // what hangs on an asset, a movement or a transfer arrives and leaves with it (its own rows did not change)
@@ -146,11 +154,17 @@ public class SyncChangesService {
         dependents(params, SyncFeed.ITEMS_OF_MOVEMENTS, "movement_item", newMovements, out);
         dependents(params, SyncFeed.MEDIA_OF_MOVEMENTS, "media", newMovements, out);
         dependents(params, SyncFeed.ITEMS_OF_TRANSFERS, "org_transfer_item", newTransfers, out);
+        dependents(params, SyncFeed.SCOPES_OF_STOCKTAKES, "stocktake_scope", newStocktakes, out);
+        dependents(params, SyncFeed.LINES_OF_STOCKTAKES, "stocktake_line", newStocktakes, out);
+        dependents(params, SyncFeed.PLACEMENTS_OF_SITES, "site_placement", newSites, out);
         drops(params, SyncFeed.HELD_MEDIA_OF_ASSETS, "media", goneAssets, out);
         drops(params, SyncFeed.HELD_ITEMS_OF_MOVEMENTS, "movement_item", goneMovements, out);
         drops(params, SyncFeed.HELD_MEDIA_OF_MOVEMENTS, "media", goneMovements, out);
         drops(params, SyncFeed.HELD_ITEMS_OF_TRANSFERS, "org_transfer_item", goneTransfers, out);
         drops(params, SyncFeed.HELD_FIELDS_OF_CATEGORIES, "category_field", goneCategories, out);
+        drops(params, SyncFeed.HELD_SCOPES_OF_STOCKTAKES, "stocktake_scope", goneStocktakes, out);
+        drops(params, SyncFeed.HELD_LINES_OF_STOCKTAKES, "stocktake_line", goneStocktakes, out);
+        drops(params, SyncFeed.HELD_PLACEMENTS_OF_SITES, "site_placement", goneSites, out);
 
         List<Change> changes = new ArrayList<>(out.values());
         remember(device, changes.stream().filter(c -> c.op() == Op.upsert).toList());
@@ -196,6 +210,8 @@ public class SyncChangesService {
         p.put("allBranches", reach.all());
         p.put("paths", reach.all() ? "{}" : reach.sqlArray());
         p.put("sectors", scope.sectors().isEmpty() ? List.of("") : List.copyOf(scope.sectors()));
+        // stock-takes as the web shows them: to those who count, run or read them
+        p.put("canStocktake", access.can("STOCKTAKE_COUNT") || access.can("STOCKTAKE_MANAGE") || access.can("INVENTORY_VIEW"));
         return p;
     }
 

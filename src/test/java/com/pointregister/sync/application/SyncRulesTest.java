@@ -207,4 +207,37 @@ class SyncRulesTest {
         assertThat(SyncRules.blockNumber("DESK-", "DESK-", "", 5)).isNull();
         assertThat(SyncRules.blockNumber(null, "DESK-", "", 5)).isNull();
     }
+
+    @org.junit.jupiter.api.Test
+    void aPhonesPositionIsUsedOnlyWhenItSaysWhereTheAssetIs() {
+        org.assertj.core.api.Assertions.assertThat(SyncRules.usable(6.68, -1.62, 5.0)).isTrue();
+        org.assertj.core.api.Assertions.assertThat(SyncRules.usable(6.68, -1.62, null)).isTrue();
+        org.assertj.core.api.Assertions.assertThat(SyncRules.usable(6.68, -1.62, 1000.0)).isTrue();
+        org.assertj.core.api.Assertions.assertThat(SyncRules.usable(6.68, -1.62, 1000.5)).isFalse();
+        org.assertj.core.api.Assertions.assertThat(SyncRules.usable(6.68, -1.62, -1.0)).isFalse();
+        org.assertj.core.api.Assertions.assertThat(SyncRules.usable(null, -1.62, 5.0)).isFalse();
+        org.assertj.core.api.Assertions.assertThat(SyncRules.usable(90.5, 0.0, null)).isFalse();
+        org.assertj.core.api.Assertions.assertThat(SyncRules.usable(0.0, -180.5, null)).isFalse();
+        org.assertj.core.api.Assertions.assertThat(SyncRules.usable(Double.NaN, 0.0, null)).isFalse();
+    }
+
+    @org.junit.jupiter.api.Test
+    void theFeedCarriesWhatAnOfflineCountAndTheBlocksNeed() {
+        org.assertj.core.api.Assertions.assertThat(SyncFeed.TABLES).extracting(SyncFeed.Table::entity).contains("stocktake",
+                "stocktake_scope", "stocktake_line", "inspection_template", "inspection", "customer_site", "site_placement", "bio_group");
+        // parents before their children
+        var entities = SyncFeed.TABLES.stream().map(SyncFeed.Table::entity).toList();
+        org.assertj.core.api.Assertions.assertThat(entities.indexOf("stocktake")).isLessThan(entities.indexOf("stocktake_line"));
+        org.assertj.core.api.Assertions.assertThat(entities.indexOf("customer_site")).isLessThan(entities.indexOf("site_placement"));
+        // a line is the stock-take's own table under its feed name; the valuation of a group stays on the server
+        org.assertj.core.api.Assertions.assertThat(SyncFeed.table("stocktake_line").table()).isEqualTo("stocktake_variance");
+        org.assertj.core.api.Assertions.assertThat(SyncFeed.table("stocktake_line").data()).doesNotContain("resolution");
+        org.assertj.core.api.Assertions.assertThat(SyncFeed.table("bio_group").data()).contains("- 'fair_value'", "- 'price_per_unit'",
+                "- 'cost_to_sell_percent'", "- 'valued_on'");
+        // only what is under way: a stock-take being counted, an inspection in progress, an active site or group
+        org.assertj.core.api.Assertions.assertThat(SyncFeed.table("stocktake_line").live()).contains("'COUNTING'");
+        org.assertj.core.api.Assertions.assertThat(SyncFeed.table("inspection").live()).contains("'IN_PROGRESS'");
+        org.assertj.core.api.Assertions.assertThat(SyncFeed.table("site_placement").live()).contains("'PLACED'", "s.status = 'ACTIVE'".replace("s.", "cs."));
+        org.assertj.core.api.Assertions.assertThat(SyncFeed.changes(SyncFeed.table("stocktake_line"))).contains("FROM stocktake_variance t");
+    }
 }

@@ -43,12 +43,18 @@ class SyncPushServiceTest {
     com.pointregister.transfer.application.TransferHandoverService handover =
             mock(com.pointregister.transfer.application.TransferHandoverService.class);
     com.pointregister.transfer.application.TransferReceiving receiving = mock(com.pointregister.transfer.application.TransferReceiving.class);
+    StocktakeService stocktakes = mock(StocktakeService.class);
+    com.pointregister.geo.application.GeoService geo = mock(com.pointregister.geo.application.GeoService.class);
+    com.pointregister.inspection.application.InspectionService inspections = mock(com.pointregister.inspection.application.InspectionService.class);
+    com.pointregister.site.application.SiteService sites = mock(com.pointregister.site.application.SiteService.class);
+    com.pointregister.biological.application.BiologicalService biological = mock(com.pointregister.biological.application.BiologicalService.class);
     SyncPushService service = new SyncPushService(cs, access, devices, assets, mock(EvidenceService.class),
-            mock(ConditionService.class), mock(StocktakeService.class), mock(MovementService.class), transfers, handover, receiving,
+            mock(ConditionService.class), stocktakes, mock(MovementService.class), transfers, handover, receiving,
             mock(com.pointregister.maintenance.application.FaultRequestService.class),
             mock(com.pointregister.maintenance.application.MeterReadingService.class),
             mock(com.pointregister.maintenance.application.WorkOrderService.class),
             mock(com.pointregister.maintenance.application.WorkOrderCostService.class),
+            geo, inspections, sites, biological,
             mock(PlatformTransactionManager.class));
     UUID deviceId = UUID.randomUUID();
     Device device = new Device();
@@ -332,5 +338,116 @@ class SyncPushServiceTest {
         assertThat(SyncChangesService.camel("acquisition_cost")).isEqualTo("acquisitionCost");
         assertThat(SyncChangesService.camel("id")).isEqualTo("id");
         assertThat(SyncChangesService.data("{\"branch_id\": 1, \"name\": \"x\"}").propertyNames()).containsExactly("branchId", "name");
+    }
+
+    // ---- offline counts and the Phase 9 blocks
+
+    SyncPushService.Action at(String type, String key, UUID entity, String data, SyncPushService.Gps gps) {
+        return new SyncPushService.Action(type, key, entity, null, data == null ? null : JSON.readTree(data),
+                OffsetDateTime.parse("2026-12-01T09:30:00Z"), gps);
+    }
+
+    @Test
+    void aScanGivesTheAssetThePhonesPositionWhenItIsUsable() {
+        when(access.can("STOCKTAKE_COUNT")).thenReturn(true);
+        UUID stocktake = UUID.randomUUID(), asset = UUID.randomUUID();
+        when(stocktakes.scan(eq(stocktake), any())).thenReturn(new StocktakeService.ScanResult(List.of(new StocktakeService.ScanOut(
+                "k", com.pointregister.stocktake.domain.StocktakeScan.Outcome.FOUND, asset, "DSK-1", "Desk",
+                com.pointregister.stocktake.domain.StocktakeLine.Result.FOUND)), java.util.Map.of()));
+        var result = service.push(deviceId, new SyncPushService.Push(List.of(
+                at("STOCKTAKE_SCAN", "scan-00000001", stocktake, "{\"code\": \"DSK-1\"}", new SyncPushService.Gps(6.6873, -1.6241, 5.0)),
+                at("STOCKTAKE_SCAN", "scan-00000002", stocktake, "{\"code\": \"DSK-1\"}", new SyncPushService.Gps(6.6873, -1.6241, 4000.0)),
+                at("STOCKTAKE_SCAN", "scan-00000003", stocktake, "{\"code\": \"DSK-1\"}", new SyncPushService.Gps(95.0, 0.0, null)),
+                at("STOCKTAKE_SCAN", "scan-00000004", stocktake, "{\"code\": \"DSK-1\"}", null))), "2.4.1");
+        assertThat(result.results()).extracting(SyncPushService.ActionResult::result).containsOnly("applied");
+        // only the first: a fix worse than a kilometre, a latitude out of range and no fix at all leave the position alone
+        verify(geo, times(1)).seen(asset, java.math.BigDecimal.valueOf(6.6873), java.math.BigDecimal.valueOf(-1.6241),
+                java.math.BigDecimal.valueOf(5.0), com.pointregister.geo.domain.AssetPosition.Source.SCAN,
+                OffsetDateTime.parse("2026-12-01T09:30:00Z"));
+        verifyNoMoreInteractions(geo);
+    }
+
+    @Test
+    void anInspectionBegunOfflineKeepsTheDevicesIdAndIsNotBegunTwice() {
+        when(access.can("INSPECTION_PERFORM")).thenReturn(true);
+        UUID id = UUID.randomUUID(), template = UUID.randomUUID(), asset = UUID.randomUUID();
+        var started = mock(com.pointregister.inspection.application.InspectionService.InspectionView.class);
+        when(started.version()).thenReturn(0L);
+        when(started.number()).thenReturn("INS-2026-00007");
+        when(inspections.get(id)).thenThrow(new ApiError(org.springframework.http.HttpStatus.NOT_FOUND, "Inspection not found",
+                "INSPECTION_NOT_FOUND")).thenReturn(started);
+        when(inspections.start(any(), eq(id))).thenReturn(started);
+        String data = "{\"templateId\": \"" + template + "\", \"assetId\": \"" + asset + "\"}";
+        var result = service.push(deviceId, new SyncPushService.Push(List.of(
+                at("INSPECTION_START", "insp-00000001", id, data, null),
+                at("INSPECTION_START", "insp-00000002", id, data, null))), "2.4.1");
+        assertThat(result.results()).extracting(SyncPushService.ActionResult::result).containsExactly("applied", "duplicate");
+        verify(inspections, times(1)).start(argThat(in -> template.equals(in.templateId()) && asset.equals(in.assetId())), eq(id));
+    }
+
+    @Test
+    void anInspectionIsCompletedAtItsCurrentVersionWhereThePhoneWas() {
+        when(access.can("INSPECTION_PERFORM")).thenReturn(true);
+        UUID id = UUID.randomUUID(), asset = UUID.randomUUID();
+        var open = mock(com.pointregister.inspection.application.InspectionService.InspectionView.class);
+        when(open.version()).thenReturn(5L);
+        when(inspections.get(id)).thenReturn(open);
+        var done = mock(com.pointregister.inspection.application.InspectionService.InspectionView.class);
+        when(done.version()).thenReturn(6L);
+        when(done.assetId()).thenReturn(asset);
+        when(done.result()).thenReturn(com.pointregister.inspection.domain.Inspection.Result.PASS);
+        when(inspections.complete(eq(id), any())).thenReturn(done);
+        var values = mock(AssetService.Values.class);
+        when(values.version()).thenReturn(9L);
+        when(assets.values(asset)).thenReturn(values);
+        var result = service.push(deviceId, new SyncPushService.Push(List.of(
+                at("INSPECTION_COMPLETE", "insp-00000010", id, "{\"note\": \"All good\"}", new SyncPushService.Gps(5.6, -0.2, 8.0)))), "2.4.1");
+        assertThat(result.results().getFirst().result()).isEqualTo("applied");
+        assertThat(result.results().getFirst().version()).isEqualTo(6L);
+        verify(inspections).complete(eq(id), argThat(c -> c.version() == 5L && "All good".equals(c.note())
+                && c.lat().doubleValue() == 5.6 && c.lng().doubleValue() == -0.2));
+        verify(geo).seen(eq(asset), any(), any(), any(), eq(com.pointregister.geo.domain.AssetPosition.Source.SCAN),
+                eq(OffsetDateTime.parse("2026-12-01T09:30:00Z")));
+    }
+
+    @Test
+    void aSiteAuditDoneOfflineJudgesOnlyWhatWasPlacedByThen() {
+        when(access.can("SITE_AUDIT")).thenReturn(true);
+        UUID site = UUID.randomUUID();
+        when(sites.audit(eq(site), any(), any())).thenReturn(new com.pointregister.site.application.SiteService.AuditView(UUID.randomUUID(),
+                site, OffsetDateTime.parse("2026-12-01T09:30:00Z"), null, null, null, 2, 1, null, List.of()));
+        var result = service.push(deviceId, new SyncPushService.Push(List.of(at("SITE_AUDIT", "audit-0000001", site,
+                "{\"lines\": [], \"lat\": 5.1}", new SyncPushService.Gps(5.6, -0.2, 8.0)))), "2.4.1");
+        assertThat(result.results().getFirst().result()).isEqualTo("applied");
+        // done at the time on the phone; a position the device sent in part is not mixed with the gps
+        verify(sites).audit(eq(site), argThat(in -> in.lat().doubleValue() == 5.1 && in.lng() == null),
+                eq(OffsetDateTime.parse("2026-12-01T09:30:00Z")));
+    }
+
+    @Test
+    void aGroupCountedOfflineIsDatedTheDayItWasCounted() {
+        when(access.can("BIOLOGICAL_MANAGE")).thenReturn(true);
+        UUID group = UUID.randomUUID();
+        when(biological.count(eq(group), any())).thenReturn(new com.pointregister.biological.application.BiologicalService.CountView(
+                UUID.randomUUID(), group, java.time.LocalDate.of(2026, 12, 1), java.math.BigDecimal.TEN, java.math.BigDecimal.TEN, null,
+                null, null, null));
+        var result = service.push(deviceId, new SyncPushService.Push(List.of(
+                at("BIOLOGICAL_COUNT", "bio-000000001", group, "{\"counted\": 10}", null))), "2.4.1");
+        assertThat(result.results().getFirst().result()).isEqualTo("applied");
+        verify(biological).count(eq(group), argThat(c -> java.time.LocalDate.of(2026, 12, 1).equals(c.countedOn())
+                && c.counted().intValue() == 10));
+    }
+
+    @Test
+    void theBlocksActionsNeedTheWebsPermissions() {
+        when(access.can(anyString())).thenReturn(false);
+        var result = service.push(deviceId, new SyncPushService.Push(List.of(
+                at("INSPECTION_START", "deny-00000001", UUID.randomUUID(), "{}", null),
+                at("INSPECTION_ANSWERS", "deny-00000002", UUID.randomUUID(), "{}", null),
+                at("INSPECTION_COMPLETE", "deny-00000003", UUID.randomUUID(), "{}", null),
+                at("SITE_AUDIT", "deny-00000004", UUID.randomUUID(), "{}", null),
+                at("BIOLOGICAL_COUNT", "deny-00000005", UUID.randomUUID(), "{}", null))), "2.4.1");
+        assertThat(result.results()).extracting(SyncPushService.ActionResult::errorCode).containsOnly("FORBIDDEN");
+        verifyNoInteractions(inspections, sites, biological);
     }
 }

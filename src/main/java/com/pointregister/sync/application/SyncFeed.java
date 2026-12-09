@@ -7,7 +7,7 @@ import java.util.List;
  * it receives of it ({@code data}). The scope parameters are {@code :allBranches} / {@code :paths} (the member's
  * branches and those below them) and {@code :sectors} (the sectors the member reaches that are active).
  * <p>
- * Raw SQL by necessity: one generic reader over seventeen tables of eight modules, with ltree reach. Nothing here
+ * Raw SQL by necessity: one generic reader over two dozen tables of a dozen modules, with ltree reach. Nothing here
  * writes those tables.
  */
 final class SyncFeed {
@@ -125,6 +125,61 @@ final class SyncFeed {
     static final Table MOVEMENT_ITEM = new Table("movement_item", "movement_item", OWN, itemLive("t"),
             "to_jsonb(t)" + CLEAN);
 
+    // ---- stock-takes being counted: the count itself, its places and its lines, so a device can count offline
+
+    /** Counting, in reach, for a member who may count or read stock-takes ({@code :canStocktake}, as the web). */
+    static String stocktakeLive(String s) {
+        return ":canStocktake AND " + s + ".deleted_at IS NULL AND " + s + ".status = 'COUNTING' AND " + branchReach(s + ".branch_id");
+    }
+
+    static final Table STOCKTAKE = new Table("stocktake", "stocktake", OWN, stocktakeLive("t"), "to_jsonb(t)" + CLEAN);
+    static final Table STOCKTAKE_SCOPE = new Table("stocktake_scope", "stocktake_scope", OWN,
+            "EXISTS (SELECT 1 FROM stocktake s WHERE s.id = t.stocktake_id AND " + stocktakeLive("s") + ")", "to_jsonb(t)" + CLEAN);
+    /**
+     * A line (what the count expects and what it found so far, every counter's scans included), of an asset of a sector
+     * the device sees, with the asset's code and name: a line may be of an asset the device does not hold (found here
+     * from another branch). How each difference was settled stays on the server.
+     */
+    static final Table STOCKTAKE_LINE = new Table("stocktake_line", "stocktake_variance", OWN,
+            "EXISTS (SELECT 1 FROM stocktake s WHERE s.id = t.stocktake_id AND " + stocktakeLive("s") + ") AND EXISTS (SELECT 1 FROM "
+                    + "asset la WHERE la.id = t.asset_id AND " + sectorReach("la.sector_code") + ")",
+            """
+                    jsonb_build_object('id', t.id, 'stocktakeId', t.stocktake_id, 'assetId', t.asset_id, 'expected', t.expected,
+                        'expectedLocationId', t.expected_location_id, 'foundLocationId', t.found_location_id, 'result', t.result,
+                        'firstScannedAt', t.first_scanned_at, 'assetCode', (SELECT la.code FROM asset la WHERE la.id = t.asset_id),
+                        'assetName', (SELECT la.name FROM asset la WHERE la.id = t.asset_id), 'version', t.version)""");
+
+    // ---- Phase 9 blocks: checklists, open inspections, customer sites and their placements, biological groups
+
+    /** Of no sector (every member's), or of one the device sees. */
+    static String anySectorOrReach(String column) {
+        return "(" + column + " IS NULL OR " + sectorReach(column) + ")";
+    }
+
+    static String siteLive(String s) {
+        return s + ".deleted_at IS NULL AND " + s + ".status = 'ACTIVE' AND " + branchReach(s + ".branch_id") + " AND "
+                + anySectorOrReach(s + ".sector_code");
+    }
+
+    static final Table INSPECTION_TEMPLATE = new Table("inspection_template", "inspection_template", OWN,
+            "t.active AND " + anySectorOrReach("t.sector_code"), "to_jsonb(t)" + CLEAN);
+    /** Inspections under way in reach (to finish one begun elsewhere); their answers so far stay on the server. */
+    static final Table INSPECTION = new Table("inspection", "inspection", OWN,
+            "t.status = 'IN_PROGRESS' AND " + branchReach("t.branch_id") + " AND " + anySectorOrReach("t.sector_code"),
+            "to_jsonb(t)" + CLEAN);
+    static final Table CUSTOMER_SITE = new Table("customer_site", "customer_site", OWN, siteLive("t"), "to_jsonb(t)" + CLEAN);
+    /** What is placed at a site (to audit it offline), with the asset's code and name. */
+    static final Table SITE_PLACEMENT = new Table("site_placement", "site_placement", OWN,
+            "t.status IN ('PLACED', 'RECOVERY_REQUESTED') AND EXISTS (SELECT 1 FROM customer_site cs WHERE cs.id = t.site_id AND "
+                    + siteLive("cs") + ") AND EXISTS (SELECT 1 FROM asset pa WHERE pa.id = t.asset_id AND "
+                    + branchReach("pa.branch_id") + " AND " + sectorReach("pa.sector_code") + ")",
+            "to_jsonb(t)" + CLEAN + " || jsonb_build_object('assetCode', (SELECT pa.code FROM asset pa WHERE pa.id = t.asset_id), "
+                    + "'assetName', (SELECT pa.name FROM asset pa WHERE pa.id = t.asset_id))");
+    /** Active groups, to count offline; their valuation (BIOLOGICAL_VALUE on the web) stays on the server. */
+    static final Table BIO_GROUP = new Table("bio_group", "bio_group", OWN,
+            "t.status = 'ACTIVE' AND " + branchReach("t.branch_id") + " AND " + anySectorOrReach("t.sector_code"),
+            "to_jsonb(t)" + CLEAN + " - 'price_per_unit' - 'cost_to_sell_percent' - 'fair_value' - 'valued_on'");
+
     /** In the order a device best applies them (parents first); the feed itself is in change order. */
     static final List<Table> TABLES = List.of(
             ORGANISATION,
@@ -143,12 +198,18 @@ final class SyncFeed {
                             + sectorReach("c.sector_code") + ")", "to_jsonb(t)" + CLEAN),
             ASSET,
             MEDIA,
-            new Table("stocktake", "stocktake", OWN,
-                    "t.status = 'COUNTING' AND " + branchReach("t.branch_id"), "to_jsonb(t)" + CLEAN),
+            STOCKTAKE,
+            STOCKTAKE_SCOPE,
+            STOCKTAKE_LINE,
             MOVEMENT,
             MOVEMENT_ITEM,
             ORG_TRANSFER,
-            ORG_TRANSFER_ITEM);
+            ORG_TRANSFER_ITEM,
+            INSPECTION_TEMPLATE,
+            INSPECTION,
+            CUSTOMER_SITE,
+            SITE_PLACEMENT,
+            BIO_GROUP);
 
     private SyncFeed() {
     }
@@ -225,4 +286,34 @@ final class SyncFeed {
     static final String HELD_ITEMS_OF_MOVEMENTS = """
             SELECT k.entity_id FROM device_sync_item k JOIN movement_item t ON t.id = k.entity_id
             WHERE k.device_id = :device AND k.entity = 'movement_item' AND t.movement_id IN (:parents)""";
+
+    /** The places of these stock-takes, for a stock-take the device newly holds (written while it was a draft). */
+    static final String SCOPES_OF_STOCKTAKES = "SELECT t.id, t.version, CAST(" + STOCKTAKE_SCOPE.data() + " AS text) AS data "
+            + "FROM stocktake_scope t WHERE t.organisation_id = :org AND t.deleted_at IS NULL AND t.stocktake_id IN (:parents) AND "
+            + STOCKTAKE_SCOPE.live();
+
+    /** The lines of these stock-takes, for a stock-take the device newly holds. */
+    static final String LINES_OF_STOCKTAKES = "SELECT t.id, t.version, CAST(" + STOCKTAKE_LINE.data() + " AS text) AS data "
+            + "FROM stocktake_variance t WHERE t.organisation_id = :org AND t.deleted_at IS NULL AND t.stocktake_id IN (:parents) AND "
+            + STOCKTAKE_LINE.live();
+
+    /** What is placed at these sites, for a site the device newly holds (moved into its reach). */
+    static final String PLACEMENTS_OF_SITES = "SELECT t.id, t.version, CAST(" + SITE_PLACEMENT.data() + " AS text) AS data "
+            + "FROM site_placement t WHERE t.organisation_id = :org AND t.deleted_at IS NULL AND t.site_id IN (:parents) AND "
+            + SITE_PLACEMENT.live();
+
+    /** What the device holds of the places of these stock-takes, to drop with them (counting ended). */
+    static final String HELD_SCOPES_OF_STOCKTAKES = """
+            SELECT k.entity_id FROM device_sync_item k JOIN stocktake_scope t ON t.id = k.entity_id
+            WHERE k.device_id = :device AND k.entity = 'stocktake_scope' AND t.stocktake_id IN (:parents)""";
+
+    /** What the device holds of the lines of these stock-takes, to drop with them. */
+    static final String HELD_LINES_OF_STOCKTAKES = """
+            SELECT k.entity_id FROM device_sync_item k JOIN stocktake_variance t ON t.id = k.entity_id
+            WHERE k.device_id = :device AND k.entity = 'stocktake_line' AND t.stocktake_id IN (:parents)""";
+
+    /** What the device holds of the placements at these sites, to drop with them. */
+    static final String HELD_PLACEMENTS_OF_SITES = """
+            SELECT k.entity_id FROM device_sync_item k JOIN site_placement t ON t.id = k.entity_id
+            WHERE k.device_id = :device AND k.entity = 'site_placement' AND t.site_id IN (:parents)""";
 }

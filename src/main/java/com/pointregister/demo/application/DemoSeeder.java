@@ -108,6 +108,7 @@ class DemoSeeder {
     private final DemoPayments payments;
     private final DemoApiKeys apiKeys;
     private final DemoLabels labels;
+    private final DemoMobile mobile;
     private final SectorService sectors;
     private final CategoryAdminService categoryAdmin;
     private final BranchService branches;
@@ -126,7 +127,7 @@ class DemoSeeder {
 
     DemoSeeder(org.springframework.core.env.Environment environment, DemoOrganisations orgs, DemoVolume volume,
                DemoMaintenance maintenance, DemoFinance finance, DemoTransfers transfers, DemoNotifications notifications, DemoSectorPacks packs,
-               DemoSectorBlocks sectorBlocks, DemoSectorVolume sectorVolume, DemoBusiness business, DemoBilling billing, DemoPayments payments, DemoApiKeys apiKeys, DemoLabels labels, SectorService sectors,
+               DemoSectorBlocks sectorBlocks, DemoSectorVolume sectorVolume, DemoBusiness business, DemoBilling billing, DemoPayments payments, DemoApiKeys apiKeys, DemoLabels labels, DemoMobile mobile, SectorService sectors,
                CategoryAdminService categoryAdmin, BranchService branches, LocationService locations, AssetService assets,
                CustodyService custody, ConditionService condition, ExitService exits, EvidenceService evidence,
                ApprovalService approvals, ThirdPartyService thirdParties, MovementService movements, StocktakeService stocktakes) {
@@ -142,6 +143,7 @@ class DemoSeeder {
         this.payments = payments;
         this.apiKeys = apiKeys;
         this.labels = labels;
+        this.mobile = mobile;
         this.notifications = notifications;
         this.sectorBlocks = sectorBlocks;
         this.sectorVolume = sectorVolume;
@@ -198,6 +200,7 @@ class DemoSeeder {
         part("API keys for " + ORGANISATION, () -> apiKeys.ridgeview(d));
         part("API keys of the pilots", apiKeys::pilots);
         part("label templates for " + ORGANISATION, () -> labels.ridgeview(d));
+        part("an offline count on a phone of " + ORGANISATION, () -> mobile.ridgeview(d));
         part("load-test organisations", volume::loadOrganisations);
         log.info("Demo data ready in {} s. Sign in as owner{} with password {} (docs/DEMO-DATA.md)",
                 (System.currentTimeMillis() - started) / 1000, DOMAIN, PASSWORD);

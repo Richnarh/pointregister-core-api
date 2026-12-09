@@ -202,9 +202,43 @@ SITE_MANAGE goes to Owner, Admin and Asset Manager. SITE_AUDIT goes to them and 
 BIOLOGICAL_MANAGE goes to Owner, Admin, Asset Manager and Field Officer. BIOLOGICAL_VALUE goes to Owner, Admin and
 Finance.
 
-## Not built yet
+## Mobile sync (V91)
 
-- Mobile sync actions for these blocks (positions from scans, inspections and audits offline).
+- **The feed** (`GET /sync/changes`) now also carries:
+  - `inspection_template`: active checklists of no sector or of a sector the device sees;
+  - `inspection`: inspections in progress in reach. The answers given so far stay on the server, so an inspection
+    begun on the web and finished on the phone sends its remaining answers;
+  - `customer_site`: active sites in reach;
+  - `site_placement`: what is placed (or asked back) at those sites, of an asset in the member's branches and sectors
+    (as the web), with `assetCode` and `assetName`. A site that enters the feed brings its placements; one that
+    leaves takes them with it;
+  - `bio_group`: active groups in reach, without the valuation (price, costs to sell, fair value, valued on). The
+    web shows it; the phone has no use for it, so it stays on the server.
+- **Push actions** (`POST /sync/push`), each with the web's permission and rules:
+  - `INSPECTION_START`: `entityId` is the inspection's id, made on the device. `data` is the web's start
+    `{templateId, assetId | locationId | featureId, contextType?, contextId?}`. The id of an inspection the member
+    sees answers `duplicate`; one they cannot see is rejected 409 `ID_IN_USE`. Needs INSPECTION_PERFORM.
+  - `INSPECTION_ANSWERS`: `data` is `{answers: [{key, value, note, mediaIds}]}`; the latest answer stands.
+  - `INSPECTION_COMPLETE`: `data` is `{note?}`. It runs at the inspection's current version; gps fills lat and lng
+    (unless the device sent either) and gives an inspected asset still in reach its position. It completes on the
+    answers the server holds: the app sends it only once its answers were applied.
+  - `SITE_AUDIT`: `entityId` is the site. `data` is the web's audit `{lines: [{assetId, found, note}], note?,
+    inspectionTemplateId?}`; gps fills lat and lng. The audit is dated `occurredAt`, and only placements made by then
+    are judged: an asset placed after the phone last synced is not marked missing. A later audit already recorded
+    stays the placement's last. Needs SITE_AUDIT.
+  - `BIOLOGICAL_COUNT`: `entityId` is the group. `data` is `{counted, countedOn?, note?}`; `countedOn` defaults to
+    the day of `occurredAt`. Needs BIOLOGICAL_MANAGE.
+- **Positions from scans:** a `STOCKTAKE_SCAN` that finds an asset, and a completed inspection of an asset, record the
+  asset's position from the phone's gps (source SCAN), as of `occurredAt`. A position recorded later (set by hand
+  meanwhile, or a newer scan) stays. Only a usable fix counts: a latitude and longitude in range, and an accuracy
+  (when sent) of 0 to 1000 metres. Anything else leaves the position as it was, and the action still applies.
+- **Limits:** the feed does not follow the sector packs' feature switches: a block switched off keeps syncing what it
+  already holds (the push actions answer 404 `FEATURE_NOT_ENABLED`, as the web). A line or placement whose asset
+  moves to another branch or sector is refreshed only when the line or placement itself changes (as movement items).
+- **Tests:** `SyncPushServiceTest` (the actions, the positions, the permissions) and `SyncRulesTest` (a usable fix,
+  the feed's tables).
+- **Demo:** Kofi Adjei's phone at Ridgeview ("Kofi's Galaxy A15") has pushed the scans of the Annex term-end count,
+  and the assets it found carry its positions (`DemoMobile`).
 
 ## Names, currency and idempotency
 

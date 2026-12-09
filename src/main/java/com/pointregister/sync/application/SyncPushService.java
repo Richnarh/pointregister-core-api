@@ -53,7 +53,9 @@ public class SyncPushService {
         ASSET_CREATE, ASSET_UPDATE, EVIDENCE_ATTACH, STOCKTAKE_SCAN, MOVEMENT_DISPATCH_SCAN, MOVEMENT_RECEIVE_SCAN,
         TRANSFER_DISPATCH_SCAN, TRANSFER_RECEIVE_SCAN, CONDITION_REPORT,
         // Phase 6: maintenance
-        FAULT_REPORT, METER_READING, WORK_ORDER_START, WORK_ORDER_TASKS, WORK_ORDER_COMPLETE, PART_ISSUE
+        FAULT_REPORT, METER_READING, WORK_ORDER_START, WORK_ORDER_TASKS, WORK_ORDER_COMPLETE, PART_ISSUE,
+        // Phase 9 blocks: inspections, site audits and counts of biological groups
+        INSPECTION_START, INSPECTION_ANSWERS, INSPECTION_COMPLETE, SITE_AUDIT, BIOLOGICAL_COUNT
     }
 
     public record Gps(Double lat, Double lng, Double accuracy) {
@@ -97,6 +99,10 @@ public class SyncPushService {
     private final com.pointregister.maintenance.application.MeterReadingService meters;
     private final com.pointregister.maintenance.application.WorkOrderService workOrders;
     private final com.pointregister.maintenance.application.WorkOrderCostService costs;
+    private final com.pointregister.geo.application.GeoService geo;
+    private final com.pointregister.inspection.application.InspectionService inspections;
+    private final com.pointregister.site.application.SiteService sites;
+    private final com.pointregister.biological.application.BiologicalService biological;
 
     public SyncPushService(CrudService cs, AccessService access, DeviceService devices, AssetService assets, EvidenceService evidence,
                            ConditionService condition, StocktakeService stocktakes, MovementService movements,
@@ -105,7 +111,15 @@ public class SyncPushService {
                            com.pointregister.maintenance.application.MeterReadingService meters,
                            com.pointregister.maintenance.application.WorkOrderService workOrders,
                            com.pointregister.maintenance.application.WorkOrderCostService costs,
+                           com.pointregister.geo.application.GeoService geo,
+                           com.pointregister.inspection.application.InspectionService inspections,
+                           com.pointregister.site.application.SiteService sites,
+                           com.pointregister.biological.application.BiologicalService biological,
                            PlatformTransactionManager tm) {
+        this.geo = geo;
+        this.inspections = inspections;
+        this.sites = sites;
+        this.biological = biological;
         this.faults = faults;
         this.meters = meters;
         this.workOrders = workOrders;
@@ -380,7 +394,7 @@ public class SyncPushService {
             case ASSET_CREATE -> createAsset(device, a);
             case ASSET_UPDATE -> updateAsset(device, a);
             case EVIDENCE_ATTACH -> attach(a);
-            case STOCKTAKE_SCAN -> scan(a, occurred);
+            case STOCKTAKE_SCAN -> scan(a, occurred, gps);
             case MOVEMENT_DISPATCH_SCAN -> dispatch(a, gps);
             case MOVEMENT_RECEIVE_SCAN -> receive(a, gps);
             case CONDITION_REPORT -> report(a);
@@ -388,6 +402,11 @@ public class SyncPushService {
             case FAULT_REPORT -> reportFault(a);
             case METER_READING -> meterReading(a, occurred);
             case WORK_ORDER_START, WORK_ORDER_TASKS, WORK_ORDER_COMPLETE, PART_ISSUE -> work(type, a);
+            case INSPECTION_START -> startInspection(a);
+            case INSPECTION_ANSWERS -> answerInspection(a);
+            case INSPECTION_COMPLETE -> completeInspection(a, gps, occurred);
+            case SITE_AUDIT -> auditSite(a, gps, occurred);
+            case BIOLOGICAL_COUNT -> countGroup(a, occurred);
             // handled before any transaction of this push (see receiveTransfer)
             case TRANSFER_RECEIVE_SCAN -> throw new IllegalStateException("TRANSFER_RECEIVE_SCAN runs on its own");
         };
@@ -494,7 +513,7 @@ public class SyncPushService {
     }
 
     /** One scan or tick into an open stock-take; the action's key is its client id. */
-    private Outcome scan(Action a, OffsetDateTime occurred) {
+    private Outcome scan(Action a, OffsetDateTime occurred, Gps gps) {
         if (!access.can("STOCKTAKE_COUNT") && !access.can("STOCKTAKE_MANAGE")) throw forbidden();
         UUID stocktakeId = entity(a);
         ObjectNode data = object(a.data());
@@ -507,7 +526,95 @@ public class SyncPushService {
         String clientId = a.idempotencyKey().length() <= 64 ? a.idempotencyKey() : JavaUtils.sha256(a.idempotencyKey()).substring(0, 64);
         StocktakeService.ScanResult r = stocktakes.scan(stocktakeId, new StocktakeService.ScanBatch(List.of(new StocktakeService.ScanIn(
                 clientId, m, code, assetId == null ? null : uuid(assetId), location == null ? null : uuid(location), occurred))));
-        return Outcome.applied(null, r.scans().isEmpty() ? null : r.scans().getFirst());
+        StocktakeService.ScanOut out = r.scans().isEmpty() ? null : r.scans().getFirst();
+        // where the asset was found: its position, from the phone's
+        if (out != null && out.assetId() != null) seen(out.assetId(), gps, occurred);
+        return Outcome.applied(null, out);
+    }
+
+    /** Records a scanned asset's position from the phone's, when the phone sent a usable one (a bad one is ignored). */
+    private void seen(UUID assetId, Gps gps, OffsetDateTime occurred) {
+        if (!SyncRules.usable(gps.lat(), gps.lng(), gps.accuracy())) return;
+        // as of when it was seen: a position recorded later stays
+        geo.seen(assetId, java.math.BigDecimal.valueOf(gps.lat()), java.math.BigDecimal.valueOf(gps.lng()),
+                gps.accuracy() == null ? null : java.math.BigDecimal.valueOf(gps.accuracy()),
+                com.pointregister.geo.domain.AssetPosition.Source.SCAN, occurred);
+    }
+
+    /** The phone's position into {@code data}'s lat and lng, unless the device sent either itself. */
+    private static void position(ObjectNode data, Gps gps) {
+        if (data.has("lat") || data.has("lng") || !SyncRules.usable(gps.lat(), gps.lng(), gps.accuracy())) return;
+        data.put("lat", gps.lat());
+        data.put("lng", gps.lng());
+    }
+
+    /**
+     * {@code INSPECTION_START}: an inspection begun on the device, under the id it gave it ({@code entityId}); data as the
+     * web's start {templateId, assetId | locationId | featureId, contextType?, contextId?}. An id already used answers
+     * duplicate.
+     */
+    private Outcome startInspection(Action a) {
+        require("INSPECTION_PERFORM");
+        UUID id = entity(a);
+        Long existing = inspectionVersion(id);
+        if (existing != null) return new Outcome("duplicate", existing, List.of(), null);
+        // an id the member cannot see (out of reach): not theirs to begin again
+        if (Boolean.TRUE.equals(cs.sql("SELECT count(*) > 0 FROM inspection WHERE id = :id").param("id", id).scalar(Boolean.class))) {
+            throw new ApiError(HttpStatus.CONFLICT, "This inspection id is already used. Begin it under a new id.", "ID_IN_USE");
+        }
+        var v = inspections.start(read(object(a.data()), com.pointregister.inspection.application.InspectionService.StartIn.class), id);
+        return Outcome.applied(v.version(), Map.of("number", v.number()));
+    }
+
+    /** {@code INSPECTION_ANSWERS}: answers recorded on the device {answers: [{key, value, note, mediaIds}]}; the latest stands. */
+    private Outcome answerInspection(Action a) {
+        require("INSPECTION_PERFORM");
+        var v = inspections.answer(entity(a), read(object(a.data()), com.pointregister.inspection.application.InspectionService.Answers.class));
+        return Outcome.applied(v.version(), Map.of("passed", v.passed(), "failed", v.failed()));
+    }
+
+    /**
+     * {@code INSPECTION_COMPLETE}: at the inspection's current version (finishing is not an edit that can conflict);
+     * {note?}; gps fills lat and lng, and gives an inspected asset its position.
+     */
+    private Outcome completeInspection(Action a, Gps gps, OffsetDateTime occurred) {
+        require("INSPECTION_PERFORM");
+        UUID id = entity(a);
+        ObjectNode data = object(a.data());
+        data.put("version", inspections.get(id).version());
+        position(data, gps);
+        var v = inspections.complete(id, read(data, com.pointregister.inspection.application.InspectionService.Complete.class));
+        // the asset's position only while it is still in the member's reach and in the register
+        if (v.assetId() != null && versionIfReachable(v.assetId()) != null) seen(v.assetId(), gps, occurred);
+        return Outcome.applied(v.version(), Map.of("result", v.result() == null ? "" : v.result().name(), "faultsRaised", v.faultsRaised()));
+    }
+
+    /**
+     * {@code SITE_AUDIT}: an audit of the site {@code entityId} done on the device, as the web's {lines: [{assetId, found,
+     * note}], note?, inspectionTemplateId?}; gps fills lat and lng. The action's key keeps it from being recorded twice.
+     */
+    private Outcome auditSite(Action a, Gps gps, OffsetDateTime occurred) {
+        require("SITE_AUDIT");
+        ObjectNode data = object(a.data());
+        position(data, gps);
+        // as of when it was done: what was placed after it is not judged
+        var v = sites.audit(entity(a), read(data, com.pointregister.site.application.SiteService.AuditIn.class), occurred);
+        return Outcome.applied(null, Map.of("auditId", v.id(), "found", v.found()));
+    }
+
+    /**
+     * {@code BIOLOGICAL_COUNT}: a head count of the group {@code entityId} {counted, countedOn?, note?}; countedOn defaults
+     * to the day it was counted on the device. The action's key keeps it from being recorded twice.
+     */
+    private Outcome countGroup(Action a, OffsetDateTime occurred) {
+        require("BIOLOGICAL_MANAGE");
+        ObjectNode data = object(a.data());
+        if (!data.has("countedOn") && occurred != null) data.put("countedOn", occurred.toLocalDate().toString());
+        var v = biological.count(entity(a), read(data, com.pointregister.biological.application.BiologicalService.CountIn.class));
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("countId", v.id());
+        out.put("difference", v.difference());
+        return Outcome.applied(null, out);
     }
 
     /** The scan out of a movement: its items as scanned, at the movement's current version (scans never conflict). */
@@ -616,6 +723,16 @@ public class SyncPushService {
     }
 
     // ---- helpers
+
+    /** The version of an inspection with this id, or null when there is none the member can see. */
+    private Long inspectionVersion(UUID id) {
+        try {
+            return inspections.get(id).version();
+        } catch (ApiError e) {
+            if (e.getStatus() == HttpStatus.NOT_FOUND) return null;
+            throw e;
+        }
+    }
 
     private Long versionIfReachable(UUID id) {
         try {

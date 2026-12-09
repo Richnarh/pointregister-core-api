@@ -195,6 +195,15 @@ public class InspectionService {
      */
     @Transactional
     public InspectionView start(StartIn in) {
+        return start(in, null);
+    }
+
+    /**
+     * As {@link #start(StartIn)}, under the id a device gave it offline ({@code id}; null for a new one). The caller
+     * checks first that no inspection already has it.
+     */
+    @Transactional
+    public InspectionView start(StartIn in, UUID id) {
         requireFeature();
         if (in == null || in.templateId() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the checklist.", "TEMPLATE_REQUIRED");
         int subjects = (in.assetId() != null ? 1 : 0) + (in.locationId() != null ? 1 : 0) + (in.featureId() != null ? 1 : 0);
@@ -206,7 +215,7 @@ public class InspectionService {
             throw new ApiError(HttpStatus.BAD_REQUEST, "Give both the context type and its id, or neither.", "CONTEXT_INVALID");
         }
         Inspection i = new Inspection();
-        i.setId(JavaUtils.genId());
+        i.setId(id != null ? id : JavaUtils.genId());
         i.setOrganisationId(CurrentUser.organisationId());
         if (in.assetId() != null) {
             AssetLedger.AssetRef a = ledger.reachable(in.assetId());

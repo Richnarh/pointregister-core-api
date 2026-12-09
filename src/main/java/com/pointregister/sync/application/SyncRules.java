@@ -283,4 +283,14 @@ public final class SyncRules {
         String padded = rendered.length() >= width ? rendered : "0".repeat(width - rendered.length()) + rendered;
         return padded.equals(digits) ? n : null;
     }
+
+    /**
+     * Whether a phone's position can be recorded: a latitude and a longitude in range, and an accuracy (when given) of 0
+     * to 1000 metres. A fix worse than a kilometre says little of where an asset is.
+     */
+    static boolean usable(Double lat, Double lng, Double accuracy) {
+        if (lat == null || lng == null || lat.isNaN() || lng.isNaN()) return false;
+        if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return false;
+        return accuracy == null || !accuracy.isNaN() && accuracy >= 0 && accuracy <= 1000;
+    }
 }

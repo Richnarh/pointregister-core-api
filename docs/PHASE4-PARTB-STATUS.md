@@ -65,7 +65,8 @@ of this work (the owner UI was not asked to build them yet).
 | `ASSET_CREATE` | Done. `entityId` = the asset's UUID v7; `data` = the web's create fields, plus `codeBlockId` for a block code |
 | `ASSET_UPDATE` | Done. `baseVersion` required; `data` = the web's edit fields (`attributes` key by key, `clear`) |
 | `EVIDENCE_ATTACH` | Done. `data { mediaId, eventId \| eventType, lock }`; `eventType` picks the asset's latest event of that type |
-| `STOCKTAKE_SCAN` | Done. `entityId` = the stock-take; `data { code \| assetId, locationId, method }` |
+| `STOCKTAKE_SCAN` | Done. `entityId` = the stock-take; `data { code \| assetId, locationId, method }`. Added (V91): a usable gps gives the asset found its position (source SCAN); the stock-take's places and lines are in the feed |
+| `INSPECTION_START`, `INSPECTION_ANSWERS`, `INSPECTION_COMPLETE`, `SITE_AUDIT`, `BIOLOGICAL_COUNT` | Done (V91). See `PHASE9-SHARED-BLOCKS.md` |
 | `MOVEMENT_DISPATCH_SCAN`, `MOVEMENT_RECEIVE_SCAN` | Done. `entityId` = the movement; `data` = the web's dispatch / receipt, at the movement's current version; gps fills latitude and longitude |
 | `CONDITION_REPORT` | Done. `data { condition, status, note }`, or `{ damage: { ...the web's damage report } }` |
 | `TRANSFER_DISPATCH_SCAN` | Done. `entityId` = the transfer; `data` = the web's dispatch (`items: [{ itemId \| code, condition, note }]`, carrier, waybill ...), at the transfer's current version; gps fills latitude and longitude. Part A's `TransferHandoverService.dispatch` |

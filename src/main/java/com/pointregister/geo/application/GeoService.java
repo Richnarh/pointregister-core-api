@@ -85,7 +85,16 @@ public class GeoService {
      */
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY, noRollbackFor = ApiError.class)
     public void seen(UUID assetId, BigDecimal lat, BigDecimal lng, BigDecimal accuracyM, AssetPosition.Source source) {
-        record(assetId, GeoRules.point(lat, lng), GeoRules.accuracy(accuracyM), source);
+        record(assetId, GeoRules.point(lat, lng), GeoRules.accuracy(accuracyM), source, null);
+    }
+
+    /**
+     * As above, seen at {@code seenAt} (a scan recorded offline; null or ahead of now: now). A position recorded later
+     * than that (set by hand meanwhile, or a newer scan) stays.
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public void seen(UUID assetId, BigDecimal lat, BigDecimal lng, BigDecimal accuracyM, AssetPosition.Source source, OffsetDateTime seenAt) {
+        record(assetId, GeoRules.point(lat, lng), GeoRules.accuracy(accuracyM), source, seenAt);
     }
 
     /** {@code GET /assets/{id}/position}: null when it has none. 404 {@code ASSET_NOT_FOUND}. */
@@ -108,6 +117,12 @@ public class GeoService {
     }
 
     private AssetPosition record(UUID assetId, GeoRules.Point p, BigDecimal accuracy, AssetPosition.Source source) {
+        return record(assetId, p, accuracy, source, null);
+    }
+
+    /** {@code seenAt} null: now, always recorded. Otherwise recorded only over an older position (or a cleared one). */
+    private AssetPosition record(UUID assetId, GeoRules.Point p, BigDecimal accuracy, AssetPosition.Source source, OffsetDateTime seenAt) {
+        OffsetDateTime at = seenAt != null && seenAt.isBefore(AppTime.now()) ? seenAt : AppTime.now();
         // one row per asset, written in one statement: two first positions at once do not collide on the unique key
         cs.sql("""
                         INSERT INTO asset_position (id, organisation_id, asset_id, lat, lng, accuracy_m, source, recorded_at, recorded_by_membership_id,
@@ -115,9 +130,11 @@ public class GeoService {
                         VALUES (:id, :org, :asset, :lat, :lng, :accuracy, :source, :at, :by, now(), :createdBy)
                         ON CONFLICT (organisation_id, asset_id) DO UPDATE SET lat = EXCLUDED.lat, lng = EXCLUDED.lng, accuracy_m = EXCLUDED.accuracy_m,
                             source = EXCLUDED.source, recorded_at = EXCLUDED.recorded_at, recorded_by_membership_id = EXCLUDED.recorded_by_membership_id,
-                            deleted_at = NULL, updated_at = now(), updated_by = EXCLUDED.created_by, version = asset_position.version + 1""")
+                            deleted_at = NULL, updated_at = now(), updated_by = EXCLUDED.created_by, version = asset_position.version + 1
+                        WHERE NOT :onlyNewer OR asset_position.deleted_at IS NOT NULL OR asset_position.recorded_at <= EXCLUDED.recorded_at""")
+                .param("onlyNewer", seenAt != null)
                 .param("id", JavaUtils.genId()).param("org", CurrentUser.organisationId()).param("asset", assetId).param("lat", p.lat())
-                .param("lng", p.lng()).param("accuracy", accuracy).param("source", source.name()).param("at", AppTime.now())
+                .param("lng", p.lng()).param("accuracy", accuracy).param("source", source.name()).param("at", at)
                 .param("by", com.pointregister.utils.RequestContext.find().map(com.pointregister.utils.RequestContext::membershipId).orElse(null))
                 .param("createdBy", com.pointregister.config.Auditor.current())
                 .update();

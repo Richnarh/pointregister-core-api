@@ -238,7 +238,15 @@ Spec: [Technical Spec — Phase 3](https://claude.ai/artifact/NAtR54mj8aEmEbpRTp
 - Tests: `StocktakeRulesTest`, `AssetSearchSqlTest`, `ModuleBoundaryTest`. `RowLevelSecurityTest` lists the four
   tables; `CrossTenantApiTest` has B's draft stock-take. Neither run.
 - Done with the reports: the variance report as PDF or Excel (`GET /reports/stocktake?id=`).
-- Not yet: a mobile offline count (later phases).
+- Done (V91): a mobile offline count. A device whose member may count, run or read stock-takes (STOCKTAKE_COUNT,
+  STOCKTAKE_MANAGE or INVENTORY_VIEW, as the web) downloads the stock-takes being counted in its reach, with their places
+  (`stocktake_scope`) and their lines (`stocktake_line`, from `stocktake_variance`). A line is what the count
+  expects of an asset of a sector the device sees, and what every counter has found so far; it carries `assetCode`
+  and `assetName`, because a line may be of an asset found here from another branch. How each difference was settled
+  stays on the server. A stock-take that enters the feed (counting started after the draft synced) brings its places
+  and lines. Scans are pushed as `STOCKTAKE_SCAN`, as before. When counting ends, the stock-take leaves the
+  feed and its places and lines go with it. A scan that finds an asset also records the asset's position from the
+  phone's gps (see `PHASE9-SHARED-BLOCKS.md`).
 
 ## Inventory and "as at" (V37)
 
