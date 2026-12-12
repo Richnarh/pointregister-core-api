@@ -119,10 +119,10 @@ public class Pagination<T> {
 
     /**
      * A page of a "changed since" list ({@link SyncCursor.Window}) of an entity with the audit columns: the rows the
-     * consumer selects that changed at or after the window's time and come after its cursor, ordered by
-     * ({@code coalesce(updatedAt, createdAt)}, id) ascending, at most {@code size}. The consumer must not set an ORDER BY
-     * (it is replaced). {@code count} is the rows from this page to the end, {@code totalPages} the pages left
-     * (this one included), {@code page} is 0 and {@code nextCursor} is null on the last page.
+     * consumer selects that changed at or after the window's time (and before its settle time) and come after its cursor,
+     * ordered by ({@code coalesce(updatedAt, createdAt)}, id) ascending, at most {@code size}. The consumer must not set
+     * an ORDER BY (it is replaced). {@code count} and {@code totalPages} describe this page only ({@link #syncResult}),
+     * {@code page} is 0 and {@code nextCursor} is null on the last page.
      */
     public PagedResult<T> sync(SyncCursor.Window window, int size, Consumer<QueryBuilder<T>> builderConsumer) {
         if (!com.pointregister.entities.BaseModel.class.isAssignableFrom(entityClass)) {
