@@ -65,7 +65,7 @@ public final class ApiScopes {
      * key and webhook settings themselves, devices and sync, setup, the platform console, and the public routes.
      */
     public static final Set<String> BLOCKED = Set.of("auth", "me", "invitations", "support-grants", "support-sessions",
-            "billing", "prices", "api-keys", "webhook-endpoints", "webhook-deliveries", "devices", "sync", "notifications",
+            "billing", "prices", "sector-features", "landing-texts", "api-keys", "webhook-endpoints", "webhook-deliveries", "devices", "sync", "notifications",
             "setup", "platform", "saved-views", "storage", "public", "webhooks", "developer", "internal", "actuator",
             // a whole-organisation export and the global search cross every area: never for a key
             "exports", "search",

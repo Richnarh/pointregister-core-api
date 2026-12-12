@@ -218,6 +218,9 @@ public:
       # the sector catalogue, listed on the sign-up screen
       - /sectors
       - /sectors/*
+      # the landing page's wording: each sector feature's title and sentence, and the page's texts
+      - /sector-features
+      - /landing-texts
       # the price list, on the public pricing page
       - /prices
       # the integration contract (API keys' routes, with their scopes)
