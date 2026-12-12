@@ -91,7 +91,7 @@
 		<dependency>
 			<groupId>com.nimbusds</groupId>
 			<artifactId>nimbus-jose-jwt</artifactId>
-			<version>10.4</version>
+			<version>10.11</version>
 		</dependency>
 		<!-- phone numbers in E.164, Ghana (+233) by default -->
 		<dependency>
