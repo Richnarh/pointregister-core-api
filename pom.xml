@@ -97,7 +97,7 @@
 		<dependency>
 			<groupId>com.googlecode.libphonenumber</groupId>
 			<artifactId>libphonenumber</artifactId>
-			<version>9.0.19</version>
+			<version>9.0.44</version>
 		</dependency>
 		<!-- Asset labels: PDF sheets (Apache PDFBox) with QR codes and Code 128 barcodes (ZXing) -->
 		<dependency>
