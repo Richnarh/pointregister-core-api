@@ -176,7 +176,7 @@
 		<dependency>
 			<groupId>com.tngtech.archunit</groupId>
 			<artifactId>archunit</artifactId>
-			<version>1.4.1</version>
+			<version>1.5.1</version>
 			<scope>test</scope>
 		</dependency>
 		<!-- fake Google and Apple keys, the SMS gateway and the email APIs (shaded: no Jetty or Jackson 2 on the classpath) -->
