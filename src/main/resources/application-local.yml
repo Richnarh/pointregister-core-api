@@ -15,9 +15,10 @@ platform:
     password: ${PLATFORM_DB_PASSWORD:asset_platform_local}
   # the first console admin (pointregister-console-ui on http://localhost:4320), created at startup when missing; the
   # authenticator is set up at the first sign-in. Local-only defaults: staging and production set their own.
+  # The same person as the demo's tester (pointregister.demo.tester-email), with the demo password.
   bootstrap:
-    email: ${PLATFORM_BOOTSTRAP_EMAIL:console@pointregister.local}
-    password: ${PLATFORM_BOOTSTRAP_PASSWORD:pr-console-7Kq2mWzX}
+    email: ${PLATFORM_BOOTSTRAP_EMAIL:richardnarh001@gmail.com}
+    password: ${PLATFORM_BOOTSTRAP_PASSWORD:Ridgeview-Demo-2026}
 
 auth:
   refresh-cookie:
@@ -39,6 +40,9 @@ sms:
 pointregister:
   demo:
     enabled: ${DEMO_DATA:true}
+    # a tester's own sign-in, made a second owner of Ridgeview with the demo password (empty for none)
+    tester-email: ${DEMO_TESTER_EMAIL:richardnarh001@gmail.com}
+    tester-name: ${DEMO_TESTER_NAME:Richard Narh}
     # more assets in Ridgeview, and the load-test organisations (0 for none); each is built once
     ridgeview-extra-assets: ${DEMO_RIDGEVIEW_EXTRA_ASSETS:400}
     # one pilot organisation per Phase 9 sector pack, with this many assets

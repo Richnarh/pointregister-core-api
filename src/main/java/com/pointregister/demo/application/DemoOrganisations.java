@@ -87,6 +87,25 @@ class DemoOrganisations {
     }
 
     /**
+     * A tester's own sign-in as a second owner of the organisation (all branches, all sectors), with the demo password and
+     * no second factor; added once. Someone who already signs in with this email keeps their password and is only made
+     * an owner here.
+     */
+    boolean tester(DemoContext d, String email, String fullName) {
+        return Boolean.TRUE.equals(system(() -> {
+            UUID userId = cs.sql("SELECT id FROM app_user WHERE email = :e").param("e", email).scalar(UUID.class);
+            TenantSession.bind(cs.getEm(), d.org, null);
+            if (userId != null && Boolean.TRUE.equals(cs.sql("""
+                            SELECT count(*) > 0 FROM membership
+                            WHERE organisation_id = :org AND user_id = :u AND deleted_at IS NULL""")
+                    .param("org", d.org).param("u", userId).scalar(Boolean.class))) return false;
+            if (userId == null) userId = auth.createPasswordUser(email, fullName, DemoSeeder.PASSWORD, true).getId();
+            members.addForDemo(d.org, userId, "OWNER", d.branch.get("head"), Membership.BranchScope.ALL, List.of(), List.of());
+            return true;
+        }));
+    }
+
+    /**
      * Verified, as the platform's review would leave it (transfers between organisations need it), and listed in the
      * directory.
      */

@@ -96,6 +96,11 @@ Their emails are verified and none has two-factor sign-in, so they sign in at on
 | `sales.officer@ridgeview.test` | Akua Sarpong | Field officer | Takoradi Office only |
 | `leaver.it@ridgeview.test`, `leaver.sales@`, `leaver.driver@`, `leaver.contract@` | Selorm Kpodo, Nana Yeboah, Ato Quansah, Esi Nyarko | Field officers (Esi: viewer) | their home branch only (the leavers of the General Business pack) |
 
+The tester's own email (`pointregister.demo.tester-email`, locally `richardnarh001@gmail.com`; `DEMO_TESTER_EMAIL`
+changes it, empty for none) is added as a second owner of Ridgeview with the same password, on the next start, also
+to a demo built earlier. Locally the same email and password are the platform console's admin
+(`platform.bootstrap`); the console asks for an authenticator code after the password.
+
 ## What is in it
 
 - **Sectors:** Education and General Business, with their template categories and fields; useful lives set on the

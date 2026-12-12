@@ -206,6 +206,11 @@ class DemoSeeder {
         part("label templates for " + ORGANISATION, () -> labels.ridgeview(d));
         part("an offline count on a phone of " + ORGANISATION, () -> mobile.ridgeview(d));
         part("load-test organisations", volume::loadOrganisations);
+        String tester = environment.getProperty("pointregister.demo.tester-email", "").strip().toLowerCase(java.util.Locale.ROOT);
+        if (!tester.isEmpty()) part("the tester's sign-in to " + ORGANISATION, () -> {
+            if (orgs.tester(d, tester, environment.getProperty("pointregister.demo.tester-name", "Demo Tester")))
+                log.info("Demo data: {} is an owner of {}; sign in with password {}", com.pointregister.utils.LogMasks.email(tester), ORGANISATION, PASSWORD);
+        });
         log.info("Demo data ready in {} s. Sign in as owner{} with password {} (docs/DEMO-DATA.md)",
                 (System.currentTimeMillis() - started) / 1000, DOMAIN, PASSWORD);
     }
