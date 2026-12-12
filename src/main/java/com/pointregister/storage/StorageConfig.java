@@ -14,7 +14,7 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Arrays;
 
-/** Picks the {@link ObjectStorage} from {@code STORAGE_PROVIDER}: local (default), r2 or s3 (as in Bluekios). */
+/** Picks the {@link ObjectStorage} from {@code STORAGE_PROVIDER}: local (default), r2, s3 or imagekit (as in Bluekios). */
 @Configuration
 public class StorageConfig {
     private static final Logger log = LoggerFactory.getLogger(StorageConfig.class);
@@ -28,11 +28,15 @@ public class StorageConfig {
                     props.publicBucket(), props.privateBucket());
             return new S3Storage(props);
         }
+        if (props.isImageKit()) {
+            log.info("File storage: ImageKit at {} (folder /{})", props.imagekitUrlEndpoint(), props.imagekitFolder());
+            return new ImageKitStorage(props);
+        }
         if (!props.provider().equals("local")) {
-            throw new IllegalStateException("Unknown STORAGE_PROVIDER '" + props.provider() + "' (local, r2 or s3)");
+            throw new IllegalStateException("Unknown STORAGE_PROVIDER '" + props.provider() + "' (local, r2, s3 or imagekit)");
         }
         if (Arrays.asList(env.getActiveProfiles()).contains("prod") || Arrays.asList(env.getActiveProfiles()).contains("staging")) {
-            throw new IllegalStateException("Staging and production store files in R2 or S3: set STORAGE_PROVIDER");
+            throw new IllegalStateException("Staging and production store files in ImageKit, R2 or S3: set STORAGE_PROVIDER");
         }
         byte[] key;
         if (props.signingKey().isBlank()) {

@@ -11,9 +11,10 @@ import java.util.Optional;
  *   <li>{@link Bucket#PRIVATE}: organisation logos, verification documents and, from Phase 2, asset media. Never
  *       public; read through an expiring signed link.</li>
  * </ul>
- * Keys are relative, slash-separated and start with the organisation ({@code org/<orgId>/<area>/<file>}). Two
- * implementations, carried over from Bluekios: {@link LocalDiskStorage} (default, dev and tests) and
- * {@link S3Storage} (Cloudflare R2 or any S3-compatible store), picked by {@code STORAGE_PROVIDER}.
+ * Keys are relative, slash-separated and start with the organisation ({@code org/<orgId>/<area>/<file>}). Three
+ * implementations, carried over from Bluekios: {@link LocalDiskStorage} (default, dev and tests), {@link S3Storage}
+ * (Cloudflare R2 or any S3-compatible store) and {@link ImageKitStorage} (ImageKit.io), picked by
+ * {@code STORAGE_PROVIDER}.
  */
 public interface ObjectStorage {
 
@@ -22,10 +23,19 @@ public interface ObjectStorage {
     /** A stored object as read back. */
     record StoredObject(byte[] content, String contentType, long size) {}
 
-    /** A presigned upload: the browser sends {@code method} to {@code url} with exactly these headers and the file as the body. */
-    record PresignedUpload(String url, String method, Map<String, String> headers, java.time.Instant expiresAt) {}
+    /**
+     * A presigned upload. Without {@code form}: the browser sends {@code method} to {@code url} with exactly these
+     * headers and the file as the body. With {@code form} (ImageKit): a {@code multipart/form-data} POST of these
+     * fields, in this order, then the file as the field {@code file}.
+     */
+    record PresignedUpload(String url, String method, Map<String, String> headers, Map<String, String> form,
+                           java.time.Instant expiresAt) {
+        public PresignedUpload(String url, String method, Map<String, String> headers, java.time.Instant expiresAt) {
+            this(url, method, headers, null, expiresAt);
+        }
+    }
 
-    /** "local", "r2" or "s3". */
+    /** "local", "r2", "s3" or "imagekit". */
     String provider();
 
     void put(Bucket bucket, String key, byte[] content, String contentType);

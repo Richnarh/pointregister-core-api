@@ -160,7 +160,7 @@ platform:
   allowed-ips: ${PLATFORM_ALLOWED_IPS:}
 
 storage:
-  # local (default; files under storage.local.dir), r2 or s3
+  # local (default; files under storage.local.dir), r2, s3 or imagekit
   provider: ${STORAGE_PROVIDER:local}
   # signs the local store's upload and download links; random per start when blank
   signing-key: ${STORAGE_SIGNING_KEY:}
@@ -173,6 +173,14 @@ storage:
     secret-key: ${STORAGE_S3_SECRET_KEY:}
     public-bucket: ${STORAGE_PUBLIC_BUCKET:}
     private-bucket: ${STORAGE_PRIVATE_BUCKET:}
+  # ImageKit.io (keys from its dashboard, Developer options): every file private in its media library under
+  # /<folder>/private/org/<organisation id>/..., read only through signed, expiring links
+  imagekit:
+    public-key: ${STORAGE_IMAGEKIT_PUBLIC_KEY:}
+    private-key: ${STORAGE_IMAGEKIT_PRIVATE_KEY:}
+    # https://ik.imagekit.io/<your id> (or a custom domain)
+    url-endpoint: ${STORAGE_IMAGEKIT_URL_ENDPOINT:}
+    folder: ${STORAGE_IMAGEKIT_FOLDER:pointregister}
 
 springdoc:
   api-docs:

@@ -130,7 +130,8 @@ public class PublicFaultService {
     public record PageView(String assetName, String branchName, int maxPhotos) {
     }
 
-    public record PhotoTicket(String key, String url, String method, Map<String, String> headers, java.time.Instant expiresAt) {
+    public record PhotoTicket(String key, String url, String method, Map<String, String> headers, Map<String, String> form,
+                              java.time.Instant expiresAt) {
     }
 
     /** {@code photoKeys}: the keys of photos uploaded with {@link #photoTicket} tickets. */
@@ -160,7 +161,7 @@ public class PublicFaultService {
     public PhotoTicket photoTicket(String token, String contentType, long size) {
         Target t = open(token);
         Uploads.Ticket ticket = media.ticketFor(t.organisationId(), Media.Kind.PHOTO, contentType, size);
-        return new PhotoTicket(ticket.key(), ticket.url(), ticket.method(), ticket.headers(), ticket.expiresAt());
+        return new PhotoTicket(ticket.key(), ticket.url(), ticket.method(), ticket.headers(), ticket.form(), ticket.expiresAt());
     }
 
     /**

@@ -7,7 +7,7 @@
 #
 #   sudo APP_DOMAIN=staging.pointregister.com API_DOMAIN=api.staging.pointregister.com \
 #        CERT_EMAIL=ops@pointregister.com DEPLOY_USER=deploy \
-#        STORAGE_ORIGINS="https://<bucket>.<account>.r2.cloudflarestorage.com" \
+#        STORAGE_ORIGINS="https://ik.imagekit.io https://upload.imagekit.io" \
 #        INSTALL_POSTGRES=yes ./setup-server.sh
 #
 #   APP_DOMAIN, API_DOMAIN  the web app's (with its landing page) and the API's names: pointregister.com and
@@ -17,7 +17,7 @@
 #   CERT_EMAIL              Let's Encrypt's expiry notices go here. Running this script accepts the Let's Encrypt
 #                           Subscriber Agreement (https://letsencrypt.org/repository/) for these names.
 #   DEPLOY_USER             the existing account CI signs in as (its SSH key already in ~/.ssh/authorized_keys)
-#   STORAGE_ORIGINS         the R2 or S3 origins the browser uploads to and loads images from (space-separated;
+#   STORAGE_ORIGINS         the ImageKit, R2 or S3 origins the browser uploads to and loads images from (space-separated;
 #                           required: staging and production refuse STORAGE_PROVIDER=local)
 #   INSTALL_POSTGRES        yes: a local PostgreSQL 16 listening on localhost only (staging). Production uses the
 #                           provider's managed PostgreSQL 16 with point-in-time recovery: leave it out.
@@ -28,7 +28,7 @@ set -Eeuo pipefail
 trap 'echo "setup-server.sh failed at line ${LINENO}" >&2' ERR
 
 : "${APP_DOMAIN:?set APP_DOMAIN}" "${API_DOMAIN:?set API_DOMAIN}" "${CERT_EMAIL:?set CERT_EMAIL}" "${DEPLOY_USER:?set DEPLOY_USER}"
-STORAGE_ORIGINS="${STORAGE_ORIGINS:?set STORAGE_ORIGINS (the R2 or S3 origins the CSP lets the browser reach)}"
+STORAGE_ORIGINS="${STORAGE_ORIGINS:?set STORAGE_ORIGINS (the ImageKit, R2 or S3 origins the CSP lets the browser reach)}"
 INSTALL_POSTGRES="${INSTALL_POSTGRES:-no}"
 WWW_DOMAIN="${WWW_DOMAIN:-}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

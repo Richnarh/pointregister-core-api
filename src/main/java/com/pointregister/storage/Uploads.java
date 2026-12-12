@@ -46,8 +46,13 @@ public class Uploads {
         this.storage = storage;
     }
 
-    /** What the client needs to upload: send {@code method} to {@code url} with {@code headers}, then confirm {@code key}. */
-    public record Ticket(String key, String url, String method, Map<String, String> headers, Instant expiresAt) {
+    /**
+     * What the client needs to upload, then confirm {@code key}. With {@code form} null: send {@code method} to
+     * {@code url} with {@code headers} and the file as the body. With {@code form} (ImageKit): POST
+     * {@code multipart/form-data} to {@code url}, these fields in order, then the file as the field {@code file}.
+     */
+    public record Ticket(String key, String url, String method, Map<String, String> headers, Map<String, String> form,
+                         Instant expiresAt) {
     }
 
     public Ticket ticket(UUID organisationId, String area, String contentType, long size, long maxBytes,
@@ -63,7 +68,7 @@ public class Uploads {
         String key = prefix(organisationId, area) + INCOMING + JavaUtils.genId() + "." + ext;
         ObjectStorage.PresignedUpload upload = storage.presignUpload(ObjectStorage.Bucket.PRIVATE, key, type, size, UPLOAD_TTL)
                 .orElseThrow(() -> new ApiError(HttpStatus.SERVICE_UNAVAILABLE, "Uploads are not available.", "STORAGE_UNAVAILABLE"));
-        return new Ticket(key, upload.url(), upload.method(), upload.headers(), upload.expiresAt());
+        return new Ticket(key, upload.url(), upload.method(), upload.headers(), upload.form(), upload.expiresAt());
     }
 
     /**

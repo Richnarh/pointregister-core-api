@@ -125,7 +125,8 @@ Spring Security's copies of these headers are removed, so each header appears on
   (`www.google.com`, the landing page's map). Only the site itself may frame it.
 - Scripts come only from the site itself and the Google and Apple sign-in libraries; no inline script runs.
 - Styles may be inline (Angular's component styles).
-- Images and uploads may also use the object storage origins (`STORAGE_ORIGINS`).
+- Images and uploads may also use the object storage origins (`STORAGE_ORIGINS`; ImageKit:
+  `https://ik.imagekit.io https://upload.imagekit.io`).
 - `Referrer-Policy: strict-origin-when-cross-origin`, because Google's button needs the origin.
 - `Cross-Origin-Opener-Policy: same-origin-allow-popups`, for the sign-in pop-ups.
 
