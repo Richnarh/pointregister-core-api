@@ -17,7 +17,7 @@
 		<java.version>25</java.version>
 		<maven.compiler.release>25</maven.compiler.release>
 		<jjwt.version>0.13.0</jjwt.version>
-		<dependency-check.version>12.1.9</dependency-check.version>
+		<dependency-check.version>13.0.0</dependency-check.version>
 	</properties>
 	<dependencies>
 		<dependency>
