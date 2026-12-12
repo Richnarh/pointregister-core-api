@@ -3,6 +3,7 @@ package com.pointregister.asset.api;
 import com.pointregister.asset.application.AssetService;
 import com.pointregister.asset.domain.Asset;
 import com.pointregister.factory.Pagination;
+import com.pointregister.factory.SyncCursor;
 import com.pointregister.media.application.MediaService;
 import com.pointregister.records.PagedResult;
 import com.pointregister.utils.ApiResponse;
@@ -13,11 +14,13 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -42,17 +45,22 @@ public class AssetController {
     @PreAuthorize("@access.can('ASSET_VIEW')")
     @Operation(summary = "A page of assets (?page=0&size=25&sort=name,asc&sector=&categoryId=&branchId=&branchOnly=&custodianMembershipId=&noCustodian="
             + "&status=&q=): branchId is that branch and those below it, or only that branch with branchOnly=true; custodianMembershipId: in that "
-            + "member's custody; noCustodian=true: in no one's custody")
+            + "member's custody; noCustodian=true: in no one's custody. " + SyncCursor.DOC)
     public ResponseEntity<ApiResponse<PagedResult<AssetService.AssetView>>> list(
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size,
             @RequestParam(required = false) @Nullable String sort, @RequestParam(required = false) @Nullable String sector,
             @RequestParam(required = false) @Nullable UUID categoryId, @RequestParam(required = false) @Nullable UUID branchId,
             @RequestParam(required = false) Asset.@Nullable Status status, @RequestParam(required = false) @Nullable String q,
             @RequestParam(required = false) @Nullable Boolean branchOnly, @RequestParam(required = false) @Nullable UUID custodianMembershipId,
-            @RequestParam(required = false) @Nullable Boolean noCustodian) {
+            @RequestParam(required = false) @Nullable Boolean noCustodian,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) @Nullable OffsetDateTime updatedSince,
+            @RequestParam(required = false) @Nullable String cursor) {
+        SyncCursor.Window window = SyncCursor.Window.of(updatedSince, cursor);
         return ResponseEntity.ok(ApiResponse.success("Assets retrieved successfully", HttpStatus.OK,
-                assets.list(pageable(page, size, sort), sector, categoryId, branchId, status, q,
-                        new AssetService.ListFilter(Boolean.TRUE.equals(branchOnly), custodianMembershipId, Boolean.TRUE.equals(noCustodian)))));
+                assets.list(window != null ? Pagination.pageRequest(0, size, MAX_PAGE_SIZE) : pageable(page, size, sort), sector,
+                        categoryId, branchId, status, q,
+                        new AssetService.ListFilter(Boolean.TRUE.equals(branchOnly), custodianMembershipId, Boolean.TRUE.equals(noCustodian)),
+                        window)));
     }
 
     @GetMapping("/summary")

@@ -28,6 +28,28 @@ class MovementListSqlTest {
     }
 
     @Test
+    void changedSinceListsClosedMovementsTooInChangeOrderWithinReach() {
+        UUID b = UUID.randomUUID();
+        var since = java.time.Instant.parse("2026-11-01T00:00:00Z");
+        var after = new com.pointregister.factory.SyncCursor(since.plusSeconds(60), UUID.randomUUID());
+        MovementListSql.Query q = MovementListSql.build(MovementFilter.none(),
+                new MovementListSql.Context(org, List.of(b), List.of("EDUCATION"), null, null, today), "number", true,
+                new com.pointregister.factory.SyncCursor.Window(since, after));
+        assertThat(q.sql()).doesNotContain("NOT IN ('COMPLETED', 'CANCELLED')")
+                .contains("(m.from_branch_id IN (:reach) OR m.to_branch_id IN (:reach))")
+                .contains("sa.sector_code IN (:sectors)")
+                .contains("coalesce(m.updated_at, m.created_at) >= :syncSince")
+                .contains("m.id > :syncId")
+                .endsWith("ORDER BY coalesce(m.updated_at, m.created_at) ASC, m.id ASC");
+        assertThat(q.params()).containsKeys("org", "reach", "sectors", "syncSince", "syncAt", "syncId");
+
+        MovementFilter completed = new MovementFilter(null, List.of(Movement.Status.COMPLETED), null, null, null, null, null,
+                null, null, null, null, null, null, null, null);
+        assertThat(MovementListSql.build(completed, all(), null, false, new com.pointregister.factory.SyncCursor.Window(since, null)).sql())
+                .contains("m.status IN (:statuses)");
+    }
+
+    @Test
     void aMovementIsSeenFromEitherEndAndNothingWhenNoBranchIsReached() {
         UUID b = UUID.randomUUID();
         MovementListSql.Query q = MovementListSql.build(MovementFilter.none(),

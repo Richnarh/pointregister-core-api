@@ -12,6 +12,7 @@ import com.pointregister.asset.domain.AssetEventType;
 import com.pointregister.exception.ApiError;
 import com.pointregister.factory.CrudService;
 import com.pointregister.factory.Pagination;
+import com.pointregister.factory.SyncCursor;
 import com.pointregister.maintenance.domain.*;
 import com.pointregister.media.application.MediaService;
 import com.pointregister.movement.application.MovementService;
@@ -174,8 +175,18 @@ public class WorkOrderService {
 
     /** {@code GET /work-orders}: newest first, in reach (a Technician: assigned to them). */
     public PagedResult<WorkOrderView> list(Filter f, Pageable pageable) {
+        return list(f, pageable, null);
+    }
+
+    /**
+     * As above; with a {@code window} ({@code ?updatedSince=}) the same filters and reach, but the work orders changed at
+     * or after its time, ordered by (change time, id) and paged by cursor ({@link Pagination#nativeSync}), of at most
+     * {@code pageable}'s size. Closed and cancelled ones are listed as always; soft-deleted rows stay out.
+     */
+    public PagedResult<WorkOrderView> list(Filter f, Pageable pageable, SyncCursor.Window window) {
         Filter in = f == null ? new Filter(null, null, null, null, null, null, null, null, null, null, null) : f;
-        StringBuilder sql = new StringBuilder("SELECT w.id FROM work_order w WHERE w.deleted_at IS NULL");
+        StringBuilder sql = new StringBuilder(window == null ? "SELECT w.id FROM work_order w WHERE w.deleted_at IS NULL"
+                : "SELECT w.id, " + SyncCursor.sqlTime("w") + " AS sync_at FROM work_order w WHERE w.deleted_at IS NULL");
         Map<String, Object> p = new HashMap<>();
         BranchScope scope = access.scope();
         if (!scope.all()) {
@@ -233,8 +244,17 @@ public class WorkOrderService {
                     + " AND w.completion_due_at < :now");
             p.put("now", AppTime.now());
         }
-        sql.append(" ORDER BY w.created_at DESC, w.id");
-        PagedResult<UUID> ids = Pagination.nativePage(cs.sql(sql.toString()).params(p), pageable, r -> (UUID) r.get(0));
+        PagedResult<UUID> ids;
+        if (window != null) {
+            sql.append(window.sqlCondition("w")).append(SyncCursor.Window.sqlOrder("w"));
+            p.putAll(window.params());
+            PagedResult<SyncCursor> keys = Pagination.nativeSync(cs.sql(sql.toString()).params(p), pageable.getPageSize(),
+                    r -> SyncCursor.of(r.getOffsetDateTime("sync_at"), (UUID) r.get("id")), k -> k);
+            ids = Pagination.withContent(keys, keys.pageResult().stream().map(SyncCursor::id).toList());
+        } else {
+            sql.append(" ORDER BY w.created_at DESC, w.id");
+            ids = Pagination.nativePage(cs.sql(sql.toString()).params(p), pageable, r -> (UUID) r.get(0));
+        }
         Map<UUID, WorkOrder> byId = new HashMap<>();
         if (!ids.pageResult().isEmpty()) {
             WorkOrder.query(cs.getEm()).whereIn(WorkOrder._id, ids.pageResult()).list().forEach(w -> byId.put(w.getId(), w));

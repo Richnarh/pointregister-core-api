@@ -11,6 +11,7 @@ import com.pointregister.exception.ApiError;
 import com.pointregister.factory.CrudService;
 import com.pointregister.factory.Pagination;
 import com.pointregister.factory.QueryBuilder;
+import com.pointregister.factory.SyncCursor;
 import com.pointregister.location.application.LocationService;
 import com.pointregister.organisation.application.BranchService;
 import com.pointregister.organisation.application.OrgCounters;
@@ -475,6 +476,16 @@ public class StocktakeService {
      * in its branch; 404 {@code SECTOR_NOT_FOUND}).
      */
     public PagedResult<StocktakeView> list(Pageable pageable, Stocktake.Status status, UUID branchId, String sector) {
+        return list(pageable, status, branchId, sector, null);
+    }
+
+    /**
+     * As above; with a {@code window} ({@code ?updatedSince=}) the same filters and reach, but the stock-takes changed at
+     * or after its time (cancelled and completed ones too), ordered by (change time, id) and paged by cursor
+     * ({@link Pagination#sync}), of at most {@code pageable}'s size. Soft-deleted rows stay out.
+     */
+    public PagedResult<StocktakeView> list(Pageable pageable, Stocktake.Status status, UUID branchId, String sector,
+                                           SyncCursor.Window window) {
         BranchScope scope = access.scope();
         List<UUID> reachable = scope.all() ? null : branches.reachableIds(scope);
         List<UUID> subtree = branchId == null ? null : cs.sql("SELECT id FROM branch WHERE organisation_id = :org AND path <@ CAST(:path AS ltree)")
@@ -493,14 +504,18 @@ public class StocktakeService {
                 .param("sector", code)
                 .list(r -> (UUID) r.get(0));
         Pagination<Stocktake> pagination = new Pagination<>(Stocktake.class, cs);
-        PagedResult<Stocktake> page = pagination.page(pageable, qb -> {
+        java.util.function.Consumer<QueryBuilder<Stocktake>> filters = qb -> {
             qb.whereIsNull(Stocktake._deletedAt);
             if (reachable != null) qb.andWhereIn(Stocktake._branchId, reachable.isEmpty() ? List.of(new UUID(0, 0)) : reachable);
             if (subtree != null) qb.andWhereIn(Stocktake._branchId, subtree.isEmpty() ? List.of(new UUID(0, 0)) : subtree);
             if (ofSector != null) qb.andWhereIn(Stocktake._id, ofSector.isEmpty() ? List.of(new UUID(0, 0)) : ofSector);
             if (status != null) qb.andWhere(Stocktake._status, status);
-            qb.orderByDesc(Stocktake._createdAt).thenByAsc(Stocktake._id);
-        });
+        };
+        PagedResult<Stocktake> page = window != null ? pagination.sync(window, pageable.getPageSize(), filters)
+                : pagination.page(pageable, qb -> {
+                    filters.accept(qb);
+                    qb.orderByDesc(Stocktake._createdAt).thenByAsc(Stocktake._id);
+                });
         return pagination.map(page, st -> view(st, code));
     }
 

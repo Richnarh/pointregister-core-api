@@ -1,6 +1,7 @@
 package com.pointregister.maintenance.api;
 
 import com.pointregister.factory.Pagination;
+import com.pointregister.factory.SyncCursor;
 import com.pointregister.maintenance.application.WorkOrderService;
 import com.pointregister.maintenance.domain.WorkOrder;
 import com.pointregister.media.application.MediaService;
@@ -10,11 +11,13 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -34,7 +37,7 @@ public class WorkOrderController {
     @GetMapping("/work-orders")
     @PreAuthorize("@access.can('MAINTENANCE_VIEW')")
     @Operation(summary = "Work orders in reach, newest first (?status=&type=&priority=&assigneeId=&vendorId=&assetId=&overdue=&open="
-            + "&mine=&branchId=&sector=&page=&size=); a Technician sees those assigned to them")
+            + "&mine=&branchId=&sector=&page=&size=); a Technician sees those assigned to them. " + SyncCursor.DOC)
     public ResponseEntity<ApiResponse<PagedResult<WorkOrderService.WorkOrderView>>> list(
             @RequestParam(required = false) WorkOrder.@Nullable Status status, @RequestParam(required = false) WorkOrder.@Nullable Type type,
             @RequestParam(required = false) WorkOrder.@Nullable Priority priority, @RequestParam(required = false) @Nullable UUID assigneeId,
@@ -42,11 +45,14 @@ public class WorkOrderController {
             @RequestParam(required = false) @Nullable Boolean overdue, @RequestParam(required = false) @Nullable Boolean open,
             @RequestParam(required = false) @Nullable Boolean mine, @RequestParam(required = false) @Nullable UUID branchId,
             @RequestParam(required = false) @Nullable String sector,
-            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size) {
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) @Nullable OffsetDateTime updatedSince,
+            @RequestParam(required = false) @Nullable String cursor) {
+        SyncCursor.Window window = SyncCursor.Window.of(updatedSince, cursor);
         WorkOrderService.Filter f = new WorkOrderService.Filter(status, type, priority, assigneeId, vendorId, assetId, overdue, branchId, sector,
                 mine, open);
         return ResponseEntity.ok(ApiResponse.success("Work orders retrieved successfully", HttpStatus.OK,
-                workOrders.list(f, Pagination.pageRequest(page, size, MAX_PAGE_SIZE))));
+                workOrders.list(f, Pagination.pageRequest(window != null ? 0 : page, size, MAX_PAGE_SIZE), window)));
     }
 
     @PostMapping("/work-orders")

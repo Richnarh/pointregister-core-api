@@ -39,3 +39,14 @@ Spec: https://claude.ai/artifact/184YNjyfy7tZ5AdFiWF3zX
     The page shows "This link has expired" for both.
   - The shared view's contract is `GET /developer/shared/{token}/openapi.json`.
   - The link's URL is `<app.web-url>/developers/shared/<token>`, shown only once, when the link is created.
+- **B3, changed since.** `?updatedSince=&cursor=&size=` on GET /assets, /movements, /work-orders and /stocktakes.
+  - A row's change time is `coalesce(updated_at, created_at)`; order is (that time, id); `data.nextCursor` is the next
+    page (null on the last). `page` and `sort` are not read. `count` and `totalPages` describe this page only: counting
+    the rest would rescan the window on every page.
+  - Changes of the last 5 seconds wait for the next pull, so a change stamped before it commits is never passed by a
+    cursor. Clients should still start each pull a minute before their last `updatedSince` and keep each id's latest.
+  - Soft-deleted rows are left out (the views cannot show a deletion); closed, cancelled, completed and disposed rows
+    are included with their final status.
+  - Not covered: changes that don't touch the listed row itself. A stock-take's scan counts, a movement's item counts
+    and overdue days, and the native updates of `asset.sync_review`, `work_order.sla_alerts` and
+    `movement.overdue_alerted_on` don't move its change time.
