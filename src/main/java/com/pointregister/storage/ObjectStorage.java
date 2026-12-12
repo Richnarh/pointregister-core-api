@@ -66,6 +66,15 @@ public interface ObjectStorage {
      */
     Optional<PresignedUpload> presignUpload(Bucket bucket, String key, String contentType, long size, Duration ttl);
 
+    /**
+     * Deletes uploads never confirmed (under an organisation's {@code incoming/}) from more than {@code olderThan} ago,
+     * at most {@code maxFiles}; returns how many. None by default: R2 and S3 expire them with a bucket lifecycle rule,
+     * and the local disk is for development.
+     */
+    default int sweepUnconfirmed(java.time.Duration olderThan, int maxFiles) {
+        return 0;
+    }
+
     /** Checks a key: relative, no "..", no backslashes, no empty segments, safe characters only. */
     static String checkKey(String key) {
         if (key == null || key.isBlank() || key.length() > 512 || key.startsWith("/") || key.contains("\\")

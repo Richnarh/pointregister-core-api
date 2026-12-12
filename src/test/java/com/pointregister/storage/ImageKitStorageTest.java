@@ -101,6 +101,8 @@ class ImageKitStorageTest {
         Map<String, String> f = up.form();
         assertThat(f).containsEntry("fileName", "u1.jpg").containsEntry("folder", "/pointregister/private/org/" + ORG_A + "/media/incoming")
                 .containsEntry("isPrivateFile", "true").containsEntry("useUniqueFileName", "false").containsEntry("overwriteFile", "false");
+        // tagged for the sweep of abandoned uploads, and capped at the declared size
+        assertThat(f).containsEntry("tags", "pointregister-incoming").containsEntry("checks", "\"file.size\" <= 1234");
         assertThat(f.keySet()).last().isEqualTo("token");
 
         String[] jwt = f.get("token").split("\\.");
@@ -110,7 +112,7 @@ class ImageKitStorageTest {
         JsonNode payload = json.readTree(Base64.getUrlDecoder().decode(jwt[1]));
         assertThat(header.get("alg").asString()).isEqualTo("HS256");
         assertThat(header.get("kid").asString()).isEqualTo("public_abc");
-        for (String k : new String[] {"fileName", "folder", "isPrivateFile", "useUniqueFileName", "overwriteFile"}) {
+        for (String k : new String[] {"fileName", "folder", "isPrivateFile", "useUniqueFileName", "overwriteFile", "tags", "checks"}) {
             assertThat(payload.get(k).asString()).as(k).isEqualTo(f.get(k));
         }
         assertThat(payload.get("iat").asLong()).isEqualTo(NOW.getEpochSecond());
@@ -131,6 +133,13 @@ class ImageKitStorageTest {
         assertThat(t.form()).containsEntry("folder", "/pointregister/private/org/" + ORG_A + "/media/incoming")
                 .containsKey("token");
         assertThat(t.headers()).isEmpty();
+    }
+
+    @Test
+    void only_an_incoming_upload_is_tagged_for_the_sweep() {
+        String finalKey = Uploads.prefix(ORG_A, "media") + "f1.jpg";
+        Map<String, String> f = store().presignUpload(Bucket.PRIVATE, finalKey, "image/jpeg", 10, Duration.ofMinutes(5)).orElseThrow().form();
+        assertThat(f).doesNotContainKey("tags").containsKey("checks");
     }
 
     @Test

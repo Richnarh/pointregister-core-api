@@ -36,9 +36,10 @@ import java.util.regex.Pattern;
  *       a key can only ever name a file in one organisation's folder;</li>
  *   <li>{@link Uploads} makes the keys from the signed-in organisation and checks the prefix again on confirm, read
  *       and link, as for every provider;</li>
- *   <li>a browser upload carries a token that locks the fields it carries (folder, file name, privacy, no overwrite),
- *       so a ticket can only create its own {@code incoming/} file in its own organisation's folder. The file's size and
- *       type are not in the token: {@link Uploads#confirmFile} checks them, by the bytes, before a file is used;</li>
+ *   <li>a browser upload carries a token over every field it may send (ImageKit refuses any other field or value):
+ *       its organisation's {@code incoming/} folder, file name, privacy, no overwrite, the "incoming" tag and a cap on
+ *       its size. Its type is checked by the bytes when it is confirmed ({@link Uploads#confirmFile});</li>
+ *   <li>an upload never confirmed is deleted by {@link #sweepUnconfirmed} (the hourly {@link UploadSweepJob}).</li>
  *   <li>the private key stays on the server (Basic auth for writes, searches and deletes); links are signed per file
  *       and expire.</li>
  * </ul>
@@ -255,11 +256,61 @@ public class ImageKitStorage implements ObjectStorage {
         fields.put("useUniqueFileName", "false");
         fields.put("overwriteFile", "false");
         fields.put("isPrivateFile", Boolean.toString(bucket == Bucket.PRIVATE));
+        // only an incoming file is tagged: a confirmed file is a fresh copy the server writes, without the tag
+        if (key.contains("/" + Uploads.INCOMING)) fields.put("tags", incomingTag());
+        // ImageKit refuses a file larger than the ticket's declared size (Upload API checks)
+        fields.put("checks", "\"file.size\" <= " + Math.max(1, size));
         String token = signer.uploadToken(fields, now.getEpochSecond(), now.getEpochSecond() + seconds);
         Map<String, String> form = new LinkedHashMap<>(fields);
         form.put("token", token);
         return Optional.of(new PresignedUpload(props.imagekitUploadUrl() + "/v2/files/upload", "POST", Map.of(),
                 java.util.Collections.unmodifiableMap(form), now.plusSeconds(seconds)));
+    }
+
+    /** The tag of browser uploads not yet confirmed, one per environment's folder. */
+    String incomingTag() {
+        return props.imagekitFolder() + "-incoming";
+    }
+
+    /**
+     * Deletes browser uploads never confirmed: files tagged {@link #incomingTag()} in this environment's folder, uploaded
+     * before {@code olderThan} ago, and only those whose path is an organisation's {@code incoming/} folder. At most
+     * {@code maxFiles} a run; returns how many were deleted.
+     */
+    @Override
+    public int sweepUnconfirmed(Duration olderThan, int maxFiles) {
+        String root = "/" + props.imagekitFolder() + "/private/";
+        String cutoff = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")
+                .format(clock.instant().minus(olderThan).atOffset(java.time.ZoneOffset.UTC));
+        String search = "tags IN [\"" + incomingTag() + "\"] AND path : \"" + root + "org/\" AND createdAt < \"" + cutoff + "\"";
+        Pattern incoming = Pattern.compile(Pattern.quote(root) + "org/[0-9a-f-]{36}/[^/]+/" + Pattern.quote(Uploads.INCOMING) + "[^/]+");
+        int deleted = 0;
+        while (deleted < maxFiles) {
+            String q = "type=file&limit=100&searchQuery=" + URLEncoder.encode(search, StandardCharsets.UTF_8);
+            HttpRequest req = HttpRequest.newBuilder(URI.create(props.imagekitApiUrl() + "/files?" + q))
+                    .timeout(Duration.ofSeconds(30)).header("Authorization", signer.basicAuth()).GET().build();
+            HttpResponse<byte[]> r = send(req, "sweep search");
+            if (r.statusCode() / 100 != 2) throw new StorageException("ImageKit search failed (" + r.statusCode() + "): " + brief(r.body()), null);
+            java.util.List<String> ids = new java.util.ArrayList<>();
+            JsonNode list = JSON.readTree(r.body());
+            if (list != null && list.isArray()) {
+                for (JsonNode f : list) {
+                    String id = f.path("fileId").asString("");
+                    // the search found it; the path check makes sure nothing but an incoming upload is ever removed
+                    if (!id.isEmpty() && incoming.matcher(f.path("filePath").asString("")).matches()) ids.add(id);
+                }
+            }
+            if (ids.isEmpty()) break;
+            byte[] body = JSON.writeValueAsBytes(Map.of("fileIds", ids));
+            HttpRequest del = HttpRequest.newBuilder(URI.create(props.imagekitApiUrl() + "/files/batch/deleteByFileIds"))
+                    .timeout(Duration.ofSeconds(30)).header("Authorization", signer.basicAuth())
+                    .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofByteArray(body)).build();
+            HttpResponse<byte[]> d = send(del, "sweep delete");
+            if (d.statusCode() / 100 != 2) throw new StorageException("ImageKit batch delete failed (" + d.statusCode() + "): " + brief(d.body()), null);
+            deleted += ids.size();
+            if (ids.size() < 100 && list.size() < 100) break;
+        }
+        return deleted;
     }
 
     // ------------------------------------------------------------------ ImageKit APIs
