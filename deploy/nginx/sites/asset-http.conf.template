@@ -1,10 +1,11 @@
-# /etc/nginx/sites-available/asset-http.conf (setup-server.sh fills in @APP_DOMAIN@ and @API_DOMAIN@).
+# /etc/nginx/sites-available/asset-http.conf (setup-server.sh fills in @APP_DOMAIN@, @API_DOMAIN@ and @WWW_DOMAIN@,
+# which is empty when there is no www name).
 # Port 80: Let's Encrypt's challenges, and a redirect to HTTPS for everything else.
 
 server {
     listen 80;
     listen [::]:80;
-    server_name @APP_DOMAIN@ @API_DOMAIN@;
+    server_name @APP_DOMAIN@ @API_DOMAIN@ @WWW_DOMAIN@;
     # not Ubuntu's "combined" format: no client address, no query string (an http:// link with a token)
     access_log /var/log/nginx/asset-http.access.log asset;
 

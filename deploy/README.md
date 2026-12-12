@@ -4,7 +4,8 @@ One Ubuntu 24.04 LTS server per environment (staging, production): the API as a 
 of it, TLS from Let's Encrypt, and PostgreSQL 16 that is never reachable from the internet. No Docker.
 
 ```
-internet ──443──> Nginx ─┬─ app.<domain>  the web app's files; /api/v1/* proxied to the API
+internet ──443──> Nginx ─┬─ <domain>      the web app's files (its landing page at /); /api/v1/* proxied to the API
+                         ├─ www.<domain>  301 to <domain> (optional, WWW_DOMAIN)
                          └─ api.<domain>  /api/v1/* proxied to the API
                                  │
                           127.0.0.1:8080  asset-api.service (user assetapi)
@@ -28,8 +29,10 @@ internet ──443──> Nginx ─┬─ app.<domain>  the web app's files; /ap
 
 ## Setting up a server
 
-1. A server with Ubuntu 24.04 LTS, and DNS records for `app.<domain>` and `api.<domain>` pointing at it
-   (staging: e.g. `app.staging.<domain>`).
+1. A server with Ubuntu 24.04 LTS, and DNS records for `<domain>`, `www.<domain>` and `api.<domain>` pointing at it
+   (production: `pointregister.com`, `www.pointregister.com`, `api.pointregister.com`; staging: e.g.
+   `staging.<domain>` and `api.staging.<domain>`, with no www). There is no `app.<domain>` and no separate landing
+   site: the landing page is the web app's prerendered `/`.
 2. A deploy account for CI, signing in with a key only:
    `adduser --disabled-password deploy`, then CI's public key in `/home/deploy/.ssh/authorized_keys`.
    Turn off password sign-in for SSH (`PasswordAuthentication no` in `/etc/ssh/sshd_config.d/`). SSH on a port other
@@ -116,7 +119,10 @@ Spring Security's copies of these headers are removed, so each header appears on
 - `/actuator/*` other than `health` is not served.
 - Bodies are limited to 2 MB; files go straight to R2 or S3 through pre-signed links.
 
-**`app.<domain>`:**
+**`<domain>`:**
+- `/` is the prerendered landing page (`index.html`); every other route loads the app (`index.csr.html`).
+- Frames: the app's own pages (the developer docs' API reference), the Google and Apple sign-in, and Google Maps
+  (`www.google.com`, the landing page's map). Only the site itself may frame it.
 - Scripts come only from the site itself and the Google and Apple sign-in libraries; no inline script runs.
 - Styles may be inline (Angular's component styles).
 - Images and uploads may also use the object storage origins (`STORAGE_ORIGINS`).

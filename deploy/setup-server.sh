@@ -5,12 +5,15 @@
 # Run as root from a copy of this deploy/ folder on the server, with the DNS records of both names already pointing
 # at it:
 #
-#   sudo APP_DOMAIN=app.staging.pointregister.com API_DOMAIN=api.staging.pointregister.com \
+#   sudo APP_DOMAIN=staging.pointregister.com API_DOMAIN=api.staging.pointregister.com \
 #        CERT_EMAIL=ops@pointregister.com DEPLOY_USER=deploy \
 #        STORAGE_ORIGINS="https://<bucket>.<account>.r2.cloudflarestorage.com" \
 #        INSTALL_POSTGRES=yes ./setup-server.sh
 #
-#   APP_DOMAIN, API_DOMAIN  the web app's and the API's names
+#   APP_DOMAIN, API_DOMAIN  the web app's (with its landing page) and the API's names: pointregister.com and
+#                           api.pointregister.com in production
+#   WWW_DOMAIN              optional: a name redirected to APP_DOMAIN (production: www.pointregister.com), on
+#                           APP_DOMAIN's certificate
 #   CERT_EMAIL              Let's Encrypt's expiry notices go here. Running this script accepts the Let's Encrypt
 #                           Subscriber Agreement (https://letsencrypt.org/repository/) for these names.
 #   DEPLOY_USER             the existing account CI signs in as (its SSH key already in ~/.ssh/authorized_keys)
@@ -27,13 +30,14 @@ trap 'echo "setup-server.sh failed at line ${LINENO}" >&2' ERR
 : "${APP_DOMAIN:?set APP_DOMAIN}" "${API_DOMAIN:?set API_DOMAIN}" "${CERT_EMAIL:?set CERT_EMAIL}" "${DEPLOY_USER:?set DEPLOY_USER}"
 STORAGE_ORIGINS="${STORAGE_ORIGINS:?set STORAGE_ORIGINS (the R2 or S3 origins the CSP lets the browser reach)}"
 INSTALL_POSTGRES="${INSTALL_POSTGRES:-no}"
+WWW_DOMAIN="${WWW_DOMAIN:-}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 [[ "$(id -u)" -eq 0 ]] || { echo "run as root (sudo)" >&2; exit 1; }
 . /etc/os-release
 [[ "${ID}" == "ubuntu" && "${VERSION_ID}" == "24.04" ]] || { echo "expects Ubuntu 24.04, found ${PRETTY_NAME}" >&2; exit 1; }
 id "${DEPLOY_USER}" >/dev/null 2>&1 || { echo "user ${DEPLOY_USER} does not exist: create it and add CI's SSH key first" >&2; exit 1; }
-for name in "${APP_DOMAIN}" "${API_DOMAIN}"; do
+for name in "${APP_DOMAIN}" "${API_DOMAIN}" ${WWW_DOMAIN}; do
     [[ "${name}" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "not a host name: ${name}" >&2; exit 1; }
 done
 for origin in ${STORAGE_ORIGINS}; do
@@ -46,6 +50,7 @@ step() { echo; echo "== $*"; }
 render() {
     sed -e "s|@APP_DOMAIN@|${APP_DOMAIN}|g" \
         -e "s|@API_DOMAIN@|${API_DOMAIN}|g" \
+        -e "s|@WWW_DOMAIN@|${WWW_DOMAIN}|g" \
         -e "s|@API_ORIGIN@|https://${API_DOMAIN}|g" \
         -e "s|@STORAGE_ORIGINS@|${STORAGE_ORIGINS}|g" \
         -e "s|@DEPLOY_USER@|${DEPLOY_USER}|g" "$1"
@@ -133,7 +138,10 @@ systemctl reload nginx || systemctl start nginx
 
 step "TLS certificates (Let's Encrypt, webroot)"
 for name in "${APP_DOMAIN}" "${API_DOMAIN}"; do
-    certbot certonly --webroot -w /var/www/letsencrypt --cert-name "${name}" -d "${name}" \
+    extra=()
+    # the www name shares the app's certificate (--expand adds it to one issued before)
+    [[ "${name}" == "${APP_DOMAIN}" && -n "${WWW_DOMAIN}" ]] && extra=(-d "${WWW_DOMAIN}" --expand)
+    certbot certonly --webroot -w /var/www/letsencrypt --cert-name "${name}" -d "${name}" "${extra[@]}" \
         --email "${CERT_EMAIL}" --agree-tos --no-eff-email --non-interactive --keep-until-expiring
 done
 install -d -m 0755 /etc/letsencrypt/renewal-hooks/deploy
@@ -148,6 +156,12 @@ for site in asset-api asset-app; do
     render "${HERE}/nginx/sites/${site}.conf.template" > "/etc/nginx/sites-available/${site}.conf"
     ln -sfn "/etc/nginx/sites-available/${site}.conf" "/etc/nginx/sites-enabled/${site}.conf"
 done
+if [[ -n "${WWW_DOMAIN}" ]]; then
+    render "${HERE}/nginx/sites/asset-www.conf.template" > /etc/nginx/sites-available/asset-www.conf
+    ln -sfn /etc/nginx/sites-available/asset-www.conf /etc/nginx/sites-enabled/asset-www.conf
+else
+    rm -f /etc/nginx/sites-enabled/asset-www.conf
+fi
 nginx -t
 systemctl reload nginx
 
