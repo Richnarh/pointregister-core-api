@@ -41,7 +41,7 @@ spring:
 
 server:
   port: ${PORT:8080}
-  servlet:
+  servlet: 
     context-path: /api/v1
   # real client IPs behind Nginx (X-Forwarded-For), for audit entries, sessions and rate limits
   forward-headers-strategy: native
@@ -64,7 +64,7 @@ app:
 
 # CORS: the web app's origin(s), comma-separated
 client:
-  url: ${CLIENT_URL:http://localhost:4200}
+  url: ${CLIENT_URL:http://localhost:4200,http://localhost:4330}
 
 system:
   no-reply:
