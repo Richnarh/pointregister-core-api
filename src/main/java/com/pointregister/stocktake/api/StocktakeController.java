@@ -1,6 +1,7 @@
 package com.pointregister.stocktake.api;
 
 import com.pointregister.factory.Pagination;
+import com.pointregister.factory.SyncCursor;
 import com.pointregister.records.PagedResult;
 import com.pointregister.stocktake.application.StocktakeService;
 import com.pointregister.stocktake.domain.Stocktake;
@@ -10,11 +11,13 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -35,13 +38,16 @@ public class StocktakeController {
 
     @GetMapping
     @PreAuthorize(READ)
-    @Operation(summary = "Stock-takes, newest first (?status=&branchId= (and below)&sector=&page=&size=)")
+    @Operation(summary = "Stock-takes, newest first (?status=&branchId= (and below)&sector=&page=&size=). " + SyncCursor.DOC)
     public ResponseEntity<ApiResponse<PagedResult<StocktakeService.StocktakeView>>> list(
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size,
             @RequestParam(required = false) Stocktake.@Nullable Status status, @RequestParam(required = false) @Nullable UUID branchId,
-            @RequestParam(required = false) @Nullable String sector) {
+            @RequestParam(required = false) @Nullable String sector,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) @Nullable OffsetDateTime updatedSince,
+            @RequestParam(required = false) @Nullable String cursor) {
+        SyncCursor.Window window = SyncCursor.Window.of(updatedSince, cursor);
         return ResponseEntity.ok(ApiResponse.success("Stock-takes retrieved successfully", HttpStatus.OK,
-                stocktakes.list(Pagination.pageRequest(page, size, MAX_PAGE_SIZE), status, branchId, sector)));
+                stocktakes.list(Pagination.pageRequest(window != null ? 0 : page, size, MAX_PAGE_SIZE), status, branchId, sector, window)));
     }
 
     @PostMapping

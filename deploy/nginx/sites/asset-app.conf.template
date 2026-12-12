@@ -18,7 +18,11 @@ server {
     include snippets/asset-headers.conf;
     # Scripts only from this site and the Google and Apple sign-in libraries: no inline script runs. Styles may be
     # inline (Angular's component styles). Images and uploads also reach object storage (pre-signed links, logos).
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client https://appleid.cdn-apple.com/appleauth/; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob: https://*.googleusercontent.com @STORAGE_ORIGINS@; font-src 'self' data:; connect-src 'self' @API_ORIGIN@ https://accounts.google.com/gsi/ @STORAGE_ORIGINS@; frame-src https://accounts.google.com/gsi/ https://appleid.apple.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests" always;
+    # Frames: the app's own pages only (the developer docs' API reference runs Redoc in /redoc/frame.html), so
+    # frame-src and frame-ancestors allow 'self'; no other site may frame the app. Current browsers ignore
+    # asset-headers.conf's X-Frame-Options DENY when frame-ancestors is set; older ones keep refusing the frame, and
+    # the docs page then offers the OpenAPI file to download.
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client https://appleid.cdn-apple.com/appleauth/; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob: https://*.googleusercontent.com @STORAGE_ORIGINS@; font-src 'self' data:; connect-src 'self' @API_ORIGIN@ https://accounts.google.com/gsi/ @STORAGE_ORIGINS@; frame-src 'self' https://accounts.google.com/gsi/ https://appleid.apple.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; upgrade-insecure-requests" always;
     # strict-origin-when-cross-origin, not no-referrer: Google's sign-in button needs the origin; paths and query
     # strings (invitation links) never leave the site
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;

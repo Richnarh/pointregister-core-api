@@ -87,7 +87,7 @@ public final class ApiScopes {
         }
 
         public boolean blocked() {
-            return scopes.isEmpty();
+            return refusal != null;
         }
 
         /** The route's own scope (the first). */
@@ -104,8 +104,17 @@ public final class ApiScopes {
 
     public static final String ROUTE_BLOCKED = "KEY_ROUTE_BLOCKED";
 
+    /**
+     * Reads open to every key, whatever its scopes (inside the blocked {@code developer} segment): the integration
+     * contract and the webhook event list, so tools such as Postman can fetch them with the key.
+     */
+    public static final Set<String> OPEN_TO_EVERY_KEY = Set.of("/developer/openapi.json", "/developer/webhook-events");
+
     /** The scope {@code method path} needs (path within /api/v1, e.g. {@code /assets/123}). */
     public static Need need(String method, String path) {
+        if (isRead(method) && OPEN_TO_EVERY_KEY.contains(path == null ? "" : path.toLowerCase(Locale.ROOT))) {
+            return new Need(List.of(), null);
+        }
         String segment = firstSegment(path);
         String area = AREA_OF.get(segment);
         if (area == null || BLOCKED.contains(segment)) return new Need(List.of(), ROUTE_BLOCKED);

@@ -196,7 +196,36 @@ public class GeneralLedgerService {
             cs.save(l);
         }
         cs.flush();
+        exported(e);
         return view(e, uploads.downloadUrl(e.getFileKey()));
+    }
+
+    private com.pointregister.webhook.application.WebhookOutbox webhooks;
+
+    /** The outgoing webhooks' outbox (absent in unit tests built by hand). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setWebhooks(com.pointregister.webhook.application.WebhookOutbox webhooks) {
+        this.webhooks = webhooks;
+    }
+
+    /** journal.exported, for the endpoints that want it, in the export's transaction; the receiver fetches the file from the link. */
+    private void exported(JournalExport e) {
+        String type = com.pointregister.webhook.application.WebhookRules.JOURNAL_EXPORTED;
+        if (webhooks == null || !webhooks.wants(e.getOrganisationId(), type)) return;
+        Map<String, Object> export = new LinkedHashMap<>();
+        export.put("id", e.getId());
+        export.put("number", e.getNumber());
+        export.put("periodFrom", e.getPeriodFrom().toString());
+        export.put("periodTo", e.getPeriodTo().toString());
+        export.put("format", e.getFormat());
+        export.put("lineCount", e.getLineCount());
+        export.put("totalDebit", e.getTotalDebit());
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("export", export);
+        // a link to the export, not a pre-signed file link: a delivery can be sent days later (retries, a receiver's
+        // waits, a bulk resend), and the stored body must not hold a bearer link to the file
+        data.put("link", "/api/v1/finance/journal-exports/" + e.getId());
+        webhooks.publish(e.getOrganisationId(), type, null, null, data);
     }
 
     /** {@code GET /finance/journal-exports}: newest first. */

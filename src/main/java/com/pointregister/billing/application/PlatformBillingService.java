@@ -53,12 +53,13 @@ public class PlatformBillingService {
 
     // ---- tiers
 
+    /** {@code apiKeyLimit}, {@code webhookEndpointLimit} (0 to 1000; 0: none) and {@code apiRateLimit} (0 to 600 a minute per key). */
     public record TierIn(String code, String name, Integer assetLimit, Boolean noAssetLimit, Long storageMb, List<String> sectorCodes, Boolean free,
-                         Integer sortOrder, Boolean active, Long version) {
+                         Integer sortOrder, Boolean active, Long version, Integer apiKeyLimit, Integer webhookEndpointLimit, Integer apiRateLimit) {
     }
 
     public record TierRow(String code, String name, Integer assetLimit, long storageMb, List<String> sectorCodes, boolean free, int sortOrder,
-                          boolean active, long version) {
+                          boolean active, long version, int apiKeyLimit, int webhookEndpointLimit, int apiRateLimit) {
     }
 
     public List<TierRow> tiers() {
@@ -66,10 +67,10 @@ public class PlatformBillingService {
     }
 
     private List<TierRow> tiers(JdbcTemplate jdbc) {
-        return jdbc.query("SELECT code, name, asset_limit, storage_mb, sector_codes, is_free, sort_order, is_active, version FROM plan_tier "
-                        + "ORDER BY sort_order, code",
+        return jdbc.query("SELECT code, name, asset_limit, storage_mb, sector_codes, is_free, sort_order, is_active, version, api_key_limit, "
+                        + "webhook_endpoint_limit, api_rate_limit FROM plan_tier ORDER BY sort_order, code",
                 (rs, n) -> new TierRow(rs.getString(1), rs.getString(2), (Integer) rs.getObject(3), rs.getLong(4), strings(rs.getArray(5)),
-                        rs.getBoolean(6), rs.getInt(7), rs.getBoolean(8), rs.getLong(9)));
+                        rs.getBoolean(6), rs.getInt(7), rs.getBoolean(8), rs.getLong(9), rs.getInt(10), rs.getInt(11), rs.getInt(12)));
     }
 
     /**
@@ -85,6 +86,9 @@ public class PlatformBillingService {
         if (in.assetLimit() != null && in.assetLimit() < 0) throw new ApiError(HttpStatus.BAD_REQUEST, "The asset limit can't be negative.", "TIER_INVALID");
         if (in.storageMb() != null && in.storageMb() < 0) throw new ApiError(HttpStatus.BAD_REQUEST, "The storage can't be negative.", "TIER_INVALID");
         List<String> sectors = sectorCodes(in.sectorCodes());
+        BillingRules.apiAllowance(in.apiKeyLimit(), 1000, "The API key limit");
+        BillingRules.apiAllowance(in.webhookEndpointLimit(), 1000, "The webhook endpoint limit");
+        BillingRules.apiAllowance(in.apiRateLimit(), 600, "The rate limit");
         return db.inTransaction(jdbc -> {
             TierRow before = tiers(jdbc).stream().filter(t -> t.code().equals(code)).findFirst().orElse(null);
             if (before == null) {
@@ -92,11 +96,13 @@ public class PlatformBillingService {
                     throw new ApiError(HttpStatus.BAD_REQUEST, "A new tier needs a name and its storage.", "TIER_INVALID");
                 }
                 jdbc.update("""
-                                INSERT INTO plan_tier (code, name, asset_limit, storage_mb, sector_codes, is_free, sort_order, is_active, created_by)
-                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                INSERT INTO plan_tier (code, name, asset_limit, storage_mb, sector_codes, is_free, sort_order, is_active, created_by,
+                                                       api_key_limit, webhook_endpoint_limit, api_rate_limit)
+                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                         code, name, Boolean.TRUE.equals(in.noAssetLimit()) ? null : in.assetLimit(), in.storageMb(), array(jdbc, sectors),
                         Boolean.TRUE.equals(in.free()), in.sortOrder() == null ? 100 : in.sortOrder(), in.active() == null || in.active(),
-                        "platform:" + admin.email());
+                        "platform:" + admin.email(), in.apiKeyLimit() == null ? 0 : in.apiKeyLimit(),
+                        in.webhookEndpointLimit() == null ? 0 : in.webhookEndpointLimit(), in.apiRateLimit() == null ? 0 : in.apiRateLimit());
             } else {
                 if (in.version() == null || in.version() != before.version()) {
                     throw new ApiError(HttpStatus.CONFLICT, "Changed by someone else. Reload it.", "VERSION_CONFLICT");
@@ -104,11 +110,14 @@ public class PlatformBillingService {
                 Integer limit = Boolean.TRUE.equals(in.noAssetLimit()) ? null : in.assetLimit() != null ? in.assetLimit() : before.assetLimit();
                 jdbc.update("""
                                 UPDATE plan_tier SET name = ?, asset_limit = ?, storage_mb = ?, sector_codes = ?, is_free = ?, sort_order = ?,
-                                       is_active = ?, version = version + 1, updated_at = now(), updated_by = ? WHERE code = ?""",
+                                       is_active = ?, version = version + 1, updated_at = now(), updated_by = ?, api_key_limit = ?,
+                                       webhook_endpoint_limit = ?, api_rate_limit = ? WHERE code = ?""",
                         name == null ? before.name() : name, limit, in.storageMb() == null ? before.storageMb() : in.storageMb(),
                         array(jdbc, in.sectorCodes() == null ? before.sectorCodes() : sectors), in.free() == null ? before.free() : in.free(),
                         in.sortOrder() == null ? before.sortOrder() : in.sortOrder(), in.active() == null ? before.active() : in.active(),
-                        "platform:" + admin.email(), code);
+                        "platform:" + admin.email(), in.apiKeyLimit() == null ? before.apiKeyLimit() : in.apiKeyLimit(),
+                        in.webhookEndpointLimit() == null ? before.webhookEndpointLimit() : in.webhookEndpointLimit(),
+                        in.apiRateLimit() == null ? before.apiRateLimit() : in.apiRateLimit(), code);
             }
             audit.write(jdbc, admin.id(), "BILLING_TIER_SAVED", null, Map.of("code", code), http);
             return tiers(jdbc);

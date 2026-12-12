@@ -310,7 +310,7 @@ public class AssetLedger {
                 .param("email", Auditor.current())
                 .param("data", JSON.writeValueAsString(stored))
                 .update();
-        announce(a, type, data, id);
+        announce(a, type, data, id, assetVersion);
         return id;
     }
 
@@ -319,12 +319,12 @@ public class AssetLedger {
             "workOrderId", "stocktakeId", "custodyId", "requestId", "number", "importRow", "reason");
 
     /**
-     * Raises the webhook events of a ledger event (asset.created, moved, transferred, disposed), for the endpoints of the
+     * Raises the webhook events of a ledger event (asset.created, updated, moved, transferred, disposed), for the endpoints of the
      * organisation that want them, in the caller's transaction. The data is a snapshot of the asset as it now is (ids
      * and names of its category, branch, location and holder, its status) and what caused the change. Also used by
      * the import, which writes its events itself.
      */
-    void announce(Asset a, String type, Map<String, ?> data, UUID eventId) {
+    void announce(Asset a, String type, Map<String, ?> data, UUID eventId, Long assetVersion) {
         if (webhooks == null) return;
         Map<?, ?> diff = changesOf(type, data);
         java.util.Set<String> changed = diff == null ? java.util.Set.of()
@@ -332,12 +332,12 @@ public class AssetLedger {
         Map<String, Object> snapshot = null;
         for (String event : com.pointregister.webhook.application.WebhookRules.eventsOf(type, changed)) {
             if (!webhooks.wants(a.getOrganisationId(), event)) continue;
-            if (snapshot == null) snapshot = snapshot(a, type, data, eventId);
+            if (snapshot == null) snapshot = snapshot(a, type, data, eventId, assetVersion);
             webhooks.publish(a.getOrganisationId(), event, a.getBranchId(), a.getSectorCode(), snapshot);
         }
     }
 
-    private Map<String, Object> snapshot(Asset a, String type, Map<String, ?> data, UUID eventId) {
+    private Map<String, Object> snapshot(Asset a, String type, Map<String, ?> data, UUID eventId, Long assetVersion) {
         var names = cs.sql("""
                         SELECT (SELECT c.name FROM asset_category c WHERE c.id = :category) AS category,
                                (SELECT b.name FROM branch b WHERE b.id = :branch) AS branch,
@@ -359,6 +359,8 @@ public class AssetLedger {
         asset.put("locationName", names.getString("location"));
         asset.put("holderMembershipId", a.getCustodianMembershipId());
         asset.put("holderName", names.getString("holder"));
+        // the asset's version after this change: a receiver ignores an asset event older than one it has applied
+        asset.put("version", assetVersion != null ? assetVersion : a.getVersion());
         Map<String, Object> cause = new LinkedHashMap<>();
         cause.put("ledgerEventId", eventId);
         cause.put("ledgerEventType", type);

@@ -1,5 +1,6 @@
 package com.pointregister.movement.application;
 
+import com.pointregister.factory.SyncCursor;
 import com.pointregister.movement.domain.Movement;
 
 import java.time.LocalDate;
@@ -31,6 +32,14 @@ final class MovementListSql {
     }
 
     static Query build(MovementFilter f, Context c, String sort, boolean descending) {
+        return build(f, c, sort, descending, null);
+    }
+
+    /**
+     * As above; with a {@code window} ({@code ?updatedSince=}) the movements changed in it, closed ones included unless
+     * statuses are asked for, ordered by (change time, id) whatever the sort.
+     */
+    static Query build(MovementFilter f, Context c, String sort, boolean descending, SyncCursor.Window window) {
         StringBuilder sql = new StringBuilder("SELECT m.* FROM movement m WHERE m.organisation_id = :org AND m.deleted_at IS NULL");
         Map<String, Object> p = new LinkedHashMap<>();
         p.put("org", c.organisationId());
@@ -54,7 +63,7 @@ final class MovementListSql {
         if (f.statuses() != null && f.statuses().stream().anyMatch(Objects::nonNull)) {
             sql.append(" AND m.status IN (:statuses)");
             p.put("statuses", f.statuses().stream().filter(Objects::nonNull).map(Enum::name).distinct().toList());
-        } else if (!Boolean.TRUE.equals(f.includeClosed())) {
+        } else if (window == null && !Boolean.TRUE.equals(f.includeClosed())) {
             sql.append(" AND m.status NOT IN ('COMPLETED', 'CANCELLED')");
         }
         if (c.branchPath() != null) {
@@ -110,7 +119,10 @@ final class MovementListSql {
             p.put("q", "%" + escapeLike(q) + "%");
         }
         String column = sort == null ? null : SORTS.get(sort);
-        if (column == null) {
+        if (window != null) {
+            sql.append(window.sqlCondition("m")).append(SyncCursor.Window.sqlOrder("m"));
+            p.putAll(window.params());
+        } else if (column == null) {
             sql.append(" ORDER BY m.requested_at DESC, m.id DESC");
         } else {
             String dir = descending ? " DESC" : " ASC";

@@ -1,6 +1,7 @@
 package com.pointregister.movement.api;
 
 import com.pointregister.factory.Pagination;
+import com.pointregister.factory.SyncCursor;
 import com.pointregister.media.application.MediaService;
 import com.pointregister.movement.application.*;
 import com.pointregister.movement.application.MovementService.*;
@@ -22,6 +23,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -56,7 +58,8 @@ public class MovementController {
     @Operation(summary = "A page of movements (open ones unless status or includeClosed); filters: type, status, branchId "
             + "with direction INCOMING or OUTGOING, thirdPartyId, overdue, withExceptions, requestedFrom/To, valueMin/Max, "
             + "categoryId, q (number, reference or waybill), sector (carrying an asset of that sector); sort requestedAt, number, "
-            + "expectedOn, totalValue or status")
+            + "expectedOn, totalValue or status. " + SyncCursor.DOC + "; with updatedSince, closed movements are listed too "
+            + "unless status is sent")
     public ResponseEntity<ApiResponse<PagedResult<MovementSummaryView>>> list(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size,
@@ -76,11 +79,14 @@ public class MovementController {
             @RequestParam(required = false) @Nullable BigDecimal valueMax,
             @RequestParam(required = false) @Nullable UUID categoryId,
             @RequestParam(required = false) @Nullable String q,
-            @RequestParam(required = false) @Nullable String sector) {
+            @RequestParam(required = false) @Nullable String sector,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) @Nullable OffsetDateTime updatedSince,
+            @RequestParam(required = false) @Nullable String cursor) {
+        SyncCursor.Window window = SyncCursor.Window.of(updatedSince, cursor);
         MovementFilter filter = new MovementFilter(type, status, includeClosed, branchId, direction, thirdPartyId, overdue,
                 withExceptions, requestedFrom, requestedTo, valueMin, valueMax, categoryId, q, sector);
         return ResponseEntity.ok(ApiResponse.success("Movements retrieved successfully", HttpStatus.OK,
-                movements.list(filter, Pagination.pageRequest(page, size, MAX_PAGE_SIZE), sort, descending)));
+                movements.list(filter, Pagination.pageRequest(window != null ? 0 : page, size, MAX_PAGE_SIZE), sort, descending, window)));
     }
 
     @GetMapping("/{id}")

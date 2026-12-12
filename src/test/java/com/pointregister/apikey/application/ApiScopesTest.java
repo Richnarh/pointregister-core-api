@@ -91,6 +91,20 @@ class ApiScopesTest {
     }
 
     @Test
+    void the_developer_contract_is_open_to_every_key_for_reading_only() {
+        for (String path : List.of("/developer/openapi.json", "/developer/webhook-events")) {
+            ApiScopes.Need need = ApiScopes.need("GET", path);
+            assertThat(need.blocked()).as(path).isFalse();
+            assertThat(need.scope()).isNull();
+            assertThat(need.missing(List.of())).isNull();
+            assertThat(ApiScopes.need("POST", path).blocked()).isTrue();
+        }
+        // the rest of the developer area (share links) is not for keys
+        assertThat(ApiScopes.need("GET", "/developer/share-links").blocked()).isTrue();
+        assertThat(ApiScopes.need("POST", "/developer/share-links").blocked()).isTrue();
+    }
+
+    @Test
     void a_write_scope_includes_its_read() {
         assertThat(ApiScopes.allows(List.of("register:write"), "register:read")).isTrue();
         assertThat(ApiScopes.allows(List.of("register:read"), "register:write")).isFalse();

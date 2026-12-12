@@ -104,10 +104,53 @@ says what brings each one back.
   create and rotate answers hold a secret). Secrets are SecretBox-encrypted and `@AuditIgnore`; the rotation is audited
   WEBHOOK_SECRET_ROTATED.
 
+## Webhooks hardening (V95)
+
+The webhook part of the spec "API keys and webhooks hardening, plus developer docs page"; differences are in
+API-GAPS.md.
+
+- **A1, the connection is pinned.** The host is resolved once per try, and the addresses inside a network are dropped.
+  The try connects (Apache HttpClient 5) through a resolver that answers only those checked addresses. SNI and the
+  certificate check keep the host name.
+- **A2, the receiver's answer decides what follows:**
+  - 410 fails the delivery and turns the endpoint off (GONE);
+  - 429 or 503 with Retry-After waits as asked: 30 s to 24 h, without using a try, 5 times at most;
+  - 24 hours of only 400, 401, 403, 404, 405, 413 or 422 turns the endpoint off (CLIENT_ERRORS).
+- **A3, a cap per endpoint.** `maxConcurrency` is 1 to 10 (default 4). A batch claims at most 3 times the cap from one
+  endpoint.
+- **A4, bulk resend.** `POST /webhook-endpoints/{id}/redeliver-failed {since, eventTypes?, dryRun?}` answers
+  `{matching, queued}`. Each failed delivery is sent again as a new delivery with the same event id, 10,000 at most,
+  30 days back at most. It is audited WEBHOOK_REDELIVER_BULK.
+- **A5, imports.** `import.completed` is sent once per import. `includeImportedAssets` (false for new endpoints, true
+  for those made before V95) decides whether an import's assets also send `asset.created`. The outbox records each
+  event's `source`: IMPORT, API, APP or MOBILE.
+- **A7, metrics.** `webhooks.pending.count`, `webhooks.pending.oldest.seconds`, the timer `webhooks.worker.run`, and
+  `webhooks.delivery.result{outcome}` (success, retry, failed, gone, deferred).
+- **B1, new events.** Each is raised in the change's transaction, except `transfer.incoming`:
+  - `asset.updated`: from the ledger;
+  - `movement.approved`, `movement.dispatched`, `movement.received`: through the new `MovementListener`;
+  - `stocktake.completed`;
+  - `work_order.created`;
+  - `depreciation.posted`;
+  - `journal.exported`: with a link to the export, whose answer holds a fresh download link;
+  - `transfer.incoming`: in the receiving organisation, after the sender's step commits;
+  - `import.completed`.
+- **B2, ordering.** Every body has `sequence` (from `webhook_event_seq`), and asset events have `data.asset.version`.
+- **C2, the event list.** `GET /developer/webhook-events` lists every event with its description and a sample body.
+  Any API key may read it, or a member with API_KEY_MANAGE or WEBHOOK_MANAGE. The same list is behind
+  `GET /webhook-endpoints/events`.
+- **B6, plan gating.** Creating an endpoint first calls `BillingGuard.requireWebhookEndpointRoom`: 402 PLAN_LIMIT.
+
 ## Tests
 
 - Webhooks: `WebhookRulesTest` (signature against a known HMAC, retry schedule, 3-day cut-off, address refusals
   including mapped IPv6, NAT64 and 169.254.169.254, URL checks, ledger event mapping, event lists).
+- Webhooks hardening:
+  - `WebhookRulesTest`: Retry-After deferral and its clamps, client errors, `asset.updated`, a sample of every event
+    with its sequence and the asset's version, the timeline steps, and the IMPORT source;
+  - `WebhookSenderTest`: a resolver that changes its answer never reaches the private address; private addresses are
+    dropped; a real local POST keeps 2 KB and the Retry-After;
+  - `WebhookWorkerTest`: 20 deliveries to one endpoint never exceed its cap of 4.
 - Unit tests: `ApiScopesTest` (every controller route mapped or blocked; read and write; blocked routes; scope
   normalising), `ApiKeySecretsTest` (format, hashing, rotation, CIDR ranges, the authenticator's checks and the
   rotation grace), `DeveloperDocsControllerTest`, and `ModuleBoundaryTest` (the `apikey` module).
@@ -122,7 +165,5 @@ See DEMO-DATA.md, "API keys (Phase 11)" and "Webhooks (Phase 11)".
 
 ## Not done here
 
-- Webhooks: the connection is not pinned to the address checked, so a host that changes its address between the check
-  and the connection could slip through (DNS rebinding); a proxy that pins addresses would close it.
 - The owner UI: the Webhooks page in Settings is built (owner UI 81fd8e5); the API keys page in Settings (create, with the key shown once; scopes; usage chart; request log) and
   the developer guide in help.

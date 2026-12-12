@@ -73,7 +73,8 @@ public class SubscriptionService {
                               int openInvoices, BigDecimal amountOverdue, long version, UUID invoiceId) {
     }
 
-    public record TierView(String code, String name, Integer assetLimit, long storageMb, List<String> sectorCodes, boolean free) {
+    public record TierView(String code, String name, Integer assetLimit, long storageMb, List<String> sectorCodes, boolean free,
+                           int apiKeyLimit, int webhookEndpointLimit, int apiRateLimit) {
     }
 
     public record PriceView(String sectorCode, String sectorName, String tierCode, Subscription.Interval interval, BigDecimal amount, String currency) {
@@ -89,7 +90,8 @@ public class SubscriptionService {
         Map<String, String> names = new HashMap<>();
         cs.sql("SELECT code, name FROM sector").list(r -> names.put(r.getString(0), r.getString(1)));
         List<TierView> tiers = book.tiers().stream().filter(PriceBook.Tier::active)
-                .map(t -> new TierView(t.code(), t.name(), t.assetLimit(), t.storageMb(), t.sectorCodes(), t.free())).toList();
+                .map(t -> new TierView(t.code(), t.name(), t.assetLimit(), t.storageMb(), t.sectorCodes(), t.free(), t.apiKeyLimit(),
+                        t.webhookEndpointLimit(), t.apiRateLimit())).toList();
         List<PriceView> prices = book.prices().stream()
                 .map(p -> new PriceView(p.sectorCode(), names.getOrDefault(p.sectorCode(), p.sectorCode()), p.tierCode(), p.interval(), p.amount(),
                         p.currency())).toList();

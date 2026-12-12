@@ -58,9 +58,28 @@ public class WebhookEndpointService {
         this.localDev = env.acceptsProfiles(Profiles.of("local"));
     }
 
-    /** {@code events}: asset.created, asset.moved, asset.transferred, asset.disposed, work_order.closed. Left out on a change: kept. */
+    /**
+     * {@code events}: see {@code GET /webhook-endpoints/events}. {@code maxConcurrency}: deliveries sent to it at once,
+     * 1 to 10 (4 when left out on create). {@code includeImportedAssets}: asset.created for the assets an import
+     * registers (false when left out on create; import.completed is sent either way). Left out on a change: kept.
+     */
     public record EndpointRequest(String url, String description, List<String> events, List<UUID> branchIds, List<String> sectorCodes,
-                                  Long version) {
+                                  Integer maxConcurrency, Boolean includeImportedAssets, Long version) {
+        public EndpointRequest(String url, String description, List<String> events, List<UUID> branchIds, List<String> sectorCodes,
+                               Long version) {
+            this(url, description, events, branchIds, sectorCodes, null, null, version);
+        }
+    }
+
+    /**
+     * A bulk resend: the FAILED deliveries created since {@code since} (30 days back at most), of {@code eventTypes} when
+     * given. {@code dryRun}: only count them.
+     */
+    public record RedeliverFailed(OffsetDateTime since, List<String> eventTypes, Boolean dryRun) {
+    }
+
+    /** {@code matching}: failed deliveries in range not yet sent again; {@code queued}: new deliveries made (10,000 at most). */
+    public record BulkResend(long matching, long queued) {
     }
 
     /**
@@ -70,7 +89,8 @@ public class WebhookEndpointService {
     public record EndpointView(UUID id, String url, String description, List<String> events, List<UUID> branchIds, List<String> sectorCodes,
                                WebhookEndpoint.Status status, String disabledReason, OffsetDateTime disabledAt, OffsetDateTime lastSuccessAt,
                                OffsetDateTime lastFailureAt, OffsetDateTime failingSince, OffsetDateTime previousSecretUntil,
-                               long pending, long failed, long version, OffsetDateTime createdAt) {
+                               long pending, long failed, int maxConcurrency, boolean includeImportedAssets,
+                               OffsetDateTime clientErrorsSince, long version, OffsetDateTime createdAt) {
     }
 
     /** The endpoint and its signing secret: shown this once (on create and on rotation). */
@@ -80,15 +100,24 @@ public class WebhookEndpointService {
     public record EventType(String type, String description, Map<String, Object> sample) {
     }
 
+    /** {@code deferrals}: times the receiver asked to wait; {@code redeliveryOf}: the failed delivery a bulk resend sent again. */
     public record DeliveryView(UUID id, UUID endpointId, UUID eventId, String eventType, WebhookDelivery.Status status, int attempts,
-                               OffsetDateTime nextAttemptAt, Integer lastStatusCode, String lastError, OffsetDateTime deliveredAt,
-                               OffsetDateTime createdAt, long version) {
+                               int deferrals, OffsetDateTime nextAttemptAt, Integer lastStatusCode, String lastError,
+                               OffsetDateTime deliveredAt, UUID redeliveryOf, OffsetDateTime createdAt, long version) {
     }
 
     public record AttemptView(UUID id, OffsetDateTime attemptedAt, Integer statusCode, int durationMs, String responseBody, String error) {
     }
 
     public record DeliveryDetail(DeliveryView delivery, String url, JsonNode payload, List<AttemptView> attempts) {
+    }
+
+    private com.pointregister.billing.application.BillingGuard billing;
+
+    /** The plan's limits (402 PLAN_LIMIT past the plan's number of endpoints); absent in unit tests built by hand. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setBilling(com.pointregister.billing.application.BillingGuard billing) {
+        this.billing = billing;
     }
 
     // ---- endpoints
@@ -108,6 +137,8 @@ public class WebhookEndpointService {
     public WithSecret create(EndpointRequest in) {
         RequestContext ctx = requirePerson();
         EndpointRequest r = in == null ? new EndpointRequest(null, null, null, null, null, null) : in;
+        // the plan's number of endpoints (it locks the organisation's count for this transaction), then our own cap
+        if (billing != null) billing.requireWebhookEndpointRoom(ctx.organisationId());
         long count = WebhookEndpoint.query(cs.getEm()).whereIsNull(WebhookEndpoint._deletedAt).count();
         if (count >= MAX_ENDPOINTS) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "An organisation keeps at most " + MAX_ENDPOINTS + " webhook endpoints.", "TOO_MANY_ENDPOINTS");
@@ -120,6 +151,8 @@ public class WebhookEndpointService {
         e.setEvents(WebhookRules.events(r.events()).toArray(String[]::new));
         e.setBranchIds(branches(r.branchIds()));
         e.setSectorCodes(sectors(r.sectorCodes()));
+        e.setMaxConcurrency(r.maxConcurrency() == null ? 4 : maxConcurrency(r.maxConcurrency()));
+        e.setIncludeImportedAssets(Boolean.TRUE.equals(r.includeImportedAssets()));
         e.setStatus(WebhookEndpoint.Status.ACTIVE);
         String secret = WebhookRules.newSecret();
         e.setSecretEncrypted(secrets.encrypt(secret));
@@ -140,6 +173,8 @@ public class WebhookEndpointService {
         if (r.events() != null) e.setEvents(WebhookRules.events(r.events()).toArray(String[]::new));
         if (r.branchIds() != null) e.setBranchIds(branches(r.branchIds()));
         if (r.sectorCodes() != null) e.setSectorCodes(sectors(r.sectorCodes()));
+        if (r.maxConcurrency() != null) e.setMaxConcurrency(maxConcurrency(r.maxConcurrency()));
+        if (r.includeImportedAssets() != null) e.setIncludeImportedAssets(r.includeImportedAssets());
         cs.save(e);
         cs.flush();
         return view(e);
@@ -171,6 +206,7 @@ public class WebhookEndpointService {
             e.setDisabledReason(null);
             e.setDisabledAt(null);
             e.setFailingSince(null);
+            e.setClientErrorsSince(null);
             cs.save(e);
             cs.flush();
             cs.sql("""
@@ -224,6 +260,7 @@ public class WebhookEndpointService {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("id", eventId);
         body.put("type", WebhookRules.TEST);
+        body.put("sequence", cs.sql("SELECT nextval('webhook_event_seq')").scalar(Long.class));
         body.put("createdAt", AppTime.now().toString());
         body.put("organisationId", e.getOrganisationId());
         body.put("data", Map.of("endpointId", e.getId(), "message", "A test event from Point Register."));
@@ -243,6 +280,14 @@ public class WebhookEndpointService {
 
     /** The events an endpoint can ask for, each with a sample body. */
     public List<EventType> events() {
+        return catalogue();
+    }
+
+    /**
+     * Every event with its description and a sample body, the same for every organisation (no organisation data): the
+     * event list, the developer docs page and its shared copy.
+     */
+    public static List<EventType> catalogue() {
         List<EventType> out = new ArrayList<>();
         for (String type : WebhookRules.EVENT_ORDER) out.add(new EventType(type, WebhookRules.EVENTS.get(type), sample(type)));
         return out;
@@ -255,8 +300,8 @@ public class WebhookEndpointService {
                                                 LocalDate from, LocalDate to) {
         WebhookEndpoint e = endpoint(endpointId);
         StringBuilder sql = new StringBuilder("""
-                SELECT id, endpoint_id, event_id, event_type, status, attempts, next_attempt_at, last_status_code, last_error,
-                       delivered_at, created_at, version
+                SELECT id, endpoint_id, event_id, event_type, status, attempts, deferrals, next_attempt_at, last_status_code, last_error,
+                       delivered_at, redelivery_of, created_at, version
                 FROM webhook_delivery WHERE organisation_id = :org AND endpoint_id = :endpoint""");
         Map<String, Object> p = new HashMap<>();
         p.put("org", e.getOrganisationId());
@@ -280,9 +325,10 @@ public class WebhookEndpointService {
         sql.append(" ORDER BY created_at DESC, id DESC");
         return Pagination.nativePage(cs.sql(sql.toString()).params(p), pageable, r -> new DeliveryView((UUID) r.get("id"),
                 (UUID) r.get("endpoint_id"), (UUID) r.get("event_id"), r.getString("event_type"),
-                WebhookDelivery.Status.valueOf(r.getString("status")), r.intValue("attempts"), r.getOffsetDateTime("next_attempt_at"),
-                r.get("last_status_code") == null ? null : r.intValue("last_status_code"), r.getString("last_error"),
-                r.getOffsetDateTime("delivered_at"), r.getOffsetDateTime("created_at"), r.longValue("version")));
+                WebhookDelivery.Status.valueOf(r.getString("status")), r.intValue("attempts"), r.intValue("deferrals"),
+                r.getOffsetDateTime("next_attempt_at"), r.get("last_status_code") == null ? null : r.intValue("last_status_code"),
+                r.getString("last_error"), r.getOffsetDateTime("delivered_at"), (UUID) r.get("redelivery_of"), r.getOffsetDateTime("created_at"),
+                r.longValue("version")));
     }
 
     /** A delivery with its body and every try, the latest first. 404 {@code DELIVERY_NOT_FOUND}. */
@@ -314,11 +360,63 @@ public class WebhookEndpointService {
         }
         d.setStatus(WebhookDelivery.Status.PENDING);
         d.setAttempts(0);
+        d.setDeferrals(0);
         d.setNextAttemptAt(AppTime.now());
         d.setLastError(null);
         cs.save(d);
         cs.flush();
         return view(d);
+    }
+
+    /** How far back a bulk resend reaches, and how many deliveries it makes at most. */
+    static final int RESEND_DAYS = 30;
+    static final int RESEND_MAX = 10_000;
+
+    /**
+     * Sends again every FAILED delivery of the endpoint created since {@code since} (of the event types given), each as
+     * a new delivery with the same event id and body, so receivers can drop what they already have. A delivery already
+     * sent again is left out, so a second resend does not double up. Deliveries to an endpoint that is off wait until it
+     * is on. 404 {@code ENDPOINT_NOT_FOUND}; 400 {@code SINCE_REQUIRED}, {@code SINCE_INVALID} (more than 30 days back,
+     * or ahead), {@code EVENTS_INVALID}.
+     */
+    @Transactional(noRollbackFor = ApiError.class)
+    public BulkResend redeliverFailed(UUID id, RedeliverFailed in) {
+        WebhookEndpoint e = endpoint(id);
+        RequestContext ctx = requirePerson();
+        OffsetDateTime now = AppTime.now();
+        if (in == null || in.since() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Give the time to resend from.", "SINCE_REQUIRED");
+        if (in.since().isBefore(now.minusDays(RESEND_DAYS)) || in.since().isAfter(now)) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "Resend from a time in the last " + RESEND_DAYS + " days.", "SINCE_INVALID");
+        }
+        List<String> types = in.eventTypes() == null || in.eventTypes().isEmpty() ? null : WebhookRules.events(in.eventTypes());
+        String match = """
+                FROM webhook_delivery d
+                WHERE d.organisation_id = :org AND d.endpoint_id = :endpoint AND d.status = 'FAILED' AND d.created_at >= :since
+                  AND d.event_type <> 'webhook.test'
+                  AND (CAST(:types AS text) IS NULL OR d.event_type = ANY (string_to_array(CAST(:types AS text), ',')))
+                  AND NOT EXISTS (SELECT 1 FROM webhook_delivery x WHERE x.redelivery_of = d.id)
+                """;
+        String typesParam = types == null ? null : String.join(",", types);
+        Long matching = cs.sql("SELECT count(*) " + match).param("org", e.getOrganisationId()).param("endpoint", e.getId())
+                .param("since", in.since()).param("types", typesParam).scalar(Long.class);
+        long m = matching == null ? 0 : matching;
+        if (Boolean.TRUE.equals(in.dryRun()) || m == 0) return new BulkResend(m, 0);
+        int queued = cs.sql("""
+                        INSERT INTO webhook_delivery (id, organisation_id, endpoint_id, event_id, event_type, payload, status, attempts,
+                                                      next_attempt_at, redelivery_of, created_at, created_by)
+                        SELECT gen_random_uuid(), d.organisation_id, d.endpoint_id, d.event_id, d.event_type, d.payload, 'PENDING', 0,
+                               now(), d.id, now(), :by
+                        """ + match + " ORDER BY d.created_at, d.id LIMIT " + RESEND_MAX
+                        + " ON CONFLICT (redelivery_of) WHERE redelivery_of IS NOT NULL DO NOTHING")
+                .param("org", e.getOrganisationId()).param("endpoint", e.getId()).param("since", in.since()).param("types", typesParam)
+                .param("by", com.pointregister.config.Auditor.current()).update();
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("url", e.getUrl());
+        detail.put("since", in.since().toString());
+        if (types != null) detail.put("eventTypes", types);
+        detail.put("queued", queued);
+        audit.record(ctx.organisationId(), ctx.userId(), "WEBHOOK_REDELIVER_BULK", "webhook_endpoint", e.getId(), detail);
+        return new BulkResend(m, queued);
     }
 
     // ---- helpers
@@ -351,6 +449,14 @@ public class WebhookEndpointService {
         if (version != e.getVersion()) {
             throw new ApiError(HttpStatus.CONFLICT, "Someone changed this endpoint meanwhile. Read it again.", "VERSION_CONFLICT");
         }
+    }
+
+    /** 400 {@code MAX_CONCURRENCY_INVALID} outside 1 to 10. */
+    static int maxConcurrency(int n) {
+        if (n < 1 || n > 10) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "Send 1 to 10 deliveries at once.", "MAX_CONCURRENCY_INVALID");
+        }
+        return n;
     }
 
     static String description(String in) {
@@ -396,7 +502,8 @@ public class WebhookEndpointService {
         return new EndpointView(e.getId(), e.getUrl(), e.getDescription(), list(e.getEvents()),
                 e.getBranchIds() == null ? List.of() : Arrays.asList(e.getBranchIds()), list(e.getSectorCodes()), e.getStatus(),
                 e.getDisabledReason(), e.getDisabledAt(), e.getLastSuccessAt(), e.getLastFailureAt(), e.getFailingSince(), previous,
-                pending, failed, e.getVersion(), e.getCreatedAt());
+                pending, failed, e.getMaxConcurrency(), e.isIncludeImportedAssets(), e.getClientErrorsSince(), e.getVersion(),
+                e.getCreatedAt());
     }
 
     private static List<String> list(String[] a) {
@@ -405,63 +512,12 @@ public class WebhookEndpointService {
 
     static DeliveryView view(WebhookDelivery d) {
         return new DeliveryView(d.getId(), d.getEndpointId(), d.getEventId(), d.getEventType(), d.getStatus(), d.getAttempts(),
-                d.getNextAttemptAt(), d.getLastStatusCode(), d.getLastError(), d.getDeliveredAt(), d.getCreatedAt(), d.getVersion());
+                d.getDeferrals(), d.getNextAttemptAt(), d.getLastStatusCode(), d.getLastError(), d.getDeliveredAt(), d.getRedeliveryOf(),
+                d.getCreatedAt(), d.getVersion());
     }
 
     /** A sample body of the event, as receivers get it. */
     static Map<String, Object> sample(String type) {
-        Map<String, Object> asset = new LinkedHashMap<>();
-        asset.put("id", "0193f0a2-6b1c-7d3e-9a41-2f5c8b7e1d20");
-        asset.put("code", "LAP-00042");
-        asset.put("name", "Dell Latitude 5440");
-        asset.put("status", type.equals(WebhookRules.ASSET_DISPOSED) ? "DISPOSED" : "IN_USE");
-        asset.put("sectorCode", "GENERAL_BUSINESS");
-        asset.put("categoryId", "0193f0a2-6b1c-7d3e-9a41-2f5c8b7e1d21");
-        asset.put("categoryName", "Laptops");
-        asset.put("branchId", "0193f0a2-6b1c-7d3e-9a41-2f5c8b7e1d22");
-        asset.put("branchName", "Head office");
-        asset.put("locationId", "0193f0a2-6b1c-7d3e-9a41-2f5c8b7e1d23");
-        asset.put("locationName", "Finance office");
-        asset.put("holderMembershipId", type.equals(WebhookRules.ASSET_TRANSFERRED) ? "0193f0a2-6b1c-7d3e-9a41-2f5c8b7e1d24" : null);
-        asset.put("holderName", type.equals(WebhookRules.ASSET_TRANSFERRED) ? "Ama Owusu" : null);
-        Map<String, Object> data = new LinkedHashMap<>();
-        if (type.equals(WebhookRules.WORK_ORDER_CLOSED)) {
-            Map<String, Object> wo = new LinkedHashMap<>();
-            wo.put("id", "0193f0a2-6b1c-7d3e-9a41-2f5c8b7e1d30");
-            wo.put("number", "WO-2026-00117");
-            wo.put("type", "CORRECTIVE");
-            wo.put("title", "Replace the battery");
-            wo.put("assetId", asset.get("id"));
-            wo.put("assetCode", asset.get("code"));
-            wo.put("assetName", asset.get("name"));
-            wo.put("branchId", asset.get("branchId"));
-            wo.put("sectorCode", asset.get("sectorCode"));
-            wo.put("completedAt", "2026-12-08T14:05:00Z");
-            wo.put("closedAt", "2026-12-08T16:30:00Z");
-            wo.put("currency", "GHS");
-            data.put("workOrder", wo);
-        } else {
-            data.put("asset", asset);
-            Map<String, Object> cause = new LinkedHashMap<>();
-            cause.put("ledgerEventId", "0193f0a2-6b1c-7d3e-9a41-2f5c8b7e1d31");
-            cause.put("ledgerEventType", switch (type) {
-                case WebhookRules.ASSET_CREATED -> "REGISTERED";
-                case WebhookRules.ASSET_MOVED -> "MOVEMENT_RECEIVED";
-                case WebhookRules.ASSET_TRANSFERRED -> "ASSIGNED";
-                default -> "DISPOSED";
-            });
-            data.put("cause", cause);
-            if (type.equals(WebhookRules.ASSET_MOVED)) {
-                data.put("changes", Map.of("locationId", List.of("0193f0a2-6b1c-7d3e-9a41-2f5c8b7e1d25", asset.get("locationId"))));
-            }
-        }
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("id", "0193f0a2-6b1c-7d3e-9a41-2f5c8b7e1d40");
-        body.put("type", type);
-        body.put("createdAt", "2026-12-08T16:30:00Z");
-        body.put("organisationId", "0193f0a2-6b1c-7d3e-9a41-2f5c8b7e1d41");
-        body.put("data", data);
-        return body;
+        return WebhookSamples.of(type);
     }
-
 }

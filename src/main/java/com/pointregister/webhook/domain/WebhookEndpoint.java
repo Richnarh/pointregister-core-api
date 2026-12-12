@@ -73,8 +73,45 @@ public class WebhookEndpoint extends OrganisationRecord {
     @Column(name = "last_failure_at")
     private OffsetDateTime lastFailureAt;
 
+    /** Since when every answer has been a client error (400, 401, 403, 404, 405, 413, 422); 24 hours of it turns the endpoint off. */
+    @com.pointregister.audit.AuditIgnore
+    @Column(name = "client_errors_since")
+    private OffsetDateTime clientErrorsSince;
+
+    /** How many deliveries are sent to the endpoint at once: 1 to 10. */
+    @Column(name = "max_concurrency")
+    private int maxConcurrency = 4;
+
+    /** Whether asset.created is sent for the assets an import registers (import.completed is sent either way). */
+    @Column(name = "include_imported_assets")
+    private boolean includeImportedAssets;
+
     public static QueryBuilder<WebhookEndpoint> query(EntityManager em) {
         return new QueryBuilder<>(em, WebhookEndpoint.class);
+    }
+
+    public OffsetDateTime getClientErrorsSince() {
+        return clientErrorsSince;
+    }
+
+    public void setClientErrorsSince(OffsetDateTime clientErrorsSince) {
+        this.clientErrorsSince = clientErrorsSince;
+    }
+
+    public int getMaxConcurrency() {
+        return maxConcurrency;
+    }
+
+    public void setMaxConcurrency(int maxConcurrency) {
+        this.maxConcurrency = maxConcurrency;
+    }
+
+    public boolean isIncludeImportedAssets() {
+        return includeImportedAssets;
+    }
+
+    public void setIncludeImportedAssets(boolean includeImportedAssets) {
+        this.includeImportedAssets = includeImportedAssets;
     }
 
     public String getUrl() {

@@ -24,6 +24,14 @@ import java.util.UUID;
  *     yesterday, with a delivery waiting for its 4th try.</li>
  *     <li>Lakeside Academy: "School MIS" (asset.created, asset.transferred), healthy; "Old MIS", turned off by hand.</li>
  * </ul>
+ * The hardening (V95) adds, once each, also to a demo seeded before it:
+ * <ul>
+ *     <li>Ridgeview: "Data warehouse" (the new events: asset.updated, movements, stock-takes, depreciation, journal
+ *     exports, imports), 2 deliveries at a time, imported assets left out: a stock-take result that succeeded, a
+ *     depreciation posting the receiver asked to wait for twice (429 with Retry-After), and a journal export that failed
+ *     while the warehouse was down, then sent again by a bulk resend and delivered.</li>
+ *     <li>Lakeside Academy: "Parent portal", turned off at once when it answered 410 Gone.</li>
+ * </ul>
  * The addresses are under .example, which never resolves: a waiting delivery keeps failing when the worker tries it,
  * as a broken receiver would. The secrets are random and never shown: rotate one in the app to see it. Once (an
  * organisation with an endpoint is left as it is).
@@ -46,6 +54,11 @@ class DemoWebhooks {
     }
 
     void ridgeview(DemoContext d) {
+        ridgeviewFirst(d);
+        warehouse(d);
+    }
+
+    private void ridgeviewFirst(DemoContext d) {
         if (orgs.has(d, "webhook_endpoint")) return;
         OffsetDateTime now = AppTime.now();
         orgs.inOrganisation(d, () -> {
@@ -73,7 +86,100 @@ class DemoWebhooks {
 
     void pilots() {
         DemoContext d = packs.pilotOf("EDUCATION");
-        if (d == null || orgs.has(d, "webhook_endpoint")) return;
+        if (d == null) return;
+        pilotFirst(d);
+        portal(d);
+    }
+
+    private static final String WAREHOUSE_URL = "https://dw.ridgeview.example/ingest/point-register";
+    private static final String PORTAL_URL = "https://portal.lakeside.example/api/asset-events";
+
+    /** Ridgeview's "Data warehouse" endpoint (see the class comment). */
+    private void warehouse(DemoContext d) {
+        if (endpointExists(d, WAREHOUSE_URL)) return;
+        OffsetDateTime now = AppTime.now();
+        orgs.inOrganisation(d, () -> {
+            UUID dw = endpoint(d, WAREHOUSE_URL, "Data warehouse: counts, depreciation, journals and imports",
+                    List.of(WebhookRules.ASSET_UPDATED, WebhookRules.MOVEMENT_APPROVED, WebhookRules.MOVEMENT_DISPATCHED,
+                            WebhookRules.MOVEMENT_RECEIVED, WebhookRules.STOCKTAKE_COMPLETED, WebhookRules.DEPRECIATION_POSTED,
+                            WebhookRules.JOURNAL_EXPORTED, WebhookRules.IMPORT_COMPLETED), "ACTIVE", null,
+                    now.minusDays(14), now.minusHours(2), now.minusMinutes(20), null);
+            cs.sql("UPDATE webhook_endpoint SET max_concurrency = 2, include_imported_assets = false WHERE id = :id").param("id", dw).update();
+            // a stock-take's result, delivered
+            UUID count = event(d, dw, WebhookRules.STOCKTAKE_COMPLETED, now.minusHours(2), "SUCCEEDED", 1, 0, null, 200, null, null);
+            attempt(d, count, now.minusHours(2).plusSeconds(3), 200, 240, "{\"ok\":true}", null);
+            // November's depreciation: the warehouse was loading and asked to wait, twice; the next try is due
+            UUID run = event(d, dw, WebhookRules.DEPRECIATION_POSTED, now.minusMinutes(25), "PENDING", 0, 2, now.plusMinutes(5), 429,
+                    "The endpoint answered 429 and asked to wait 600 s (Retry-After).", null);
+            attempt(d, run, now.minusMinutes(25).plusSeconds(2), 429, 60, "{\"error\":\"nightly load running\"}",
+                    "The endpoint answered 429 and asked to wait 600 s (Retry-After).");
+            attempt(d, run, now.minusMinutes(15).plusSeconds(2), 429, 55, "{\"error\":\"nightly load running\"}",
+                    "The endpoint answered 429 and asked to wait 600 s (Retry-After).");
+            // a journal export that failed while the warehouse was down, then sent again by a bulk resend
+            OffsetDateTime down = now.minusDays(5);
+            UUID failed = event(d, dw, WebhookRules.JOURNAL_EXPORTED, down, "FAILED", 8, 0, null, 502, "The endpoint answered 502.", null);
+            attempt(d, failed, down.plusSeconds(4), 502, 30, "<html><body>Bad Gateway</body></html>", null);
+            OffsetDateTime resent = now.minusDays(1);
+            UUID again = JavaUtils.genId();
+            cs.sql("""
+                            INSERT INTO webhook_delivery (id, organisation_id, endpoint_id, event_id, event_type, payload, status, attempts,
+                                                          next_attempt_at, last_status_code, delivered_at, redelivery_of, created_at, created_by)
+                            SELECT :id, organisation_id, endpoint_id, event_id, event_type, payload, 'SUCCEEDED', 1, NULL, 200, :delivered, :of,
+                                   :at, :by
+                            FROM webhook_delivery WHERE id = :of""")
+                    .param("id", again).param("delivered", resent.plusSeconds(5)).param("of", failed).param("at", resent)
+                    .param("by", d.email("owner")).update();
+            attempt(d, again, resent.plusSeconds(5), 200, 310, "{\"ok\":true,\"duplicate\":false}", null);
+            return null;
+        });
+    }
+
+    /** Lakeside's "Parent portal": the receiver answered 410 Gone, so it was turned off at once. */
+    private void portal(DemoContext d) {
+        if (endpointExists(d, PORTAL_URL)) return;
+        OffsetDateTime now = AppTime.now();
+        orgs.inOrganisation(d, () -> {
+            OffsetDateTime gone = now.minusDays(3);
+            UUID portal = endpoint(d, PORTAL_URL, "Parent portal (retired by the vendor)", List.of(WebhookRules.ASSET_TRANSFERRED),
+                    "DISABLED", "GONE", now.minusDays(60), now.minusDays(4), gone, gone);
+            cs.sql("UPDATE webhook_endpoint SET disabled_at = :at WHERE id = :id").param("at", gone).param("id", portal).update();
+            UUID last = event(d, portal, WebhookRules.ASSET_TRANSFERRED, gone, "FAILED", 1, 0, null, 410, "The endpoint answered 410 Gone.", null);
+            attempt(d, last, gone.plusSeconds(2), 410, 45, "{\"error\":\"this integration was retired\"}", "The endpoint answered 410 Gone.");
+            return null;
+        });
+    }
+
+    private boolean endpointExists(DemoContext d, String url) {
+        return Boolean.TRUE.equals(orgs.inOrganisation(d, () -> cs.sql("""
+                        SELECT EXISTS (SELECT 1 FROM webhook_endpoint WHERE organisation_id = :org AND url = :url)""")
+                .param("org", d.org).param("url", url).scalar(Boolean.class)));
+    }
+
+    /** A delivery of a non-asset event, its body the event's sample with this organisation's id. */
+    private UUID event(DemoContext d, UUID endpoint, String type, OffsetDateTime at, String status, int attempts, int deferrals,
+                       OffsetDateTime next, Integer lastCode, String lastError, OffsetDateTime delivered) {
+        UUID id = JavaUtils.genId();
+        UUID eventId = JavaUtils.genId();
+        Map<String, Object> body = new LinkedHashMap<>(com.pointregister.webhook.application.WebhookEndpointService.catalogue().stream()
+                .filter(e -> e.type().equals(type)).findFirst().orElseThrow().sample());
+        body.put("id", eventId);
+        body.put("sequence", cs.sql("SELECT nextval('webhook_event_seq')").scalar(Long.class));
+        body.put("createdAt", at.toString());
+        body.put("organisationId", d.org);
+        cs.sql("""
+                        INSERT INTO webhook_delivery (id, organisation_id, endpoint_id, event_id, event_type, payload, status, attempts, deferrals,
+                                                      next_attempt_at, last_status_code, last_error, delivered_at, created_at, created_by)
+                        VALUES (:id, :org, :endpoint, :event, :type, CAST(:payload AS jsonb), :status, :attempts, :deferrals, :next, :code,
+                                :error, :delivered, :at, 'webhooks')""")
+                .param("id", id).param("org", d.org).param("endpoint", endpoint).param("event", eventId).param("type", type)
+                .param("payload", JSON.writeValueAsString(body)).param("status", status).param("attempts", attempts)
+                .param("deferrals", deferrals).param("next", next).param("code", lastCode).param("error", lastError)
+                .param("delivered", delivered).param("at", at).update();
+        return id;
+    }
+
+    private void pilotFirst(DemoContext d) {
+        if (orgs.has(d, "webhook_endpoint")) return;
         OffsetDateTime now = AppTime.now();
         orgs.inOrganisation(d, () -> {
             UUID mis = endpoint(d, "https://mis.lakeside.example/webhooks/assets", "School MIS: new devices and who holds them",
@@ -109,7 +215,7 @@ class DemoWebhooks {
     /** The organisation's newest assets: id, code, name, status, sector, category, branch and location with their names. */
     private List<Row> assets(DemoContext d, int n) {
         return cs.sql("""
-                        SELECT a.id, a.code, a.name, a.status, a.sector_code, a.category_id, c.name AS category, a.branch_id, b.name AS branch,
+                        SELECT a.id, a.code, a.name, a.status, a.version, a.sector_code, a.category_id, c.name AS category, a.branch_id, b.name AS branch,
                                a.location_id, l.name AS location
                         FROM asset a JOIN asset_category c ON c.id = a.category_id JOIN branch b ON b.id = a.branch_id
                         LEFT JOIN location l ON l.id = a.location_id
@@ -130,6 +236,7 @@ class DemoWebhooks {
         asset.put("branchName", a.getString("branch"));
         asset.put("locationId", a.get("location_id"));
         asset.put("locationName", a.getString("location"));
+        asset.put("version", a.get("version"));
         Map<String, Object> cause = new LinkedHashMap<>();
         cause.put("ledgerEventId", JavaUtils.genId());
         cause.put("ledgerEventType", switch (type) {
@@ -141,6 +248,7 @@ class DemoWebhooks {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("id", eventId);
         body.put("type", type);
+        body.put("sequence", cs.sql("SELECT nextval('webhook_event_seq')").scalar(Long.class));
         body.put("createdAt", at.toString());
         body.put("organisationId", d.org);
         body.put("data", Map.of("asset", asset, "cause", cause));

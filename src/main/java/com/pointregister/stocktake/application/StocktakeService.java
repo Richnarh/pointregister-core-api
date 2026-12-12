@@ -11,6 +11,7 @@ import com.pointregister.exception.ApiError;
 import com.pointregister.factory.CrudService;
 import com.pointregister.factory.Pagination;
 import com.pointregister.factory.QueryBuilder;
+import com.pointregister.factory.SyncCursor;
 import com.pointregister.location.application.LocationService;
 import com.pointregister.organisation.application.BranchService;
 import com.pointregister.organisation.application.OrgCounters;
@@ -75,6 +76,14 @@ public class StocktakeService {
         this.ledger = ledger;
         this.assets = assets;
         this.counters = counters;
+    }
+
+    private com.pointregister.webhook.application.WebhookOutbox webhooks;
+
+    /** The outgoing webhooks' outbox (absent in unit tests built by hand). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setWebhooks(com.pointregister.webhook.application.WebhookOutbox webhooks) {
+        this.webhooks = webhooks;
     }
 
     public record NewStocktake(String name, UUID branchId, List<UUID> locationIds, String note) {
@@ -432,7 +441,39 @@ public class StocktakeService {
         s.setClosedByMembershipId(CurrentUser.membershipId());
         cs.save(s);
         cs.flush();
+        completed(s, lines);
         return view(s);
+    }
+
+    /**
+     * stocktake.completed, for the endpoints that want it, in the closing transaction: what was expected, found, missing
+     * and unexpected, with a link to the variance report. Its sector is the count's when all its assets are of one.
+     */
+    private void completed(Stocktake s, List<StocktakeLine> lines) {
+        String type = com.pointregister.webhook.application.WebhookRules.STOCKTAKE_COMPLETED;
+        if (webhooks == null || !webhooks.wants(s.getOrganisationId(), type)) return;
+        long unexpected = lines.stream().filter(l -> l.getResult() == StocktakeLine.Result.UNEXPECTED).count();
+        long found = lines.stream().filter(l -> l.getResult() == StocktakeLine.Result.FOUND).count();
+        long wrongPlace = lines.stream().filter(l -> l.getResult() == StocktakeLine.Result.WRONG_LOCATION).count();
+        long missing = lines.stream().filter(l -> l.getResult() == StocktakeLine.Result.MISSING).count();
+        Map<String, Object> stocktake = new LinkedHashMap<>();
+        stocktake.put("id", s.getId());
+        stocktake.put("number", s.getNumber());
+        stocktake.put("name", s.getName());
+        stocktake.put("branchId", s.getBranchId());
+        stocktake.put("closedAt", s.getClosedAt() == null ? null : s.getClosedAt().toString());
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("stocktake", stocktake);
+        data.put("expected", lines.size() - unexpected);
+        data.put("found", found + wrongPlace);
+        data.put("foundElsewhere", wrongPlace);
+        data.put("missing", missing);
+        data.put("unexpected", unexpected);
+        data.put("link", "/api/v1/stocktakes/" + s.getId() + "/variance");
+        List<String> sectors = cs.sql("""
+                        SELECT DISTINCT a.sector_code FROM stocktake_variance v JOIN asset a ON a.id = v.asset_id
+                        WHERE v.stocktake_id = :s LIMIT 2""").param("s", s.getId()).list(r -> (String) r.get(0));
+        webhooks.publish(s.getOrganisationId(), type, s.getBranchId(), sectors.size() == 1 ? sectors.getFirst() : null, data);
     }
 
     /**
@@ -475,6 +516,16 @@ public class StocktakeService {
      * in its branch; 404 {@code SECTOR_NOT_FOUND}).
      */
     public PagedResult<StocktakeView> list(Pageable pageable, Stocktake.Status status, UUID branchId, String sector) {
+        return list(pageable, status, branchId, sector, null);
+    }
+
+    /**
+     * As above; with a {@code window} ({@code ?updatedSince=}) the same filters and reach, but the stock-takes changed at
+     * or after its time (cancelled and completed ones too), ordered by (change time, id) and paged by cursor
+     * ({@link Pagination#sync}), of at most {@code pageable}'s size. Soft-deleted rows stay out.
+     */
+    public PagedResult<StocktakeView> list(Pageable pageable, Stocktake.Status status, UUID branchId, String sector,
+                                           SyncCursor.Window window) {
         BranchScope scope = access.scope();
         List<UUID> reachable = scope.all() ? null : branches.reachableIds(scope);
         List<UUID> subtree = branchId == null ? null : cs.sql("SELECT id FROM branch WHERE organisation_id = :org AND path <@ CAST(:path AS ltree)")
@@ -493,14 +544,18 @@ public class StocktakeService {
                 .param("sector", code)
                 .list(r -> (UUID) r.get(0));
         Pagination<Stocktake> pagination = new Pagination<>(Stocktake.class, cs);
-        PagedResult<Stocktake> page = pagination.page(pageable, qb -> {
+        java.util.function.Consumer<QueryBuilder<Stocktake>> filters = qb -> {
             qb.whereIsNull(Stocktake._deletedAt);
             if (reachable != null) qb.andWhereIn(Stocktake._branchId, reachable.isEmpty() ? List.of(new UUID(0, 0)) : reachable);
             if (subtree != null) qb.andWhereIn(Stocktake._branchId, subtree.isEmpty() ? List.of(new UUID(0, 0)) : subtree);
             if (ofSector != null) qb.andWhereIn(Stocktake._id, ofSector.isEmpty() ? List.of(new UUID(0, 0)) : ofSector);
             if (status != null) qb.andWhere(Stocktake._status, status);
-            qb.orderByDesc(Stocktake._createdAt).thenByAsc(Stocktake._id);
-        });
+        };
+        PagedResult<Stocktake> page = window != null ? pagination.sync(window, pageable.getPageSize(), filters)
+                : pagination.page(pageable, qb -> {
+                    filters.accept(qb);
+                    qb.orderByDesc(Stocktake._createdAt).thenByAsc(Stocktake._id);
+                });
         return pagination.map(page, st -> view(st, code));
     }
 

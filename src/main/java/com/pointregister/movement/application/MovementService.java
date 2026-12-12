@@ -12,6 +12,7 @@ import com.pointregister.config.Auditor;
 import com.pointregister.exception.ApiError;
 import com.pointregister.factory.CrudService;
 import com.pointregister.factory.Pagination;
+import com.pointregister.factory.SyncCursor;
 import com.pointregister.location.application.LocationService;
 import com.pointregister.movement.domain.*;
 import com.pointregister.movement.domain.MovementRules.Action;
@@ -153,9 +154,28 @@ public class MovementService {
         this.approvals = approvals;
     }
 
+    private List<MovementListener> listeners = List.of();
+
+    /** Who hears of each timeline step (the outgoing webhooks); none in unit tests built by hand. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setListeners(List<MovementListener> listeners) {
+        this.listeners = listeners == null ? List.of() : List.copyOf(listeners);
+    }
+
     // ---- reading
 
     public PagedResult<MovementSummaryView> list(MovementFilter filter, Pageable pageable, String sort, boolean descending) {
+        return list(filter, pageable, sort, descending, null);
+    }
+
+    /**
+     * As above; with a {@code window} ({@code ?updatedSince=}) the same filters and reach, but the movements changed at
+     * or after its time (completed and cancelled ones too unless statuses are asked for), ordered by (change time, id)
+     * and paged by cursor, of at most {@code pageable}'s size; the page number and sort are not read. Soft-deleted rows
+     * stay out.
+     */
+    public PagedResult<MovementSummaryView> list(MovementFilter filter, Pageable pageable, String sort, boolean descending,
+                                                 SyncCursor.Window window) {
         MovementFilter f = filter == null ? MovementFilter.none() : filter;
         BranchScope scope = access.scope();
         SectorScope sectors = access.sectorScope();
@@ -174,9 +194,16 @@ public class MovementService {
         List<String> sectorCodes = sector != null ? List.of(sector) : sectors.all() ? null : sectors.filter(sectors.codes());
         MovementListSql.Context context = new MovementListSql.Context(CurrentUser.organisationId(),
                 scope.all() ? null : branches.reachableIds(scope), sectorCodes, branchPath, categoryPath, today());
-        MovementListSql.Query query = MovementListSql.build(f, context, sort, descending);
+        MovementListSql.Query query = MovementListSql.build(f, context, sort, descending, window);
         var sql = Movement.query(cs.getEm()).nativeQuery(query.sql());
         query.params().forEach(sql::param);
+        if (window != null) {
+            int size = pageable.getPageSize();
+            SyncCursor.Page<Movement> slice = SyncCursor.Page.of(sql.setMaxResults(size + 1).list(), size,
+                    m -> SyncCursor.of(SyncCursor.changedAt(m.getUpdatedAt(), m.getCreatedAt()), m.getId()));
+            PagedResult<Movement> result = Pagination.syncResult(slice, size);
+            return Pagination.withContent(result, summaries(slice.items(), sector));
+        }
         long total = sql.count();
         List<Movement> page = total == 0 ? List.of()
                 : sql.setFirstResult((int) pageable.getOffset()).setMaxResults(pageable.getPageSize()).list();
@@ -1158,6 +1185,7 @@ public class MovementService {
         s.setLongitude(longitude);
         s.setData(JSON.writeValueAsString(data == null ? Map.of() : data));
         cs.save(s);
+        for (MovementListener l : listeners) l.onStep(m, step, data == null ? Map.of() : data);
     }
 
     /** What the asset's event records about the movement. */

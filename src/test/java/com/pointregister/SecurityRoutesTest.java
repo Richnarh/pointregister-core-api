@@ -109,6 +109,12 @@ class SecurityRoutesTest {
             "/public/verify/transfer/*",
             // delivery reports of the SMS and email providers, signed with X-Signature (HMAC-SHA256)
             "/webhooks/sms/*", "/webhooks/email/*",
+            // Paystack's events (the HMAC-SHA512 signature is the permission)
+            "/billing/paystack/webhook",
+            // the public price list, and the landing page's wording (global, no organisation data)
+            "/prices", "/sector-features", "/landing-texts",
+            // the developer docs through a share link (the token is checked; the docs only, no organisation data)
+            "/developer/shared/*", "/developer/shared/*/openapi.json",
             "/actuator/health", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html");
     /**
      * Every controller route the filter lets through without an access token, as "METHOD pattern". A wildcard entry
@@ -126,7 +132,9 @@ class SecurityRoutesTest {
             "GET /reference/regions", "GET /sectors", "GET /sectors/{code}",
             "GET /public/faults/{token}", "POST /public/faults/{token}", "POST /public/faults/{token}/photos",
             "GET /public/verify/transfer/{publicCode}", "POST /webhooks/{channel}/{provider}",
-            "GET /public/tenant/{token}", "POST /public/tenant/{token}/faults");
+            "GET /public/tenant/{token}", "POST /public/tenant/{token}/faults",
+            "POST /billing/paystack/webhook", "GET /prices", "GET /sector-features", "GET /landing-texts",
+            "GET /developer/shared/{token}", "GET /developer/shared/{token}/openapi.json");
     /** Served outside the controllers (actuator, springdoc). */
     static final Set<String> NOT_CONTROLLERS = Set.of("/actuator/health", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html");
 

@@ -117,6 +117,55 @@ public class Pagination<T> {
         return rows.size() > size ? new Slice<>(rows.subList(0, size), true) : new Slice<>(rows, false);
     }
 
+    /**
+     * A page of a "changed since" list ({@link SyncCursor.Window}) of an entity with the audit columns: the rows the
+     * consumer selects that changed at or after the window's time (and before its settle time) and come after its cursor,
+     * ordered by ({@code coalesce(updatedAt, createdAt)}, id) ascending, at most {@code size}. The consumer must not set
+     * an ORDER BY (it is replaced). {@code count} and {@code totalPages} describe this page only ({@link #syncResult}),
+     * {@code page} is 0 and {@code nextCursor} is null on the last page.
+     */
+    public PagedResult<T> sync(SyncCursor.Window window, int size, Consumer<QueryBuilder<T>> builderConsumer) {
+        if (!com.pointregister.entities.BaseModel.class.isAssignableFrom(entityClass)) {
+            throw new IllegalStateException(entityClass.getSimpleName() + " has no audit columns to sync on");
+        }
+        if (size < 1) throw new IllegalArgumentException("size must be positive");
+        Consumer<QueryBuilder<T>> inWindow = qb -> {
+            if (builderConsumer != null) builderConsumer.accept(qb);
+            qb.andWhereRaw(window.jpqlCondition(qb.alias()));
+            window.params().forEach(qb::param);
+            qb.orderByRaw(SyncCursor.Window.jpqlOrder(qb.alias()));
+        };
+        QueryBuilder<T> qb = createQueryBuilder();
+        inWindow.accept(qb);
+        List<T> fetched = qb.setMaxResults(size + 1).list();
+        SyncCursor.Page<T> slice = SyncCursor.Page.of(fetched, size, e -> {
+            var row = (com.pointregister.entities.BaseModel) e;
+            return SyncCursor.of(SyncCursor.changedAt(row.getUpdatedAt(), row.getCreatedAt()), row.getId());
+        });
+        return syncResult(slice, size);
+    }
+
+    /**
+     * A page of a "changed since" native query: the SQL already carries the window's condition and order
+     * ({@link SyncCursor.Window#sqlCondition}, {@link SyncCursor.Window#sqlOrder}) and its parameters; at most
+     * {@code size} rows mapped with {@code mapper}, {@code keyOf} giving each row's cursor. Same shape as {@link #sync}.
+     */
+    public static <R> PagedResult<R> nativeSync(QueryBuilder<?> query, int size, Function<Row, R> mapper,
+                                                Function<R, SyncCursor> keyOf) {
+        if (size < 1) throw new IllegalArgumentException("size must be positive");
+        SyncCursor.Page<R> slice = SyncCursor.Page.of(query.setMaxResults(size + 1).list(mapper), size, keyOf);
+        return syncResult(slice, size);
+    }
+
+    /**
+     * The response page of a "changed since" slice: count is this page's rows and there is no total (counting the rest
+     * would rescan the window on every page); nextCursor says whether more follow.
+     */
+    public static <R> PagedResult<R> syncResult(SyncCursor.Page<R> slice, int size) {
+        int count = slice.items().size();
+        return new PagedResult<>(slice.items(), 0, size, count, count == 0 ? 0 : 1, slice.nextCursor());
+    }
+
     /** A 0-based page request with the page floored at 0 and the size clamped to 1..maxSize. */
     public static Pageable pageRequest(int page, int size, int maxSize) {
         return PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, Math.max(1, maxSize)));
@@ -150,7 +199,7 @@ public class Pagination<T> {
      * into views in one batch. {@code content} must be the page's items in its order.
      */
     public static <R> PagedResult<R> withContent(PagedResult<?> page, List<R> content) {
-        return new PagedResult<>(List.copyOf(content), page.page(), page.pageSize(), page.count(), page.totalPages());
+        return new PagedResult<>(List.copyOf(content), page.page(), page.pageSize(), page.count(), page.totalPages(), page.nextCursor());
     }
 
     /**
@@ -172,7 +221,8 @@ public class Pagination<T> {
         List<R> mappedContent = pagedResult.pageResult().stream()
                 .map(mapper)
                 .toList();
-        return new PagedResult<>(mappedContent, pagedResult.page(), pagedResult.pageSize(), pagedResult.count(), pagedResult.totalPages());
+        return new PagedResult<>(mappedContent, pagedResult.page(), pagedResult.pageSize(), pagedResult.count(), pagedResult.totalPages(),
+                pagedResult.nextCursor());
     }
 
     private QueryBuilder<T> createQueryBuilder() {

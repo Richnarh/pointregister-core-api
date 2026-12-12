@@ -33,6 +33,16 @@ public final class WebhookRules {
     public static final String ASSET_TRANSFERRED = "asset.transferred";
     public static final String ASSET_DISPOSED = "asset.disposed";
     public static final String WORK_ORDER_CLOSED = "work_order.closed";
+    public static final String ASSET_UPDATED = "asset.updated";
+    public static final String MOVEMENT_APPROVED = "movement.approved";
+    public static final String MOVEMENT_DISPATCHED = "movement.dispatched";
+    public static final String MOVEMENT_RECEIVED = "movement.received";
+    public static final String STOCKTAKE_COMPLETED = "stocktake.completed";
+    public static final String WORK_ORDER_CREATED = "work_order.created";
+    public static final String DEPRECIATION_POSTED = "depreciation.posted";
+    public static final String JOURNAL_EXPORTED = "journal.exported";
+    public static final String TRANSFER_INCOMING = "transfer.incoming";
+    public static final String IMPORT_COMPLETED = "import.completed";
     public static final String TEST = "webhook.test";
 
     /** The events an endpoint may subscribe to, with what each means (webhook.test is sent by the test, to any endpoint). */
@@ -44,12 +54,27 @@ public final class WebhookRules {
         e.put(ASSET_MOVED, "An asset's branch or location changes: a movement received, a move, a stock-take correction.");
         e.put(ASSET_TRANSFERRED, "An asset's holder changes (custody handed out or returned), or it leaves for another organisation.");
         e.put(ASSET_DISPOSED, "A disposal or exit completes: the asset leaves the register.");
+        e.put(ASSET_UPDATED, "An asset's status, condition, cost, category, name or a custom field changes (a move or a new holder is asset.moved or asset.transferred).");
+        e.put(MOVEMENT_APPROVED, "A movement is approved and may be dispatched.");
+        e.put(MOVEMENT_DISPATCHED, "A movement's assets are scanned out.");
+        e.put(MOVEMENT_RECEIVED, "A movement's assets are received at the other end, all or some of them.");
+        e.put(STOCKTAKE_COMPLETED, "A stock-take is closed, its differences settled.");
+        e.put(WORK_ORDER_CREATED, "A work order is opened.");
         e.put(WORK_ORDER_CLOSED, "A work order is closed, its costs locked.");
+        e.put(DEPRECIATION_POSTED, "A month's depreciation run is posted to the books.");
+        e.put(JOURNAL_EXPORTED, "A journal export file is produced for the accounting system.");
+        e.put(TRANSFER_INCOMING, "Another organisation sends assets to this one.");
+        e.put(IMPORT_COMPLETED, "An Excel import is done: how many assets it created or changed.");
         EVENTS = Map.copyOf(e);
     }
 
     /** In the order they are listed. */
-    public static final List<String> EVENT_ORDER = List.of(ASSET_CREATED, ASSET_MOVED, ASSET_TRANSFERRED, ASSET_DISPOSED, WORK_ORDER_CLOSED);
+    public static final List<String> EVENT_ORDER = List.of(ASSET_CREATED, ASSET_UPDATED, ASSET_MOVED, ASSET_TRANSFERRED, ASSET_DISPOSED,
+            MOVEMENT_APPROVED, MOVEMENT_DISPATCHED, MOVEMENT_RECEIVED, STOCKTAKE_COMPLETED, WORK_ORDER_CREATED, WORK_ORDER_CLOSED,
+            DEPRECIATION_POSTED, JOURNAL_EXPORTED, TRANSFER_INCOMING, IMPORT_COMPLETED);
+
+    /** The asset fields whose change is asset.updated: status, condition, cost, category, name, and custom fields ("attributes.*"). */
+    private static final Set<String> UPDATED_FIELDS = Set.of("status", "currentCondition", "acquisitionCost", "categoryId", "name");
 
     /** The ledger's event types that register an asset, and those that take it out of the organisation. */
     private static final Set<String> CREATES = Set.of("REGISTERED", "TRANSFERRED_IN");
@@ -59,7 +84,8 @@ public final class WebhookRules {
     /**
      * The webhook events an asset ledger event raises: {@code changes} is the event's {@code {"field": [old, new]}}. A
      * registration is created only; a disposal disposed only; a move of branch or location is moved; a new holder, or
-     * leaving for another organisation, is transferred. One ledger event can raise moved and transferred together.
+     * leaving for another organisation, is transferred; a change of status, condition, cost, category, name or a custom
+     * field is updated. One ledger event can raise several (updated first).
      */
     public static List<String> eventsOf(String ledgerType, Set<String> changedFields) {
         if (ledgerType == null) return List.of();
@@ -70,6 +96,7 @@ public final class WebhookRules {
         List<String> out = new ArrayList<>();
         if (c.contains("branchId") || c.contains("locationId")) out.add(ASSET_MOVED);
         if (c.contains("custodianMembershipId")) out.add(ASSET_TRANSFERRED);
+        if (c.stream().anyMatch(f -> UPDATED_FIELDS.contains(f) || f.startsWith("attributes."))) out.addFirst(ASSET_UPDATED);
         return out;
     }
 
@@ -229,6 +256,58 @@ public final class WebhookRules {
     /** Any 2xx answer is a success. */
     public static boolean success(int status) {
         return status >= 200 && status < 300;
+    }
+
+    // ---- what the receiver says
+
+    /** 410 Gone: the receiver says the endpoint is gone for good; it is turned off at once. */
+    public static final int GONE = 410;
+
+    /** Answers that say the request itself is refused; 24 hours of only these turn the endpoint off. */
+    public static final Set<Integer> CLIENT_ERRORS = Set.of(400, 401, 403, 404, 405, 413, 422);
+
+    /** How long an endpoint may answer only {@link #CLIENT_ERRORS} before it is turned off. */
+    public static final Duration CLIENT_ERRORS_DISABLE_AFTER = Duration.ofHours(24);
+
+    /** A delivery waits as the receiver asks (429 or 503 with Retry-After) at most this many times, then follows the schedule. */
+    public static final int MAX_DEFERRALS = 5;
+    static final Duration DEFER_MIN = Duration.ofSeconds(30);
+    static final Duration DEFER_MAX = Duration.ofHours(24);
+
+    public static boolean clientError(Integer status) {
+        return status != null && CLIENT_ERRORS.contains(status);
+    }
+
+    /** Whether an endpoint answering only client errors since {@code since} has done so long enough to be turned off. */
+    public static boolean clientErrorsTooLong(OffsetDateTime since, OffsetDateTime now) {
+        return since != null && !since.plus(CLIENT_ERRORS_DISABLE_AFTER).isAfter(now);
+    }
+
+    /**
+     * How long to wait when the receiver asks for it: a 429 or 503 with a Retry-After (seconds, or an HTTP date),
+     * clamped to 30 seconds to 24 hours, while the delivery has been deferred fewer than {@link #MAX_DEFERRALS}
+     * times. Null: follow the retry schedule.
+     */
+    public static Duration deferral(Integer status, String retryAfter, int deferrals, OffsetDateTime now) {
+        if (status == null || (status != 429 && status != 503) || deferrals >= MAX_DEFERRALS) return null;
+        Duration wait = retryAfter(retryAfter, now);
+        if (wait == null) return null;
+        if (wait.compareTo(DEFER_MIN) < 0) return DEFER_MIN;
+        return wait.compareTo(DEFER_MAX) > 0 ? DEFER_MAX : wait;
+    }
+
+    /** A Retry-After header as a wait from {@code now}: delta seconds or an HTTP date; null when absent or not readable. */
+    static Duration retryAfter(String header, OffsetDateTime now) {
+        if (header == null || header.isBlank()) return null;
+        String h = header.strip();
+        if (h.matches("^[0-9]{1,10}$")) return Duration.ofSeconds(Long.parseLong(h));
+        try {
+            OffsetDateTime at = OffsetDateTime.parse(h, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME);
+            Duration d = Duration.between(now, at);
+            return d.isNegative() ? Duration.ZERO : d;
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /** The first 2 KB of a response body (2048 characters at most), or null for none. */

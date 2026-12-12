@@ -202,4 +202,33 @@ class BillingRulesTest {
         assertThat(BillingRules.nearLimit(1_000_000, null)).isFalse();
         assertThat(BillingRules.atLimit(1_000_000, null)).isFalse();
     }
+
+    private static PriceBook.Tier tier(String code, int order, int keys, int endpoints, int rate) {
+        return new PriceBook.Tier(code, code, null, 1024, List.of(), false, order, true, keys, endpoints, rate);
+    }
+
+    @Test
+    void api_allowance_is_the_best_of_the_tiers_in_use_each_limit_on_its_own() {
+        assertThat(BillingRules.apiAllowance(List.of())).isEqualTo(BillingRules.ApiAllowance.NONE);
+        var a = BillingRules.apiAllowance(List.of(tier("STARTER", 20, 0, 0, 0), tier("GROWTH", 30, 2, 2, 120),
+                tier("ODD", 35, 1, 5, 60)));
+        assertThat(a).isEqualTo(new BillingRules.ApiAllowance(2, 5, 120));
+    }
+
+    @Test
+    void the_tier_offered_is_the_first_that_allows_what_is_needed() {
+        var tiers = List.of(tier("ENTERPRISE", 40, 20, 20, 600), tier("STARTER", 20, 0, 0, 0), tier("GROWTH", 30, 2, 2, 120));
+        assertThat(BillingRules.tierAllowing(tiers, PriceBook.Tier::apiKeyLimit, 1)).isEqualTo("GROWTH");
+        assertThat(BillingRules.tierAllowing(tiers, PriceBook.Tier::apiKeyLimit, 3)).isEqualTo("ENTERPRISE");
+        assertThat(BillingRules.tierAllowing(tiers, PriceBook.Tier::apiRateLimit, 601)).isNull();
+    }
+
+    @Test
+    void api_allowances_on_a_tier_are_bounded() {
+        BillingRules.apiAllowance(null, 1000, "x");
+        BillingRules.apiAllowance(0, 1000, "x");
+        assertThatThrownBy(() -> BillingRules.apiAllowance(-1, 1000, "x")).isInstanceOfSatisfying(ApiError.class,
+                e -> assertThat(e.getDetails()).isEqualTo("TIER_INVALID"));
+        assertThatThrownBy(() -> BillingRules.apiAllowance(601, 600, "x")).isInstanceOf(ApiError.class);
+    }
 }

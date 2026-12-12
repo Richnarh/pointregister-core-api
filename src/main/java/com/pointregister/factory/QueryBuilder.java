@@ -374,6 +374,8 @@ public class QueryBuilder<T> {
     }
 
     public QueryBuilder<T> withAlias(String alias) { this.mainAlias = alias; return this; }
+    /** The root entity's alias in JPQL ({@code e} unless {@link #withAlias} changed it), for {@link #whereRaw}. */
+    public String alias() { return mainAlias; }
     public QueryBuilder<T> join(String field, String alias) { return join(field, alias, "INNER"); }
     public QueryBuilder<T> join(String field, String alias, String type){ joins.add(new JoinCondition(field, alias, type.toUpperCase())); return this; }
     /** Replaces any earlier ordering; add tie-breakers with {@link #thenByAsc}/{@link #thenByDesc}. */

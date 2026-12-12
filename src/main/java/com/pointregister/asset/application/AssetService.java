@@ -14,6 +14,7 @@ import com.pointregister.exception.ApiError;
 import com.pointregister.factory.CrudService;
 import com.pointregister.factory.Pagination;
 import com.pointregister.factory.QueryBuilder;
+import com.pointregister.factory.SyncCursor;
 import com.pointregister.location.application.LocationService;
 import com.pointregister.media.application.MediaService;
 import com.pointregister.organisation.application.BranchService;
@@ -132,6 +133,18 @@ public class AssetService {
 
     public PagedResult<AssetView> list(Pageable pageable, String sector, UUID categoryId, UUID branchId, Asset.Status status,
                                        String search, ListFilter more) {
+        return list(pageable, sector, categoryId, branchId, status, search, more, null);
+    }
+
+    /**
+     * As above; with a {@code window} ({@code ?updatedSince=}) the same filters and reach, but the assets changed at or
+     * after its time, ordered by (change time, id) and paged by cursor ({@link Pagination#sync}), of at most
+     * {@code pageable}'s size; the page number and sort are not read. Disposed and transferred-out assets are listed
+     * too (unless {@code status} says otherwise), so a puller sees them leave. Soft-deleted rows stay out: the view
+     * cannot say that a row was deleted.
+     */
+    public PagedResult<AssetView> list(Pageable pageable, String sector, UUID categoryId, UUID branchId, Asset.Status status,
+                                       String search, ListFilter more, SyncCursor.Window window) {
         ListFilter f = more == null ? ListFilter.NONE : more;
         BranchScope scope = access.scope();
         List<UUID> reachable = scope.all() ? null : branches.reachableIds(scope);
@@ -144,7 +157,7 @@ public class AssetService {
         List<UUID> categoryIds = categoryId == null ? null : subtree(categoryId);
         com.pointregister.access.application.SectorScope sectors = access.sectorScope();
         Pagination<Asset> pagination = new Pagination<>(Asset.class, cs);
-        PagedResult<Asset> page = pagination.page(pageable, qb -> {
+        java.util.function.Consumer<QueryBuilder<Asset>> filters = qb -> {
             qb.whereIsNull(Asset._deletedAt);
             if (reachable != null) qb.andWhereIn(Asset._branchId, reachable.isEmpty() ? List.of(new UUID(0, 0)) : reachable);
             if (branchSubtree != null) qb.andWhereIn(Asset._branchId, branchSubtree);
@@ -153,16 +166,20 @@ public class AssetService {
             if (f.custodianMembershipId() != null) qb.andWhere(Asset._custodianMembershipId, f.custodianMembershipId());
             else if (f.noCustodian()) qb.andWhereIsNull(Asset._custodianMembershipId);
             if (!sectors.all()) qb.andWhereIn(Asset._sectorCode, sectors.codes().isEmpty() ? List.of("") : sectors.codes());
-            // disposed assets are archived: listed only when asked for by status
+            // disposed assets are archived: listed only when asked for by status (a changed-since list shows them leave)
             if (status != null) qb.andWhere(Asset._status, status);
-            else qb.andWhereNotIn(Asset._status, AssetRules.GONE);
+            else if (window == null) qb.andWhereNotIn(Asset._status, AssetRules.GONE);
             String q = JavaUtils.trimToNull(search);
             if (q != null) {
                 qb.and().begin().whereLikeIgnoreCase(Asset._name, q).orWhereLikeIgnoreCase(Asset._code, q)
                         .orWhereLikeIgnoreCase(Asset._tagCode, q).end();
             }
-            if (!pageable.getSort().isSorted()) qb.orderByDesc(Asset._createdAt).thenByAsc(Asset._id);
-        });
+        };
+        PagedResult<Asset> page = window != null ? pagination.sync(window, pageable.getPageSize(), filters)
+                : pagination.page(pageable, qb -> {
+                    filters.accept(qb);
+                    if (!pageable.getSort().isSorted()) qb.orderByDesc(Asset._createdAt).thenByAsc(Asset._id);
+                });
         Names names = names(page.pageResult());
         return pagination.map(page, a -> view(a, names));
     }

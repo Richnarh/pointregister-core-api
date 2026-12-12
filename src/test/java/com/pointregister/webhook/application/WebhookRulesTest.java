@@ -99,7 +99,13 @@ class WebhookRulesTest {
         assertThat(WebhookRules.eventsOf("MOVEMENT_RECEIVED", Set.of("branchId", "custodianMembershipId")))
                 .containsExactly(WebhookRules.ASSET_MOVED, WebhookRules.ASSET_TRANSFERRED);
         assertThat(WebhookRules.eventsOf("UPDATED", Set.of("locationId"))).containsExactly(WebhookRules.ASSET_MOVED);
-        assertThat(WebhookRules.eventsOf("CONDITION_CHANGED", Set.of("currentCondition"))).isEmpty();
+        // status, condition, cost, category, name and custom fields are asset.updated; a move stays asset.moved
+        assertThat(WebhookRules.eventsOf("CONDITION_CHANGED", Set.of("currentCondition"))).containsExactly(WebhookRules.ASSET_UPDATED);
+        assertThat(WebhookRules.eventsOf("UPDATED", Set.of("attributes.serialNumber", "locationId")))
+                .containsExactly(WebhookRules.ASSET_UPDATED, WebhookRules.ASSET_MOVED);
+        assertThat(WebhookRules.eventsOf("UPDATED", Set.of("description", "supplier"))).isEmpty();
+        assertThat(WebhookRules.eventsOf("STATUS_CHANGED", Set.of("status"))).containsExactly(WebhookRules.ASSET_UPDATED);
+        assertThat(WebhookRules.eventsOf("VALUE_ADJUSTED", Set.of("acquisitionCost"))).containsExactly(WebhookRules.ASSET_UPDATED);
         assertThat(WebhookRules.eventsOf(null, Set.of())).isEmpty();
     }
 
@@ -120,5 +126,71 @@ class WebhookRulesTest {
         assertThat(WebhookRules.error("e".repeat(900))).hasSize(500);
         // PostgreSQL text refuses NUL: a binary answer is kept without it
         assertThat(WebhookRules.excerpt("ok"+"\u0000"+"\u0001done\n")).isEqualTo("okdone\n");
+    }
+
+    @Test
+    void waitsAsTheReceiverAsksWithinLimits() {
+        java.time.OffsetDateTime now = java.time.OffsetDateTime.parse("2026-12-12T10:00:00Z");
+        assertThat(WebhookRules.deferral(429, "120", 0, now)).isEqualTo(java.time.Duration.ofSeconds(120));
+        assertThat(WebhookRules.deferral(503, "120", 4, now)).isEqualTo(java.time.Duration.ofSeconds(120));
+        // clamped to 30 seconds .. 24 hours
+        assertThat(WebhookRules.deferral(429, "1", 0, now)).isEqualTo(java.time.Duration.ofSeconds(30));
+        assertThat(WebhookRules.deferral(429, "999999", 0, now)).isEqualTo(java.time.Duration.ofHours(24));
+        // an HTTP date
+        assertThat(WebhookRules.deferral(503, "Sat, 12 Dec 2026 10:05:00 GMT", 0, now)).isEqualTo(java.time.Duration.ofMinutes(5));
+        // the 6th time, without Retry-After, unreadable, or another status: the retry schedule
+        assertThat(WebhookRules.deferral(429, "120", 5, now)).isNull();
+        assertThat(WebhookRules.deferral(429, null, 0, now)).isNull();
+        assertThat(WebhookRules.deferral(429, "soon", 0, now)).isNull();
+        assertThat(WebhookRules.deferral(500, "120", 0, now)).isNull();
+        assertThat(WebhookRules.deferral(null, "120", 0, now)).isNull();
+    }
+
+    @Test
+    void clientErrorsTurnAnEndpointOffAfter24Hours() {
+        java.time.OffsetDateTime now = java.time.OffsetDateTime.parse("2026-12-12T10:00:00Z");
+        assertThat(List.of(400, 401, 403, 404, 405, 413, 422)).allMatch(WebhookRules::clientError);
+        assertThat(WebhookRules.clientError(410)).isFalse();
+        assertThat(WebhookRules.clientError(429)).isFalse();
+        assertThat(WebhookRules.clientError(500)).isFalse();
+        assertThat(WebhookRules.clientError(null)).isFalse();
+        assertThat(WebhookRules.clientErrorsTooLong(now.minusHours(23), now)).isFalse();
+        assertThat(WebhookRules.clientErrorsTooLong(now.minusHours(24), now)).isTrue();
+        assertThat(WebhookRules.clientErrorsTooLong(null, now)).isFalse();
+    }
+
+    @Test
+    void everyEventHasADescriptionAndASampleWithItsSequence() {
+        assertThat(WebhookRules.EVENT_ORDER).hasSize(15).doesNotHaveDuplicates();
+        assertThat(WebhookRules.EVENTS.keySet()).containsExactlyInAnyOrderElementsOf(WebhookRules.EVENT_ORDER);
+        for (String type : WebhookRules.EVENT_ORDER) {
+            var sample = WebhookSamples.of(type);
+            assertThat(sample).containsEntry("type", type).containsKeys("id", "sequence", "createdAt", "organisationId", "data");
+            assertThat((java.util.Map<?, ?>) sample.get("data")).isNotEmpty();
+        }
+        // an asset event carries the asset's version, for receivers to drop an older one that arrives late
+        java.util.Map<?, ?> data = (java.util.Map<?, ?>) WebhookSamples.of(WebhookRules.ASSET_UPDATED).get("data");
+        assertThat(((java.util.Map<?, ?>) data.get("asset")).containsKey("version")).isTrue();
+    }
+
+    @Test
+    void timelineStepsRaiseTheirEvents() {
+        assertThat(MovementWebhooks.eventOf("APPROVED")).isEqualTo(WebhookRules.MOVEMENT_APPROVED);
+        assertThat(MovementWebhooks.eventOf("DISPATCHED")).isEqualTo(WebhookRules.MOVEMENT_DISPATCHED);
+        assertThat(MovementWebhooks.eventOf("RECEIVED")).isEqualTo(WebhookRules.MOVEMENT_RECEIVED);
+        assertThat(MovementWebhooks.eventOf("RETURNED")).isEqualTo(WebhookRules.MOVEMENT_RECEIVED);
+        assertThat(MovementWebhooks.eventOf("APPROVAL_GIVEN")).isNull();
+        assertThat(MovementWebhooks.eventOf(null)).isNull();
+        assertThat(WorkOrderWebhooks.eventOf("CREATED")).isEqualTo(WebhookRules.WORK_ORDER_CREATED);
+        assertThat(WorkOrderWebhooks.eventOf("CLOSED")).isEqualTo(WebhookRules.WORK_ORDER_CLOSED);
+        assertThat(WorkOrderWebhooks.eventOf("COMPLETED")).isNull();
+    }
+
+    @Test
+    void anImportMarksItsEventsAndPutsTheSourceBack() {
+        assertThat(WebhookOutbox.source()).isNull();
+        String inside = WebhookOutbox.withSource(WebhookOutbox.IMPORT, WebhookOutbox::source);
+        assertThat(inside).isEqualTo("IMPORT");
+        assertThat(WebhookOutbox.source()).isNull();
     }
 }

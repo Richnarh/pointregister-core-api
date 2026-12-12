@@ -30,9 +30,19 @@ public class WebhookEndpointController {
     static final int MAX_PAGE_SIZE = 100;
 
     private final WebhookEndpointService webhooks;
+    private final com.pointregister.access.application.AccessService access;
 
-    public WebhookEndpointController(WebhookEndpointService webhooks) {
+    public WebhookEndpointController(WebhookEndpointService webhooks, com.pointregister.access.application.AccessService access) {
         this.webhooks = webhooks;
+        this.access = access;
+    }
+
+    @GetMapping("/developer/webhook-events")
+    @Operation(summary = "Every webhook event with its description and a sample body (the developer docs). Any API key, or a member "
+            + "with API_KEY_MANAGE or WEBHOOK_MANAGE; anyone else 404 NOT_FOUND")
+    public ResponseEntity<ApiResponse<List<WebhookEndpointService.EventType>>> developerEvents() {
+        com.pointregister.apikey.api.DeveloperDocsController.requireReader(access);
+        return ResponseEntity.ok(ApiResponse.success("Webhook events retrieved successfully", HttpStatus.OK, WebhookEndpointService.catalogue()));
     }
 
     public record VersionRequest(@Nullable Long version) {
@@ -54,8 +64,9 @@ public class WebhookEndpointController {
 
     @PostMapping("/webhook-endpoints")
     @PreAuthorize("@access.can('WEBHOOK_MANAGE')")
-    @Operation(summary = "Add an endpoint {url (https), description?, events, branchIds?, sectorCodes?}; answers the signing secret once. "
-            + "400 URL_INVALID, EVENTS_INVALID, TOO_MANY_ENDPOINTS; 404 BRANCH_NOT_FOUND, SECTOR_NOT_FOUND")
+    @Operation(summary = "Add an endpoint {url (https), description?, events, branchIds?, sectorCodes?, maxConcurrency? (1-10, 4), "
+            + "includeImportedAssets? (false)}; answers the signing secret once. 400 URL_INVALID, EVENTS_INVALID, TOO_MANY_ENDPOINTS, "
+            + "MAX_CONCURRENCY_INVALID; 402 PLAN_LIMIT; 404 BRANCH_NOT_FOUND, SECTOR_NOT_FOUND")
     public ResponseEntity<ApiResponse<WebhookEndpointService.WithSecret>> create(@RequestBody WebhookEndpointService.EndpointRequest request) {
         return new ResponseEntity<>(ApiResponse.success("Webhook endpoint created", HttpStatus.CREATED, webhooks.create(request)),
                 HttpStatus.CREATED);
@@ -70,7 +81,8 @@ public class WebhookEndpointController {
 
     @PatchMapping("/webhook-endpoints/{id}")
     @PreAuthorize("@access.can('WEBHOOK_MANAGE')")
-    @Operation(summary = "Change an endpoint {version, url?, description?, events?, branchIds?, sectorCodes?}. 409 VERSION_CONFLICT")
+    @Operation(summary = "Change an endpoint {version, url?, description?, events?, branchIds?, sectorCodes?, maxConcurrency?, "
+            + "includeImportedAssets?}. 400 MAX_CONCURRENCY_INVALID; 409 VERSION_CONFLICT")
     public ResponseEntity<ApiResponse<WebhookEndpointService.EndpointView>> update(@PathVariable UUID id,
                                                                                    @RequestBody WebhookEndpointService.EndpointRequest request) {
         return ResponseEntity.ok(ApiResponse.success("Webhook endpoint updated", HttpStatus.OK, webhooks.update(id, request)));
@@ -110,6 +122,16 @@ public class WebhookEndpointController {
     @Operation(summary = "Send a webhook.test event within seconds; follow it with GET /webhook-deliveries/{id}")
     public ResponseEntity<ApiResponse<WebhookEndpointService.DeliveryView>> test(@PathVariable UUID id) {
         return new ResponseEntity<>(ApiResponse.success("Test event queued", HttpStatus.CREATED, webhooks.test(id)), HttpStatus.CREATED);
+    }
+
+    @PostMapping("/webhook-endpoints/{id}/redeliver-failed")
+    @PreAuthorize("@access.can('WEBHOOK_MANAGE')")
+    @Operation(summary = "Send again every FAILED delivery created since a time {since (ISO, 30 days back at most), eventTypes?, dryRun?}: "
+            + "each a new delivery with the same event id (10,000 at most); answers {matching, queued}. "
+            + "400 SINCE_REQUIRED, SINCE_INVALID, EVENTS_INVALID")
+    public ResponseEntity<ApiResponse<WebhookEndpointService.BulkResend>> redeliverFailed(
+            @PathVariable UUID id, @RequestBody(required = false) WebhookEndpointService.@Nullable RedeliverFailed request) {
+        return ResponseEntity.ok(ApiResponse.success("Failed deliveries queued again", HttpStatus.OK, webhooks.redeliverFailed(id, request)));
     }
 
     @GetMapping("/webhook-endpoints/{id}/deliveries")

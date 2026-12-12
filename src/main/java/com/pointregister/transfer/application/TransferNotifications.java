@@ -130,8 +130,32 @@ class TransferNotifications {
 
     // ---- sending
 
+    private com.pointregister.webhook.application.WebhookOutbox webhooks;
+
+    /** The outgoing webhooks' outbox, for transfer.incoming (absent in unit tests built by hand). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setWebhooks(com.pointregister.webhook.application.WebhookOutbox webhooks) {
+        this.webhooks = webhooks;
+    }
+
     /** Sends what the event calls for once the current transaction commits (at once outside one). */
     void onEvent(OrgTransfer t, String type, Map<String, ?> data) {
+        if ("SENT".equals(type) && webhooks != null) {
+            Facts facts = Facts.of(t);
+            Map<String, Object> transfer = new LinkedHashMap<>();
+            transfer.put("id", t.getId());
+            transfer.put("number", t.getNumber());
+            transfer.put("reason", t.getReason() == null ? null : t.getReason().name());
+            transfer.put("price", t.getPrice());
+            transfer.put("currency", t.getCurrency());
+            transfer.put("expiresAt", t.getExpiresAt() == null ? null : t.getExpiresAt().toString());
+            transfer.put("suggestedBranchId", t.getReceiverBranchId());
+            Map<String, Object> incoming = new LinkedHashMap<>();
+            incoming.put("transfer", transfer);
+            incoming.put("senderOrganisation", Map.of("name", t.getSenderOrgName(), "code", t.getSenderOrgCode()));
+            incoming.put("assetCount", count(data, "assets"));
+            afterCommit(() -> incoming(facts, incoming));
+        }
         List<Notice> notices = notices(type, Facts.of(t), data);
         if (notices.isEmpty()) return;
         Facts facts = Facts.of(t);
@@ -159,6 +183,36 @@ class TransferNotifications {
             case "FILES_COPIED", "FILES_FAILED" -> "TRANSFER_FILES";
             default -> "TRANSFER_HANDOVER";
         };
+    }
+
+    private static void afterCommit(Runnable work) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    work.run();
+                }
+            });
+        } else {
+            work.run();
+        }
+    }
+
+    /**
+     * transfer.incoming, in the receiving organisation (bound in a transaction of its own, once the sender's step has
+     * committed), for its endpoints that want it.
+     */
+    private void incoming(Facts f, Map<String, Object> data) {
+        String type = com.pointregister.webhook.application.WebhookRules.TRANSFER_INCOMING;
+        try {
+            SystemContext.run(() -> tx.execute(s -> {
+                TenantSession.bind(cs.getEm(), f.receiver(), null);
+                if (webhooks.wants(f.receiver(), type)) webhooks.publish(f.receiver(), type, f.receiverBranch(), null, data);
+                return null;
+            }));
+        } catch (RuntimeException e) {
+            log.warn("transfer.incoming not recorded: {}", e.getClass().getSimpleName());
+        }
     }
 
     private void deliver(Facts f, List<Notice> notices, String type) {
