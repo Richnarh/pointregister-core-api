@@ -57,8 +57,32 @@ public class WebhookDelivery extends OrganisationRecord {
     @Column(name = "delivered_at")
     private OffsetDateTime deliveredAt;
 
+    /** Times the receiver asked to wait (429 or 503 with Retry-After) and was waited for: 5 at most. */
+    @Column(name = "deferrals")
+    private int deferrals;
+
+    /** The failed delivery a bulk resend sent again (same event id), or null. */
+    @Column(name = "redelivery_of")
+    private UUID redeliveryOf;
+
     public static QueryBuilder<WebhookDelivery> query(EntityManager em) {
         return new QueryBuilder<>(em, WebhookDelivery.class);
+    }
+
+    public int getDeferrals() {
+        return deferrals;
+    }
+
+    public void setDeferrals(int deferrals) {
+        this.deferrals = deferrals;
+    }
+
+    public UUID getRedeliveryOf() {
+        return redeliveryOf;
+    }
+
+    public void setRedeliveryOf(UUID redeliveryOf) {
+        this.redeliveryOf = redeliveryOf;
     }
 
     public UUID getEndpointId() {

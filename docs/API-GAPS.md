@@ -31,8 +31,48 @@ Spec: https://claude.ai/artifact/184YNjyfy7tZ5AdFiWF3zX
   - A key counts while it is in use: revoked and expired keys don't count, so an expired key can be replaced. A key
     created without a rate limit gets the default (120), or the plan's most if that is lower.
   - The webhook service's own cap of 20 endpoints still applies above the plan's number.
-- **Pending, with the webhooks session (V95):** `GET /developer/webhook-events`, and the plan check
-  (`BillingGuard.requireWebhookEndpointRoom`) in the webhook endpoint create. Both come with that session's commits.
+- **Done with the webhooks commit (V95):** `GET /developer/webhook-events` (the reader rule above), and the plan check
+  (`BillingGuard.requireWebhookEndpointRoom`) at the start of the webhook endpoint create.
+- **Webhooks (V95), where the build departs from the spec:**
+  - **A1.** The spec keeps "only addresses that pass" the check. That is what is built: a host with some addresses inside
+    a network and some on the internet is reached on the internet ones only. Before, such a host was refused outright.
+  - **A2.** 24 hours of only client errors turns the endpoint off with `disabled_reason` **CLIENT_ERRORS** (the spec
+    names only GONE). Both use the existing `WEBHOOK_DISABLED` notification, with their own wording. A deferral
+    (429/503 with Retry-After) still counts as a failure for the 3-day rule; it does not count as a client error. Test
+    events never change an endpoint's health, a 410 included.
+  - **A3.** The cap holds within one API instance; two instances could each send up to the cap. A batch also claims at
+    most 3 times the cap from one endpoint, so its sends end well within the 2-minute lease.
+  - **A4.** The answer is `{matching, queued}`, not `{queued}`, and the body takes `dryRun: true` to only count. That is
+    what the "N deliveries failed while this was off" prompt needs. A delivery already sent again is left out, and a unique index on
+    `redelivery_of` keeps two resends at the same time from doubling up. Codes: 400 `SINCE_REQUIRED` and `SINCE_INVALID` (more than 30 days back, or
+    ahead), and `EVENTS_INVALID`. New delivery fields: `deferrals`, `redeliveryOf`. New endpoint fields:
+    `maxConcurrency`, `includeImportedAssets` and `clientErrorsSince`; 400 `MAX_CONCURRENCY_INVALID`.
+  - **A5.** `import.completed` has `branchId: null` (an import has no single branch), plus `rows` and `fileName`.
+    `failed` is always 0, because an import is all or nothing. An update import's rows are marked IMPORT too, but only
+    `asset.created` is filtered by `includeImportedAssets`.
+  - **A7.** The run time is the timer `webhooks.worker.run` (Prometheus: `webhooks_worker_run_seconds`). Showing the
+    meters on an internal actuator port is deployment configuration, not part of this commit.
+  - **B1.** Which branch and sector endpoints filter on, per event:
+    - movements: the branch the assets leave from (approved, dispatched) or arrive at (received);
+    - movements and stock-takes: the sector only when all their assets are of one sector;
+    - `depreciation.posted` and `journal.exported`: no branch or sector, so an endpoint that filters on either does
+      not get them;
+    - `transfer.incoming`: the suggested receiving branch, when there is one.
+  - **B1, other changes:**
+    - `depreciation.posted` names its journal as `{sourceType: "RUN", sourceId, date}`, because journal lines have no
+      id of their own.
+    - `journal.exported` carries `link` (`/api/v1/finance/journal-exports/{id}`, scope and GL_EXPORT as usual), not a
+      pre-signed `downloadUrl`: a delivery can be sent days after the event (retries, Retry-After waits, a bulk resend
+      30 days back), and the stored body would otherwise hold a bearer link to the file. The export's answer has a
+      fresh download link.
+    - `transfer.incoming` is written in the receiving organisation once the sender's step has committed, in a
+      transaction of its own, not in the sender's.
+    - `asset.updated` also comes from the ledger's own events (CONDITION_CHANGED, STATUS_CHANGED, VALUE_ADJUSTED)
+      whenever the changed fields include status, condition, cost, category, name or a custom field.
+  - **B2.** `sequence` comes from one global database sequence (`webhook_event_seq`). It increases within each
+    organisation, with gaps, and no change waits on a per-organisation counter. Test events carry one too.
+  - **C2.** The sample bodies are fixed (modelled on the demo data, the same for every organisation), not read from an
+    organisation's data.
 - **C4, share links.**
   - Revoking is `POST /developer/share-links/{id}/revoke {version}`, as for keys.
   - A token that is not a link answers 404 `NOT_FOUND`; an expired or revoked one answers 410 `SHARE_LINK_EXPIRED`.

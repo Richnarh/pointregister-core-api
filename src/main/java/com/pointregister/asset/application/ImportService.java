@@ -68,6 +68,14 @@ public class ImportService {
         this.ledger = ledger;
     }
 
+    private com.pointregister.webhook.application.WebhookOutbox webhooks;
+
+    /** The outgoing webhooks' outbox, for import.completed (absent in unit tests built by hand). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setWebhooks(com.pointregister.webhook.application.WebhookOutbox webhooks) {
+        this.webhooks = webhooks;
+    }
+
     public ImportService(CrudService cs, AccessService access, BranchService branches, CategoryService categories,
                          AssetCodeService codes, Uploads uploads, AuditService audit,
                          com.pointregister.access.application.MemberService members,
@@ -357,6 +365,12 @@ public class ImportService {
      */
     @Transactional(noRollbackFor = ApiError.class, rollbackFor = RowFailed.class)
     public JobView commit(UUID id) {
+        // the webhook events of the rows say they came from an import (an endpoint may leave imported assets out)
+        return com.pointregister.webhook.application.WebhookOutbox.withSource(com.pointregister.webhook.application.WebhookOutbox.IMPORT,
+                () -> commitJob(id));
+    }
+
+    private JobView commitJob(UUID id) {
         ImportJob job = job(id);
         // one commit at a time per job: the row lock makes a second, concurrent commit wait and then see IMPORTED
         cs.sql("SELECT 1 FROM import_job WHERE id = :id FOR UPDATE").param("id", job.getId()).scalar(Integer.class);
@@ -399,6 +413,7 @@ public class ImportService {
         changes.put("assets", result.created().rows().size());
         changes.put("fileName", job.getFileName());
         audit.record(job.getOrganisationId(), CurrentUser.id(), "ASSETS_IMPORTED", "import_job", job.getId(), changes);
+        completed(job, result.created().rows().size(), 0);
         return view(job);
     }
 
@@ -433,7 +448,27 @@ public class ImportService {
         changes.put("assetsChanged", changed);
         changes.put("fileName", job.getFileName());
         audit.record(job.getOrganisationId(), CurrentUser.id(), "ASSETS_UPDATED_BY_IMPORT", "import_job", job.getId(), changes);
+        completed(job, 0, changed);
         return view(job);
+    }
+
+    /** import.completed, for the endpoints that want it: one event for the whole import, in its transaction. */
+    private void completed(ImportJob job, int created, int updated) {
+        String type = com.pointregister.webhook.application.WebhookRules.IMPORT_COMPLETED;
+        if (webhooks == null || !webhooks.wants(job.getOrganisationId(), type)) return;
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("importId", job.getId());
+        data.put("kind", job.getMode().name());
+        data.put("created", created);
+        data.put("updated", updated);
+        // an import is all or nothing: a row that fails stops it, so a completed one has none
+        data.put("failed", 0);
+        data.put("rows", job.getRowCount());
+        data.put("branchId", null);
+        data.put("sectorCode", job.getSectorCode());
+        data.put("fileName", job.getFileName());
+        data.put("link", "/api/v1/imports/" + job.getId());
+        webhooks.publish(job.getOrganisationId(), type, null, job.getSectorCode(), data);
     }
 
     // ---- writing rows
@@ -511,7 +546,7 @@ public class ImportService {
                 .param("data", JSON.writeValueAsString(data))
                 .update();
         // asset.created, for the endpoints that want it
-        if (ledger != null) ledger.announce(a, "REGISTERED", data, eventId);
+        if (ledger != null) ledger.announce(a, "REGISTERED", data, eventId, null);
     }
 
     // ---- what rows are checked against

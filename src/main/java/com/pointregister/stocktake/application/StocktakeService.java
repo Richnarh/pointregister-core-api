@@ -78,6 +78,14 @@ public class StocktakeService {
         this.counters = counters;
     }
 
+    private com.pointregister.webhook.application.WebhookOutbox webhooks;
+
+    /** The outgoing webhooks' outbox (absent in unit tests built by hand). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setWebhooks(com.pointregister.webhook.application.WebhookOutbox webhooks) {
+        this.webhooks = webhooks;
+    }
+
     public record NewStocktake(String name, UUID branchId, List<UUID> locationIds, String note) {
     }
 
@@ -433,7 +441,39 @@ public class StocktakeService {
         s.setClosedByMembershipId(CurrentUser.membershipId());
         cs.save(s);
         cs.flush();
+        completed(s, lines);
         return view(s);
+    }
+
+    /**
+     * stocktake.completed, for the endpoints that want it, in the closing transaction: what was expected, found, missing
+     * and unexpected, with a link to the variance report. Its sector is the count's when all its assets are of one.
+     */
+    private void completed(Stocktake s, List<StocktakeLine> lines) {
+        String type = com.pointregister.webhook.application.WebhookRules.STOCKTAKE_COMPLETED;
+        if (webhooks == null || !webhooks.wants(s.getOrganisationId(), type)) return;
+        long unexpected = lines.stream().filter(l -> l.getResult() == StocktakeLine.Result.UNEXPECTED).count();
+        long found = lines.stream().filter(l -> l.getResult() == StocktakeLine.Result.FOUND).count();
+        long wrongPlace = lines.stream().filter(l -> l.getResult() == StocktakeLine.Result.WRONG_LOCATION).count();
+        long missing = lines.stream().filter(l -> l.getResult() == StocktakeLine.Result.MISSING).count();
+        Map<String, Object> stocktake = new LinkedHashMap<>();
+        stocktake.put("id", s.getId());
+        stocktake.put("number", s.getNumber());
+        stocktake.put("name", s.getName());
+        stocktake.put("branchId", s.getBranchId());
+        stocktake.put("closedAt", s.getClosedAt() == null ? null : s.getClosedAt().toString());
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("stocktake", stocktake);
+        data.put("expected", lines.size() - unexpected);
+        data.put("found", found + wrongPlace);
+        data.put("foundElsewhere", wrongPlace);
+        data.put("missing", missing);
+        data.put("unexpected", unexpected);
+        data.put("link", "/api/v1/stocktakes/" + s.getId() + "/variance");
+        List<String> sectors = cs.sql("""
+                        SELECT DISTINCT a.sector_code FROM stocktake_variance v JOIN asset a ON a.id = v.asset_id
+                        WHERE v.stocktake_id = :s LIMIT 2""").param("s", s.getId()).list(r -> (String) r.get(0));
+        webhooks.publish(s.getOrganisationId(), type, s.getBranchId(), sectors.size() == 1 ? sectors.getFirst() : null, data);
     }
 
     /**

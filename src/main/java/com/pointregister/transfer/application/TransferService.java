@@ -431,7 +431,8 @@ public class TransferService {
     /** Sends the transfer to the receiver: snapshots, expiry, the assets' ledger. */
     private void send(OrgTransfer t) {
         OffsetDateTime now = AppTime.now();
-        for (OrgTransferItem item : items(t.getId())) {
+        List<OrgTransferItem> sent = items(t.getId());
+        for (OrgTransferItem item : sent) {
             AssetService.AssetView a = assets.get(item.getSourceAssetId());
             Map<String, Object> asset = new LinkedHashMap<>();
             asset.put("name", a.name());
@@ -468,7 +469,7 @@ public class TransferService {
         t.setReceiverNote(null);
         cs.save(t);
         cs.flush();
-        event(t, "SENT", OrgTransferEvent.Visibility.BOTH, Map.of("expiresAt", t.getExpiresAt().toString()));
+        event(t, "SENT", OrgTransferEvent.Visibility.BOTH, Map.of("expiresAt", t.getExpiresAt().toString(), "assets", sent.size()));
         audit(t, t.getSenderOrgId(), "TRANSFER_SENT");
     }
 

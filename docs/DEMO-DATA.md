@@ -518,3 +518,10 @@ delivery keeps failing when the worker tries it. Secrets are random: rotate one 
   PENDING after 3 tries (a timeout, then 503 twice).
 - Lakeside Academy (the education pilot): "School MIS" (asset.created, asset.transferred), healthy; "Old MIS", turned
   off by hand.
+- Hardening (V95), added once each, also to a demo seeded before it:
+  - Ridgeview "Data warehouse" takes the new events. It sends 2 deliveries at a time and leaves out imported assets.
+  - Its stock-take result SUCCEEDED.
+  - Its November depreciation is PENDING with 2 deferrals: the receiver answered 429 with Retry-After twice.
+  - Its journal export FAILED (502) five days ago, then a bulk resend delivered it yesterday (`redeliveryOf` set, same
+    event id).
+  - Lakeside "Parent portal" was turned off as GONE after a 410.

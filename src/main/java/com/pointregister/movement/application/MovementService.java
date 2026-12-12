@@ -154,6 +154,14 @@ public class MovementService {
         this.approvals = approvals;
     }
 
+    private List<MovementListener> listeners = List.of();
+
+    /** Who hears of each timeline step (the outgoing webhooks); none in unit tests built by hand. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setListeners(List<MovementListener> listeners) {
+        this.listeners = listeners == null ? List.of() : List.copyOf(listeners);
+    }
+
     // ---- reading
 
     public PagedResult<MovementSummaryView> list(MovementFilter filter, Pageable pageable, String sort, boolean descending) {
@@ -1177,6 +1185,7 @@ public class MovementService {
         s.setLongitude(longitude);
         s.setData(JSON.writeValueAsString(data == null ? Map.of() : data));
         cs.save(s);
+        for (MovementListener l : listeners) l.onStep(m, step, data == null ? Map.of() : data);
     }
 
     /** What the asset's event records about the movement. */

@@ -330,7 +330,40 @@ public class DepreciationRunService {
         r.setPostedAt(AppTime.now());
         cs.save(r);
         cs.flush();
+        posted(r, month);
         return view(r);
+    }
+
+    private com.pointregister.webhook.application.WebhookOutbox webhooks;
+
+    /** The outgoing webhooks' outbox (absent in unit tests built by hand). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setWebhooks(com.pointregister.webhook.application.WebhookOutbox webhooks) {
+        this.webhooks = webhooks;
+    }
+
+    /**
+     * depreciation.posted, for the endpoints that want it, in the posting transaction: the month, the book, the total
+     * charge and the journal it wrote (its lines carry source type RUN and this run's id).
+     */
+    private void posted(DepreciationRun r, YearMonth month) {
+        String type = com.pointregister.webhook.application.WebhookRules.DEPRECIATION_POSTED;
+        if (webhooks == null || !webhooks.wants(r.getOrganisationId(), type)) return;
+        Book book = cs.getEm().find(Book.class, r.getBookId());
+        Map<String, Object> run = new LinkedHashMap<>();
+        run.put("id", r.getId());
+        run.put("number", r.getNumber());
+        run.put("period", month.toString());
+        run.put("bookId", r.getBookId());
+        run.put("bookName", book == null ? null : book.getName());
+        run.put("bookType", book == null || book.getType() == null ? null : book.getType().name());
+        run.put("totalCharge", r.getTotal());
+        run.put("lineCount", r.getLineCount());
+        run.put("postedAt", r.getPostedAt() == null ? null : r.getPostedAt().toString());
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("run", run);
+        data.put("journal", Map.of("sourceType", "RUN", "sourceId", r.getId(), "date", month.atEndOfMonth().toString()));
+        webhooks.publish(r.getOrganisationId(), type, null, null, data);
     }
 
     /**
