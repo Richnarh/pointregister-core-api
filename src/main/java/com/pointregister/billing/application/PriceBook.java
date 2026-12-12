@@ -30,9 +30,13 @@ public class PriceBook {
         this.cs = cs;
     }
 
-    /** {@code assetLimit} null: no limit; {@code sectorCodes} empty: open to every sector. */
+    /**
+     * {@code assetLimit} null: no limit; {@code sectorCodes} empty: open to every sector. {@code apiKeyLimit},
+     * {@code webhookEndpointLimit}: how many an organisation on the tier may have (0: none); {@code apiRateLimit}: the
+     * most requests a minute one key may be given.
+     */
     public record Tier(String code, String name, Integer assetLimit, long storageMb, List<String> sectorCodes, boolean free, int sortOrder,
-                       boolean active) {
+                       boolean active, int apiKeyLimit, int webhookEndpointLimit, int apiRateLimit) {
         public boolean openTo(String sector) {
             return sectorCodes.isEmpty() || sectorCodes.contains(sector);
         }
@@ -54,10 +58,12 @@ public class PriceBook {
 
     public List<Tier> tiers() {
         return cs.sql("""
-                        SELECT code, name, asset_limit, storage_mb, sector_codes, is_free, sort_order, is_active FROM plan_tier
+                        SELECT code, name, asset_limit, storage_mb, sector_codes, is_free, sort_order, is_active, api_key_limit,
+                               webhook_endpoint_limit, api_rate_limit FROM plan_tier
                         ORDER BY sort_order, code""")
                 .list(r -> new Tier(r.getString(0), r.getString(1), r.getInt(2),
-                        r.longValue(3), list(r.getStringList(4)), r.bool(5), r.intValue(6), r.bool(7)));
+                        r.longValue(3), list(r.getStringList(4)), r.bool(5), r.intValue(6), r.bool(7), r.intValue(8), r.intValue(9),
+                        r.intValue(10)));
     }
 
     public Optional<Tier> tier(String code) {

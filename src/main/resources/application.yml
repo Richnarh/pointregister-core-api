@@ -223,8 +223,9 @@ public:
       - /landing-texts
       # the price list, on the public pricing page
       - /prices
-      # the integration contract (API keys' routes, with their scopes)
-      - /developer/openapi.json
+      # the developer docs through a share link (the token is the permission; the docs only, no organisation data)
+      - /developer/shared/*
+      - /developer/shared/*/openapi.json
       - /actuator/health
       - /v3/api-docs/**
       - /swagger-ui/**

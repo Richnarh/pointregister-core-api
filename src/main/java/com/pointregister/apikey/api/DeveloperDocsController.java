@@ -23,9 +23,11 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * {@code GET /developer/openapi.json} (public): the v1 contract for integrations, limited to the routes an API key
- * can reach. Each operation carries {@code x-scope}, the scope it needs. Built from springdoc's document (in
- * production served only inside the API, at {@code /internal/openapi}) and kept once built.
+ * {@code GET /developer/openapi.json}: the v1 contract for integrations, limited to the routes an API key can reach.
+ * Each operation carries {@code x-scope}, the scope it needs. Not public: any API key may read it (whatever its scopes),
+ * and so may a signed-in member with {@code API_KEY_MANAGE} or {@code WEBHOOK_MANAGE}; any other member gets 404 (as if
+ * it were not there). Built from springdoc's document (in production served only inside the API, at
+ * {@code /internal/openapi}) and kept once built.
  */
 @RestController
 @Hidden
@@ -33,28 +35,28 @@ public class DeveloperDocsController {
     private static final Set<String> METHODS = Set.of("get", "head", "post", "put", "patch", "delete");
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    private final ObjectProvider<OpenApiWebMvcResource> openApi;
-    private final String docsPath;
-    private volatile byte[] built;
+    private final DeveloperContract contract;
+    private final com.pointregister.access.application.AccessService access;
 
-    public DeveloperDocsController(ObjectProvider<OpenApiWebMvcResource> openApi,
-                                   @Value("${springdoc.api-docs.path:/v3/api-docs}") String docsPath) {
-        this.openApi = openApi;
-        this.docsPath = docsPath;
+    public DeveloperDocsController(DeveloperContract contract, com.pointregister.access.application.AccessService access) {
+        this.contract = contract;
+        this.access = access;
     }
 
     @GetMapping(value = "/developer/openapi.json", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<byte[]> openapi(HttpServletRequest request) throws Exception {
-        byte[] doc = built;
-        if (doc == null) {
-            OpenApiWebMvcResource resource = openApi.getIfAvailable();
-            if (resource == null) {
-                throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE, "The developer contract is not available here.", "DOCS_UNAVAILABLE");
-            }
-            doc = forKeys(resource.openapiJson(request, docsPath, Locale.ENGLISH));
-            built = doc;
-        }
-        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(doc);
+        requireReader(access);
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(contract.get(request));
+    }
+
+    /**
+     * Who may read the developer docs: any API key (the filter has checked it), or a member who manages keys or
+     * webhooks. Anyone else is told 404 {@code NOT_FOUND}, so the docs are not revealed to them.
+     */
+    public static void requireReader(com.pointregister.access.application.AccessService access) {
+        boolean key = com.pointregister.utils.RequestContext.find().map(com.pointregister.utils.RequestContext::isApiKey).orElse(false);
+        if (key || access.can("API_KEY_MANAGE") || access.can("WEBHOOK_MANAGE")) return;
+        throw new ApiError(HttpStatus.NOT_FOUND, "Not found", "NOT_FOUND");
     }
 
     /** The document with only the routes a key can reach, each operation marked with its scope. */
@@ -79,7 +81,8 @@ public class DeveloperDocsController {
                     }
                     ApiScopes.Need need = ApiScopes.need(method.toUpperCase(Locale.ROOT), path);
                     if (need.blocked() || !(op.getValue() instanceof ObjectNode operation)) continue;
-                    operation.put("x-scope", need.scope());
+                    // a route open to every key needs no scope: x-scope is left out, x-scopes is empty
+                    if (need.scope() != null) operation.put("x-scope", need.scope());
                     // a report also needs read on what it reports on: every scope the call needs
                     var all = operation.putArray("x-scopes");
                     need.scopes().forEach(all::add);

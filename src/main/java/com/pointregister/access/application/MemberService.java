@@ -380,23 +380,24 @@ public class MemberService {
                               List<UUID> branchIds, Membership.SectorScope sectorScope, List<String> sectorCodes) {
         Membership m = cs.getById(Membership.class, membershipId);
         if (!m.isService()) throw new ApiError(HttpStatus.NOT_FOUND, "Not found with id: " + membershipId, "NOT_FOUND");
-        if (roleCode != null && !roleCode.equalsIgnoreCase(m.getRoleCode())) {
-            m.setRoleCode(rules.checkAssignableRole(roleCode));
-        }
-        if (homeBranchId != null || branchScope != null || branchIds != null) {
-            UUID home = homeBranchId != null ? homeBranchId : m.getHomeBranchId();
-            Membership.BranchScope scope = branchScope != null ? branchScope : m.getBranchScope();
-            List<UUID> wanted = branchIds != null ? branchIds : rules.extraBranchIds(m.getId());
-            List<UUID> extras = rules.checkBranches(home, scope, wanted);
+        // every check first, then the changes: an ApiError keeps the transaction, so nothing may be half applied
+        String role = roleCode != null && !roleCode.equalsIgnoreCase(m.getRoleCode()) ? rules.checkAssignableRole(roleCode) : m.getRoleCode();
+        boolean branches = homeBranchId != null || branchScope != null || branchIds != null;
+        UUID home = homeBranchId != null ? homeBranchId : m.getHomeBranchId();
+        Membership.BranchScope scope = branchScope != null ? branchScope : m.getBranchScope();
+        List<UUID> extras = branches ? rules.checkBranches(home, scope, branchIds != null ? branchIds : rules.extraBranchIds(m.getId())) : null;
+        boolean sectors = sectorScope != null || sectorCodes != null;
+        Membership.SectorScope sScope = sectorScope != null ? sectorScope : m.getSectorScope();
+        List<String> codes = sectors ? checkSectors(role, sScope,
+                sectorCodes != null ? sectorCodes : sectorsOf(List.of(m.getId())).getOrDefault(m.getId(), List.of())) : null;
+        m.setRoleCode(role);
+        if (branches) {
             m.setHomeBranchId(home);
             m.setBranchScope(scope);
             rules.replaceBranches(m, extras);
             m.clearHomeReview();
         }
-        if (sectorScope != null || sectorCodes != null) {
-            setSectors(m, sectorScope != null ? sectorScope : m.getSectorScope(),
-                    sectorCodes != null ? sectorCodes : sectorsOf(List.of(m.getId())).getOrDefault(m.getId(), List.of()));
-        }
+        if (sectors) writeSectors(m, sScope, codes);
         cs.save(m);
         cs.flush();
     }

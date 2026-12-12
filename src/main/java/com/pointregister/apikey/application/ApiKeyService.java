@@ -50,8 +50,11 @@ public class ApiKeyService {
     private final MemberService members;
     private final ServiceUsers users;
     private final AuditService audit;
+    private final com.pointregister.billing.application.BillingGuard billing;
 
-    public ApiKeyService(CrudService cs, MemberService members, ServiceUsers users, AuditService audit) {
+    public ApiKeyService(CrudService cs, MemberService members, ServiceUsers users, AuditService audit,
+                         com.pointregister.billing.application.BillingGuard billing) {
+        this.billing = billing;
         this.cs = cs;
         this.members = members;
         this.users = users;
@@ -71,7 +74,7 @@ public class ApiKeyService {
                           OffsetDateTime previousExpiresAt, OffsetDateTime revokedAt, String revokedBy,
                           String roleCode, UUID homeBranchId, Membership.BranchScope branchScope, List<UUID> branchIds,
                           Membership.SectorScope sectorScope, List<String> sectorCodes,
-                          OffsetDateTime createdAt, String createdBy, long version) {
+                          OffsetDateTime createdAt, String createdBy, long version, boolean idle) {
     }
 
     /** A key as created or rotated: the only time {@code key} is shown. */
@@ -113,9 +116,13 @@ public class ApiKeyService {
         String name = name(in.name());
         String description = description(in.description());
         List<String> scopes = ApiScopes.normalise(in.scopes());
-        int rate = rateLimit(in.rateLimit());
+        // no rate sent: the default, or the plan's most when that is lower (never a 402 for a rate nobody asked for)
+        int rate = in.rateLimit() != null ? rateLimit(in.rateLimit())
+                : Math.max(1, Math.min(DEFAULT_RATE_LIMIT, billing.apiAllowance(ctx.organisationId()).rateLimit()));
         OffsetDateTime expires = expiry(in.expiresAt());
         List<String> ips = ApiKeySecrets.normaliseIps(in.allowedIps());
+        // the plan: how many keys, and how fast one may go (402 PLAN_LIMIT)
+        billing.requireApiKeyRoom(ctx.organisationId(), rate);
 
         ApiKey key = new ApiKey();
         UUID keyId = key.ensureId();
@@ -150,21 +157,28 @@ public class ApiKeyService {
         if (key.getStatus() == ApiKey.Status.REVOKED) {
             throw new ApiError(HttpStatus.CONFLICT, "This key was revoked; create a new one.", "KEY_REVOKED");
         }
-        if (in.name() != null) {
-            String name = name(in.name());
-            if (!name.equals(key.getName())) {
-                key.setName(name);
-                Membership m = cs.getById(Membership.class, key.getMembershipId());
-                users.rename(m.getUserId(), name);
-            }
-        }
-        if (in.description() != null) key.setDescription(description(in.description()));
-        if (in.scopes() != null) key.setScopes(ApiScopes.normalise(in.scopes()));
-        if (in.rateLimit() != null) key.setRateLimit(rateLimit(in.rateLimit()));
-        if (in.expiresAt() != null) key.setExpiresAt(expiry(in.expiresAt()));
-        if (in.allowedIps() != null) key.setAllowedIps(ApiKeySecrets.normaliseIps(in.allowedIps()));
+        // every check first, then the changes: an ApiError keeps the transaction, so nothing may be half applied
+        String name = in.name() == null ? null : name(in.name());
+        String description = in.description() == null ? null : description(in.description());
+        List<String> scopes = in.scopes() == null ? null : ApiScopes.normalise(in.scopes());
+        Integer rate = in.rateLimit() == null ? null : rateLimit(in.rateLimit());
+        OffsetDateTime expires = in.expiresAt() == null ? null : expiry(in.expiresAt());
+        List<String> ips = in.allowedIps() == null ? null : ApiKeySecrets.normaliseIps(in.allowedIps());
+        // a faster key needs a plan that allows it (402 PLAN_LIMIT)
+        if (rate != null && rate > key.getRateLimit()) billing.requireApiRate(key.getOrganisationId(), rate);
+        // the member's own checks come before its changes
         members.updateService(key.getMembershipId(), in.roleCode(), in.homeBranchId(), in.branchScope(), in.branchIds(),
                 in.sectorScope(), in.sectorCodes());
+        if (name != null && !name.equals(key.getName())) {
+            key.setName(name);
+            Membership m = cs.getById(Membership.class, key.getMembershipId());
+            users.rename(m.getUserId(), name);
+        }
+        if (description != null) key.setDescription(description);
+        if (scopes != null) key.setScopes(scopes);
+        if (rate != null) key.setRateLimit(rate);
+        if (expires != null) key.setExpiresAt(expires);
+        if (ips != null) key.setAllowedIps(ips);
         // a change of the member alone (role, branches, sectors) is a change of the key: its version moves too
         if (in.roleCode() != null || in.homeBranchId() != null || in.branchScope() != null || in.branchIds() != null
                 || in.sectorScope() != null || in.sectorCodes() != null) {
@@ -408,7 +422,8 @@ public class ApiKeyService {
                     k.getRevokedAt(), k.getRevokedBy(),
                     m == null ? null : m.roleCode(), m == null ? null : m.homeBranchId(), m == null ? null : m.branchScope(),
                     m == null ? List.of() : m.branchIds(), m == null ? null : m.sectorScope(), m == null ? List.of() : m.sectorCodes(),
-                    k.getCreatedAt(), k.getCreatedBy(), k.getVersion());
+                    k.getCreatedAt(), k.getCreatedBy(), k.getVersion(),
+                    ApiKeyReminders.idle(shownStatus(k, now) == ShownStatus.ACTIVE, lastUsed.get(k.getId()), k.getCreatedAt(), now));
         }).toList();
     }
 }

@@ -269,6 +269,10 @@ class CrossTenantApiTest {
                 "events", List.of("asset.created"))).data().path("endpoint").path("id").asString();
         idsOfB.put("webhook-endpoints/id", hookB);
         idsOfB.put("webhook-deliveries/id", api.post("/webhook-endpoints/" + hookB + "/test", tokenB, Map.of()).data().path("id").asString());
+        // B's developer docs share link (B signed in just now, as creating one needs); a share link's token is not an id
+        idsOfB.put("developer/id", api.post("/developer/share-links", tokenB, Map.of("label", "Bravo contractor"))
+                .data().path("link").path("id").asString());
+        idsOfB.put("developer/token", "no-such-token");
         assertThat(secret).isNotBlank();
     }
 

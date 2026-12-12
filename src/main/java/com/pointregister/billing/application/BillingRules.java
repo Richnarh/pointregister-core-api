@@ -30,6 +30,37 @@ public final class BillingRules {
     public static final List<Integer> RETRY_DAYS = List.of(1, 3, 5);
     /** Usage at or above this share of a limit is warned about. */
     public static final int WARN_PERCENT = 90;
+
+    // ---- API keys and webhooks on the plan
+
+    /** 400 {@code TIER_INVALID} unless null (unchanged) or 0 to {@code max}. */
+    public static void apiAllowance(Integer value, int max, String what) {
+        if (value != null && (value < 0 || value > max)) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, what + " is 0 to " + max + ".", "TIER_INVALID");
+        }
+    }
+
+    /** What the organisation's plan allows: the most any of its sectors' tiers in use allows, for each. */
+    public record ApiAllowance(int apiKeys, int webhookEndpoints, int rateLimit) {
+        public static final ApiAllowance NONE = new ApiAllowance(0, 0, 0);
+    }
+
+    /** The best of the tiers in use (each limit on its own); none in use: nothing allowed. */
+    public static ApiAllowance apiAllowance(Collection<PriceBook.Tier> inUse) {
+        int keys = 0, endpoints = 0, rate = 0;
+        for (PriceBook.Tier t : inUse) {
+            keys = Math.max(keys, t.apiKeyLimit());
+            endpoints = Math.max(endpoints, t.webhookEndpointLimit());
+            rate = Math.max(rate, t.apiRateLimit());
+        }
+        return new ApiAllowance(keys, endpoints, rate);
+    }
+
+    /** The first active tier, in order, that allows more than {@code needed} by {@code limit}; null when none does. */
+    public static String tierAllowing(List<PriceBook.Tier> tiers, java.util.function.ToIntFunction<PriceBook.Tier> limit, int needed) {
+        return tiers.stream().filter(PriceBook.Tier::active).filter(t -> limit.applyAsInt(t) >= needed)
+                .sorted(Comparator.comparingInt(PriceBook.Tier::sortOrder)).map(PriceBook.Tier::code).findFirst().orElse(null);
+    }
     public static final List<Integer> TRIAL_REMINDER_DAYS = List.of(7, 1);
 
     private BillingRules() {

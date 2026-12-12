@@ -40,9 +40,8 @@ public class ApiKeyMeter {
 
     /**
      * Counts this request in its minute and answers the minute's count so far (this one included). On the minute's
-     * first request it also notes the key's last use and drops the organisation's key log and counts past
-     * {@link #KEEP_DAYS}, those of revoked and idle keys included: no background job could, since row-level security
-     * shows a job no organisation's rows.
+     * first request it also notes the key's last use. The log and counts past {@link #KEEP_DAYS} are dropped by the
+     * daily job ({@link ApiKeyJobs}), not on a request's path.
      */
     public int count(RequestContext ctx, Instant at) {
         OffsetDateTime minute = minuteOf(at);
@@ -58,11 +57,6 @@ public class ApiKeyMeter {
             if (count != null && count == 1) {
                 cs.sql("UPDATE api_key SET last_used_at = :at WHERE id = :key")
                         .param("at", at.atOffset(ZoneOffset.UTC)).param("key", ctx.apiKey().id()).update();
-                OffsetDateTime before = minute.minusDays(KEEP_DAYS);
-                cs.sql("DELETE FROM api_key_request WHERE organisation_id = :org AND created_at < :before")
-                        .param("org", ctx.organisationId()).param("before", before).update();
-                cs.sql("DELETE FROM api_key_usage WHERE organisation_id = :org AND minute < :before")
-                        .param("org", ctx.organisationId()).param("before", before).update();
             }
             return count;
         });

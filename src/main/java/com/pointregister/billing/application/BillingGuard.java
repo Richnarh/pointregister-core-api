@@ -9,6 +9,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -20,10 +22,12 @@ import java.util.UUID;
 public class BillingGuard implements SectorEnabled {
     private final CrudService cs;
     private final BillingCore core;
+    private final PriceBook book;
 
-    BillingGuard(CrudService cs, BillingCore core) {
+    BillingGuard(CrudService cs, BillingCore core, PriceBook book) {
         this.cs = cs;
         this.core = core;
+        this.book = book;
     }
 
     /** A sector just enabled gets its line: on trial, or active (billed by the next morning's run). */
@@ -69,6 +73,82 @@ public class BillingGuard implements SectorEnabled {
             throw new ApiError(HttpStatus.PAYMENT_REQUIRED, "This sector has reached its " + t.name() + " limit of " + t.assetLimit()
                     + " assets. Move to a higher tier in Billing to add more.", "ASSET_LIMIT_REACHED");
         }
+    }
+
+    // ---- API keys and webhooks
+
+    /** The plan's allowance for keys, webhook endpoints and a key's rate limit (lines on trial, active or in grace). */
+    public BillingRules.ApiAllowance apiAllowance(UUID org) {
+        java.util.Map<String, PriceBook.Tier> tiers = new java.util.HashMap<>();
+        book.tiers().forEach(t -> tiers.put(t.code(), t));
+        List<PriceBook.Tier> inUse = SubscriptionItem.query(cs.getEm()).where(SubscriptionItem._organisationId, org)
+                .andWhereIsNull(SubscriptionItem._deletedAt).list().stream()
+                .filter(i -> i.getStatus() == SubscriptionItem.Status.TRIAL || i.getStatus() == SubscriptionItem.Status.ACTIVE
+                        || i.getStatus() == SubscriptionItem.Status.GRACE)
+                .map(i -> tiers.get(i.getStatus() == SubscriptionItem.Status.TRIAL ? BillingRules.TRIAL_TIER : i.getTierCode()))
+                .filter(java.util.Objects::nonNull).toList();
+        return BillingRules.apiAllowance(inUse);
+    }
+
+    /**
+     * 402 {@code PLAN_LIMIT} unless the plan allows one more API key (keys in use counted: not revoked, not expired) and
+     * a key of {@code rateLimit} requests a minute. Holds the organisation's key lock to the end of the transaction, so
+     * two creates at once cannot both pass.
+     */
+    public void requireApiKeyRoom(UUID org, int rateLimit) {
+        lock("api-keys", org);
+        BillingRules.ApiAllowance a = apiAllowance(org);
+        Long n = cs.sql("""
+                        SELECT count(*) FROM api_key WHERE organisation_id = :org AND status = 'ACTIVE' AND deleted_at IS NULL
+                          AND (expires_at IS NULL OR expires_at > now())""")
+                .param("org", org).scalar(Long.class);
+        int have = n == null ? 0 : n.intValue();
+        if (have + 1 > a.apiKeys()) {
+            throw planLimit(a.apiKeys() == 0 ? "Your plan doesn't include API keys." : "Your plan allows " + a.apiKeys() + " API keys.",
+                    "apiKeys", a.apiKeys(), PriceBook.Tier::apiKeyLimit, have + 1);
+        }
+        requireApiRate(org, rateLimit, a);
+    }
+
+    /** 402 {@code PLAN_LIMIT} unless the plan allows a key {@code rateLimit} requests a minute. */
+    public void requireApiRate(UUID org, int rateLimit) {
+        requireApiRate(org, rateLimit, apiAllowance(org));
+    }
+
+    private void requireApiRate(UUID org, int rateLimit, BillingRules.ApiAllowance a) {
+        if (rateLimit > a.rateLimit()) {
+            throw planLimit("Your plan allows a key at most " + a.rateLimit() + " requests a minute.", "rateLimit", a.rateLimit(),
+                    PriceBook.Tier::apiRateLimit, rateLimit);
+        }
+    }
+
+    /** 402 {@code PLAN_LIMIT} unless the plan allows one more webhook endpoint (every endpoint not removed counts). */
+    public void requireWebhookEndpointRoom(UUID org) {
+        lock("webhook-endpoints", org);
+        BillingRules.ApiAllowance a = apiAllowance(org);
+        Long n = cs.sql("SELECT count(*) FROM webhook_endpoint WHERE organisation_id = :org AND deleted_at IS NULL")
+                .param("org", org).scalar(Long.class);
+        int have = n == null ? 0 : n.intValue();
+        if (have + 1 > a.webhookEndpoints()) {
+            throw planLimit(a.webhookEndpoints() == 0 ? "Your plan doesn't include webhooks."
+                            : "Your plan allows " + a.webhookEndpoints() + " webhook endpoints.",
+                    "webhookEndpoints", a.webhookEndpoints(), PriceBook.Tier::webhookEndpointLimit, have + 1);
+        }
+    }
+
+    /** A transaction-scoped lock on the organisation's count of {@code what}. */
+    private void lock(String what, UUID org) {
+        cs.sql("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0)) IS NOT NULL").param("k", what + ":" + org).scalar(Boolean.class);
+    }
+
+    /** 402 {@code PLAN_LIMIT}; data: {@code limit} (what), {@code allowed} (now), {@code tier} (the first tier allowing it, or null). */
+    private ApiError planLimit(String message, String what, int allowed, java.util.function.ToIntFunction<PriceBook.Tier> limit, int needed) {
+        String tier = BillingRules.tierAllowing(book.tiers(), limit, needed);
+        Map<String, Object> data = new java.util.LinkedHashMap<>();
+        data.put("limit", what);
+        data.put("allowed", allowed);
+        data.put("tier", tier);
+        return new ApiError(HttpStatus.PAYMENT_REQUIRED, message + (tier == null ? "" : " Move to a higher tier in Billing."), "PLAN_LIMIT", data);
     }
 
     /** 402 {@code STORAGE_LIMIT_REACHED} when a file of {@code bytes} would pass the sector's storage; read only as above. */

@@ -12,6 +12,22 @@ class DeveloperDocsControllerTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     @Test
+    void the_docs_are_for_keys_and_for_members_who_manage_keys_or_webhooks() {
+        com.pointregister.access.application.AccessService access = org.mockito.Mockito.mock(com.pointregister.access.application.AccessService.class);
+        // a member without either permission: 404, the docs are not revealed
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> DeveloperDocsController.requireReader(access))
+                .isInstanceOfSatisfying(com.pointregister.exception.ApiError.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(org.springframework.http.HttpStatus.NOT_FOUND);
+                    assertThat(e.getDetails()).isEqualTo("NOT_FOUND");
+                });
+        org.mockito.Mockito.when(access.can("WEBHOOK_MANAGE")).thenReturn(true);
+        DeveloperDocsController.requireReader(access);
+        org.mockito.Mockito.when(access.can("WEBHOOK_MANAGE")).thenReturn(false);
+        org.mockito.Mockito.when(access.can("API_KEY_MANAGE")).thenReturn(true);
+        DeveloperDocsController.requireReader(access);
+    }
+
+    @Test
     void only_key_routes_stay_each_with_its_scope() {
         String source = """
                 {"openapi":"3.1.0","info":{"title":"x","version":"v1"},"servers":[{"url":"https://evil.example/api/v1"}],
