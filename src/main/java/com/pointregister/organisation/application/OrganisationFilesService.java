@@ -28,8 +28,12 @@ public class OrganisationFilesService {
     static final int MAX_DOCUMENTS = 10;
     static final String BRANDING = "branding";
     static final String VERIFICATION = "verification";
+    /**
+     * The business documents an organisation may send for verification. No personal ID (a decision of 2026-12-14): an
+     * owner's Ghana Card or passport is not asked for. Documents sent earlier as OWNER_ID are still listed and reviewed.
+     */
     public static final Set<String> DOCUMENT_KINDS = Set.of("REGISTRATION_CERTIFICATE", "TIN_CERTIFICATE",
-            "OPERATING_LICENCE", "OWNER_ID", "OTHER");
+            "OPERATING_LICENCE", "OTHER");
 
     private final CrudService cs;
     private final Uploads uploads;
