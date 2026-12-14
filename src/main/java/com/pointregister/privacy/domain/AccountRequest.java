@@ -28,7 +28,7 @@ public class AccountRequest extends BaseModel {
     @Column(name = "user_id", nullable = false, updatable = false)
     private UUID userId;
 
-    @Column(name = "requester_email", nullable = false, updatable = false)
+    @Column(name = "requester_email", nullable = false, updatable = false, columnDefinition = "citext")
     private String requesterEmail;
 
     @Column(name = "requester_name", updatable = false)
