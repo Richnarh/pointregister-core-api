@@ -66,13 +66,19 @@ public class AuthService implements MfaService.FailureCounter {
     private final AuditService audit;
     private final Mailer mailer;
     private final MfaService mfa;
+    private final com.pointregister.privacy.application.LegalAcceptances legal;
+    private final com.pointregister.privacy.application.PrivacySettings privacy;
     /** Compared against when the email is unknown, so a wrong email takes as long as a wrong password. */
     private final String dummyHash;
 
     public AuthService(CrudService cs, PasswordEncoder passwordEncoder, PasswordPolicy passwordPolicy,
                        TokenService tokens, SessionViews sessions, OrganisationService organisations,
                        BranchService branches, ReferenceService reference, AuditService audit, Mailer mailer,
-                       MfaService mfa, com.pointregister.access.application.MemberService members) {
+                       MfaService mfa, com.pointregister.access.application.MemberService members,
+                       com.pointregister.privacy.application.LegalAcceptances legal,
+                       com.pointregister.privacy.application.PrivacySettings privacy) {
+        this.legal = legal;
+        this.privacy = privacy;
         this.members = members;
         this.cs = cs;
         this.passwordEncoder = passwordEncoder;
@@ -107,8 +113,10 @@ public class AuthService implements MfaService.FailureCounter {
         if (AppUser.query(cs.getEm()).where(AppUser._email, email).count() > 0) {
             throw new ApiError(HttpStatus.CONFLICT, "An account with this email already exists. Sign in instead.", "EMAIL_TAKEN");
         }
+        var accepted = legal.check(request.acceptedLegal(), com.pointregister.privacy.application.LegalRules.AT_SIGNUP);
         AppUser user = createPasswordUser(email, request.fullName(), request.password(), false);
         Membership owner = startOrganisation(user, request.organisationName(), regionCode);
+        recordAgreement(user, owner, accepted, request.marketingConsent());
         sendVerification(user);
         return signIn(user, owner, List.of("pwd"), AppTime.now().toInstant(), http);
     }
@@ -144,6 +152,18 @@ public class AuthService implements MfaService.FailureCounter {
         audit.record(organisationId, userId, "ORGANISATION_CREATED", "organisation", organisation.getId(),
                 Map.of("name", organisationName, "code", organisation.getCode(), "regionCode", regionCode));
         return owner;
+    }
+
+    /**
+     * Records a new organisation's acceptance of the legal documents (the owner, for it) and the product-news choice.
+     * The organisation and the person are bound ({@link #startOrganisation}).
+     */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = com.pointregister.exception.ApiError.class)
+    public void recordAgreement(AppUser user, Membership owner,
+                                Map<com.pointregister.privacy.application.LegalRules.DocType, String> accepted, Boolean marketingConsent) {
+        legal.recordAtSignup(user.getId(), owner.getOrganisationId(), accepted);
+        privacy.recordAtSignup(user.getId(), Boolean.TRUE.equals(marketingConsent),
+                com.pointregister.privacy.domain.PrivacySetting.Source.SIGNUP, owner.getOrganisationId());
     }
 
     // ---- sign-in

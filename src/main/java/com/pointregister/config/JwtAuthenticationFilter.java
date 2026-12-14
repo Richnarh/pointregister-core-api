@@ -49,6 +49,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final PermissionCatalog permissions;
     private final ApiKeyAuthenticator apiKeys;
     private final ApiKeyMeter meter;
+    private final com.pointregister.privacy.application.LegalAcceptances legal;
+    private final com.pointregister.privacy.application.LegalDocuments legalDocuments;
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(JwtAuthenticationFilter.class);
     private final JsonMapper json = JsonMapper.builder().findAndAddModules().build();
 
@@ -70,7 +72,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             "GET /me/mfa", "POST /me/mfa/totp/setup", "POST /me/mfa/totp/confirm");
 
     public JwtAuthenticationFilter(JwtService jwtService, RouteConfig routeConfig, MembershipGuard membershipGuard,
-                                   PermissionCatalog permissions, ApiKeyAuthenticator apiKeys, ApiKeyMeter meter) {
+                                   PermissionCatalog permissions, ApiKeyAuthenticator apiKeys, ApiKeyMeter meter,
+                                   com.pointregister.privacy.application.LegalAcceptances legal,
+                                   com.pointregister.privacy.application.LegalDocuments legalDocuments) {
+        this.legal = legal;
+        this.legalDocuments = legalDocuments;
         this.jwtService = jwtService;
         this.routeConfig = routeConfig;
         this.membershipGuard = membershipGuard;
@@ -154,7 +160,26 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }, denial);
             return;
         }
+        // a material change to the terms or the privacy policy is in effect and not accepted yet: nothing but accepting
+        // it (and signing out). Support sessions have no person to accept; API keys work on the owner's acceptance
+        if (!ctx.isSupport() && !ctx.enrolOnly() && !legalExempt(routed) && legalDocuments.anyRequired()) {
+            var needs = legal.outstanding(ctx);
+            if (!needs.isEmpty()) {
+                SecurityContextHolder.clearContext();
+                writeWithData(response, HttpStatus.UNAVAILABLE_FOR_LEGAL_REASONS, "Accept the updated terms to continue.",
+                        LEGAL_ACCEPTANCE_REQUIRED, java.util.Map.of("required", needs.stream().map(n -> java.util.Map.of(
+                                "type", n.doc().type().slug(), "version", n.doc().version(), "forOrganisation", n.forOrganisation())).toList()));
+                return;
+            }
+        }
         filterChain.doFilter(request, response);
+    }
+
+    public static final String LEGAL_ACCEPTANCE_REQUIRED = "LEGAL_ACCEPTANCE_REQUIRED";
+
+    /** What a person with a legal document to accept may still reach: what to accept, and accepting it. */
+    static boolean legalExempt(String path) {
+        return path.equals("/me/legal") || path.startsWith("/me/legal/");
     }
 
     /**

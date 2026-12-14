@@ -2,6 +2,57 @@
 
 Each entry names the spec, the section, what the spec says and what was built instead, and why.
 
+## Privacy and legal compliance (Ghana Act 843)
+
+Spec: https://claude.ai/artifact/8jFEAzJSigMR9hRei2A8zf
+
+- **Two kinds of data request.** A person's request about their own account goes to Point Register
+  (`/me/data-requests`, table `account_request`, answered in the platform console). A request to an organisation about
+  the personal data it holds is that organisation's (`/data-requests`, table `data_request`, tenant RLS). One table
+  with a nullable organisation would break `@TenantId` and the tenant policies.
+- **Table names.** The copy of a person's data is `account_export` (`/me/data-export`): `data_export` was taken by the
+  organisation's whole export (V39).
+- **Account erasure is immediate**, not after 30 days: `DELETE /me` (a sign-in within the last 10 minutes)
+  de-identifies at once and blocks sign-in. An owner hands ownership over first (409 `OWNER_MUST_HAND_OVER`) rather than
+  the organisation being closed with the account. The person shows as "Former member XXXXXXXX" (the last 8 hex digits
+  of their id); in records' created-by and updated-by their email becomes `former-member:XXXXXXXX`. The organisation's
+  audit log keeps the email (it is the organisation's record of who did what).
+- **Acceptance at an invitation** asks for the terms and the privacy policy only, and not again when the person has
+  already accepted the current versions. The DPA is accepted by owners for the organisation, at sign-up or through
+  `/me/legal/accept {onBehalfOfOrganisation: true}`.
+- **The 451 gate** leaves open `/me/legal` and `/me/legal/accept` and every public route (sign-out, the legal pages).
+  `GET /me` is gated too: the web app reads what to accept from the 451 body's `data.required`. Support sessions are
+  never gated (no person to accept).
+- **The drafts.** V98 publishes the four documents as `0.1-draft`, effective 2026-12-14, `requiresAcceptance` false, so
+  sign-up asks for them but nobody is locked out. Publishing a reviewed version with `requiresAcceptance` gates everyone
+  from its effective date (at least 30 days later).
+- **What erasure keeps.** The asset history (`asset_event`: its `created_by` and `actor_email`, append-only since V22),
+  movement steps' `actor_email` and transfers' `actor_name` keep the person's email or name, like the audit log: they
+  are the organisation's evidence of who handled an asset. Their requests about their own data (`account_request`,
+  with their email) are kept 3 years after closing. Everything else that identifies them goes: email, name, phone,
+  password, linked accounts, second factors, sessions, SMS consents, mail still waiting to go, their invitations'
+  address, privacy settings and data exports. Legal to confirm the legal hold.
+- **IP addresses in the audit log.** Refresh tokens (sessions, with their IP) are deleted 12 months after they end, but
+  the audit log's `SIGN_IN` rows keep `ip` and `user_agent` for the life of the organisation: the log is append-only
+  for the API's connection. Blanking them after 12 months needs an owner-run function (a later migration).
+- **Routing a request to an organisation.** Point Register staff cannot yet log a request they received directly into
+  an organisation's data requests (`source = POINT_REGISTER` exists, nothing writes it): they forward it by email.
+- **Platform routes.** Drafting is `POST /platform/legal/{type}/drafts`, then `PATCH /platform/legal/{type}/versions/{v}`
+  and `POST .../publish`, rather than one `POST /platform/legal/{type}/versions`.
+- **Announcing a change.** Owners are told in the app and by email when the daily job first sees a published change
+  that is not in effect yet (normally the day it is published, at least 30 days ahead), not exactly 30 days before.
+- **Not built yet:**
+  - closing an organisation and deleting its data at the end of the subscription plus 30 days, with backups gone
+    within 35 days (there is no organisation deletion yet);
+  - deleting unconfirmed sign-ups after 30 days;
+  - invoices kept 6 years (billing keeps them; nothing deletes them yet); support tickets (none in the API);
+  - the signed DPA as a PDF under Settings (the public DPA has a PDF; the owner's acceptance is on record);
+  - product-news emails and their unsubscribe link: consent is recorded (`PrivacySettings.marketingRecipients`
+    is ready), but nothing sends product news yet.
+- **The data export** lists the assets held in the organisation the person is signed in to only; their organisations,
+  sessions, acceptances and requests are complete.
+- **Minimisation hints** on free-text fields are the UI's (no API change).
+
 ## API keys and webhooks hardening, plus developer docs page
 
 Spec: https://claude.ai/artifact/184YNjyfy7tZ5AdFiWF3zX

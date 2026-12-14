@@ -273,6 +273,20 @@ public class MemberService {
     }
 
     /**
+     * An erased account leaves the organisation bound in this transaction (the system context): its membership is
+     * removed. An owner never gets here (ownership is handed over first).
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void removeForErasedAccount(UUID organisationId, UUID userId) {
+        Membership m = Membership.query(cs.getEm()).where(Membership._organisationId, organisationId)
+                .andWhere(Membership._userId, userId).execute();
+        if (m == null || m.getStatus() == Membership.Status.REMOVED) return;
+        m.setStatus(Membership.Status.REMOVED);
+        cs.save(m);
+        cs.flush();
+    }
+
+    /**
      * Hands ownership to another active member: they become Owner and the current Owner becomes Admin. Needs a sign-in
      * within the last 10 minutes.
      */

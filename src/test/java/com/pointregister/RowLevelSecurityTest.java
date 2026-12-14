@@ -34,7 +34,8 @@ class RowLevelSecurityTest {
             "value_adjustment", "tax_pool_year", "disposal", "disposal_item", "gl_mapping", "journal_export", "journal_line",
             "notification_settings", "notification", "delivery", "notification_preference", "sms_consent", "tracked_date", "reminder_rule", "store_count", "store_count_line", "asset_position", "map_feature", "inspection_template", "inspection", "inspection_answer", "booking", "booking_item", "customer_site", "site_placement", "site_audit", "site_audit_line", "bio_group", "bio_movement", "bio_count", "bio_valuation",
             "opening_balance_job", "sector_pilot", "fleet_driver", "fleet_fuel", "fleet_trip", "fleet_accident", "re_lease", "re_document", "machine_part", "mining_component_fit", "licence_seat", "data_wipe", "ps_embossing_check", "ps_board_survey", "ps_board_survey_item", "land_document", "land_payment", "land_hearing", "land_patrol", "land_encroachment", "rel_branch_level", "rel_letter", "rel_rental_payment", "rel_posting", "rel_posting_item", "rel_trustee", "rel_resolution", "rel_resolution_vote", "agr_season", "agr_season_task", "rack_mount", "cpe_install", "eol_plan", "htl_room", "htl_damage", "htl_stock_entry", "compliance_certificate", "hse_round", "hse_action", "rtl_outlet", "rtl_volume", "rnt_return", "rnt_return_line", "rnt_charge", "donor", "donor_grant", "donor_grant_asset", "donor_approval", "donor_approval_asset", "project_handover", "project_handover_item", "edu_term", "edu_pupil", "edu_loan", "edu_charge", "biz_request", "biz_request_issue", "biz_policy", "biz_policy_asset", "biz_claim", "biz_clearance", "biz_clearance_item", "con_project", "con_allocation", "con_hire", "con_plant_log", "con_statutory", "subscription", "subscription_item", "invoice", "invoice_line", "credit_note", "coupon_redemption", "usage_snapshot", "payment", "paystack_customer", "paystack_authorization", "api_key", "api_key_usage", "api_key_request", "label_template",
-            "webhook_endpoint", "webhook_outbox", "webhook_delivery", "webhook_attempt", "developer_share_link");
+            "webhook_endpoint", "webhook_outbox", "webhook_delivery", "webhook_attempt", "developer_share_link",
+            "legal_acceptance", "data_request");
 
     /** Transfers between organisations: no organisation_id; each side sees its own (V41, V44), a third sees nothing. */
     private static final List<String> TRANSFER_TABLES = List.of("org_transfer", "org_transfer_item", "org_transfer_file",
@@ -173,6 +174,12 @@ class RowLevelSecurityTest {
                 s.execute("INSERT INTO inventory_snapshot (id, organisation_id, run_id, asset_id, branch_id, status, sector_code, category_id) "
                         + "VALUES ('" + UUID.randomUUID() + "', '" + b[1] + "', '" + run + "', '" + asset + "', '" + b[0] + "', 'IN_USE', "
                         + "'EDUCATION', '" + category + "')");
+                // a request about personal data, and the owner's acceptance of the terms for the organisation
+                s.execute("INSERT INTO data_request (id, organisation_id, requester_name, requester_contact, type, details, received_at, due_at) "
+                        + "VALUES ('" + UUID.randomUUID() + "', '" + b[1] + "', 'Ama', 'ama@example.com', 'ACCESS', 'A copy', now(), now() + interval '40 days')");
+                s.execute("INSERT INTO legal_acceptance (id, user_id, organisation_id, type, version, ip, channel) SELECT '" + UUID.randomUUID()
+                        + "', user_id, organisation_id, 'TERMS', '0.1-draft', '127.0.0.1', 'WEB' FROM membership WHERE organisation_id = '"
+                        + b[1] + "' LIMIT 1");
                 // a finished data export
                 s.execute("INSERT INTO data_export (id, organisation_id, status, storage_key) VALUES ('" + UUID.randomUUID() + "', '"
                         + b[1] + "', 'DONE', 'org/" + b[1] + "/exports/x.zip')");

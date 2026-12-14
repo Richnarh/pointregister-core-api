@@ -9,6 +9,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -110,8 +111,40 @@ public final class ApiClient {
         return send(method, path, token, body, refreshCookie, null);
     }
 
+    /** The routes that create an account or a membership: they need the legal documents accepted (Act 843). */
+    private static final java.util.Set<String> AGREEING = java.util.Set.of("/auth/signup", "/auth/google", "/auth/apple", "/invitations/accept");
+    private volatile List<Map<String, String>> currentLegal;
+
+    /**
+     * The body with {@code acceptedLegal} set to the current versions when a sign-up or invitation body leaves it out,
+     * as the sign-up page does when the boxes are ticked. A body that names it (a test of refusals) is sent as it is.
+     */
+    @SuppressWarnings("unchecked")
+    private Object withAgreement(String method, String path, Object body) {
+        if (!"POST".equals(method) || !(body instanceof Map<?, ?> map) || map.containsKey("acceptedLegal")) return body;
+        String bare = path.contains("?") ? path.substring(0, path.indexOf('?')) : path;
+        if (!AGREEING.contains(bare)) return body;
+        Map<String, Object> copy = new java.util.LinkedHashMap<>((Map<String, Object>) map);
+        copy.put("acceptedLegal", currentLegal());
+        return copy;
+    }
+
+    /** {type, version} of each legal document in force. */
+    public List<Map<String, String>> currentLegal() {
+        List<Map<String, String>> c = currentLegal;
+        if (c != null) return c;
+        List<Map<String, String>> out = new java.util.ArrayList<>();
+        for (String type : List.of("terms", "privacy", "dpa")) {
+            Response r = send("GET", "/legal/" + type, null, null, null, null);
+            if (r.status() == 200) out.add(Map.of("type", type, "version", r.data().path("version").asString()));
+        }
+        currentLegal = List.copyOf(out);
+        return currentLegal;
+    }
+
     /** {@code cookies}: more cookies to send, as a Cookie header value ("name=value; name2=value2"). */
     public Response send(String method, String path, String token, Object body, String refreshCookie, String cookies) {
+        body = withAgreement(method, path, body);
         try {
             HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + path))
                     .header("Content-Type", "application/json")

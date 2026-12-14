@@ -184,6 +184,20 @@ public class Mailer {
                 .send());
     }
 
+    /**
+     * A plain notice (a data export ready, a privacy request received, a security incident notice). {@code path}, when
+     * set, is the web page to open; {@code fullName} may be null.
+     */
+    public void sendNotice(String to, String fullName, String subject, String text, String path) {
+        String name = fullName == null || fullName.isBlank() ? "there" : fullName;
+        String body = "Hello " + name + ",\n\n" + text + (path == null ? "" : "\n\nOpen it: " + appUrl + path);
+        afterCommit(() -> emailService.builder()
+                .to(to)
+                .subject(subject)
+                .textContent(body)
+                .send());
+    }
+
     /** Sends on a small background pool: no request waits for the mail server. */
     private static final java.util.concurrent.ExecutorService SENDER = java.util.concurrent.Executors.newFixedThreadPool(2, r -> {
         Thread t = new Thread(r, "mail-sender");

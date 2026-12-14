@@ -16,12 +16,19 @@ public final class AuthRecords {
     private AuthRecords() {
     }
 
+    /**
+     * {@code acceptedLegal}: the terms, privacy policy and data processing agreement agreed to, each {@code {type, version}}
+     * as {@code GET /legal/{type}} shows it (400 {@code TERMS_NOT_ACCEPTED}, 409 {@code TERMS_VERSION_STALE});
+     * {@code marketingConsent}: the separate, unticked "send me product news and tips" box.
+     */
     public record SignupRequest(
             @NotBlank @Size(min = 2, max = 160) String organisationName,
             @NotBlank @Size(max = 4) String regionCode,
             @NotBlank @Email @Size(max = 254) String email,
             @NotBlank @Size(max = 128) String password,
-            @Size(max = 160) String fullName) {
+            @Size(max = 160) String fullName,
+            @Size(max = 10) List<com.pointregister.privacy.application.LegalRules.Given> acceptedLegal,
+            Boolean marketingConsent) {
     }
 
     public record LoginRequest(@NotBlank @Email String email, @NotBlank String password) {
@@ -139,11 +146,14 @@ public final class AuthRecords {
      * first sign-in, so the app passes it as {@code fullName}.
      */
     /** {@code nonce}: the one from {@code POST /auth/oauth/nonce} that was passed to Google or Apple. */
+    /** A new person also sends {@code acceptedLegal} and {@code marketingConsent}, as at sign-up. */
     public record OAuthRequest(@NotBlank @Size(max = 8192) String idToken,
                                @Size(min = 2, max = 160) String organisationName,
                                @Size(max = 4) String regionCode,
                                @Size(max = 160) String fullName,
-                               @Size(max = 128) String nonce) {
+                               @Size(max = 128) String nonce,
+                               @Size(max = 10) List<com.pointregister.privacy.application.LegalRules.Given> acceptedLegal,
+                               Boolean marketingConsent) {
     }
 
     /** Confirm linking with the current password, or the code emailed when linking was asked for. */

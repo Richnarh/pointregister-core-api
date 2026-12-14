@@ -58,12 +58,18 @@ public final class AccessRecords {
      * the invitation. With a password, a new person sets theirs (and their name); someone who already has an account
      * confirms it with their current password.
      */
+    /**
+     * {@code acceptedLegal}: the terms and privacy policy agreed to, {@code {type, version}} each (needed unless the person
+     * accepted the current versions already); {@code marketingConsent}: the unticked product-news box.
+     */
     public record AcceptInvitationRequest(@NotBlank @Size(max = 200) String token,
                                           @Size(max = 128) String password,
                                           com.pointregister.identity.domain.UserIdentity.Provider provider,
                                           @Size(max = 8192) String idToken,
                                           @Size(max = 160) String fullName,
-                                          @Size(max = 128) String nonce) {
+                                          @Size(max = 128) String nonce,
+                                          @Size(max = 10) java.util.List<com.pointregister.privacy.application.LegalRules.Given> acceptedLegal,
+                                          Boolean marketingConsent) {
     }
 
     // ---- members

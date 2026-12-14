@@ -478,6 +478,13 @@ Each key has 30 days of hourly usage and about ten logged requests a day. Most a
 The keys themselves are random and never shown. To call the API, create a key in the app and send it as
 `Authorization: Bearer pr_live_...`.
 
+### Privacy (Act 843)
+
+- Every Ridgeview member has accepted the terms and privacy policy in force (the owner also the terms and DPA for the
+  organisation); two members agreed to product news.
+- Four requests about personal data under **Settings → Data requests**: an access request due in 5 days, a correction
+  in progress, an objection 2 days overdue (on the platform console's overdue list) and a deletion done last month.
+
 ### Load-test organisations
 
 `DEMO_LOAD_ORGS` organisations (3 by default) named after made-up Ghanaian businesses with "(Load test)", each with

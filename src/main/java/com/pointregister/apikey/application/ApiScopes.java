@@ -69,6 +69,8 @@ public final class ApiScopes {
             "setup", "platform", "saved-views", "storage", "public", "webhooks", "developer", "internal", "actuator",
             // a whole-organisation export and the global search cross every area: never for a key
             "exports", "search",
+            // the legal pages are public; personal data requests are never a key's work
+            "legal", "data-requests",
             "v3", "swagger-ui", "swagger-ui.html");
 
     private static void area(String code, String... segments) {

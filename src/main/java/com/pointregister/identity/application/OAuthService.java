@@ -52,7 +52,11 @@ public class OAuthService {
     private final JwtService jwt;
     private final Mailer mailer;
 
-    public OAuthService(CrudService cs, IdTokenVerifier verifier, AuthService auth, JwtService jwt, Mailer mailer) {
+    private final com.pointregister.privacy.application.LegalAcceptances legal;
+
+    public OAuthService(CrudService cs, IdTokenVerifier verifier, AuthService auth, JwtService jwt, Mailer mailer,
+                        com.pointregister.privacy.application.LegalAcceptances legal) {
+        this.legal = legal;
         this.cs = cs;
         this.verifier = verifier;
         this.auth = auth;
@@ -86,9 +90,11 @@ public class OAuthService {
                     JavaUtils.trimToNull(request.fullName()) != null ? request.fullName().trim() : id.name(), null);
         }
         String region = auth.checkRegion(request.regionCode());
+        var accepted = legal.check(request.acceptedLegal(), com.pointregister.privacy.application.LegalRules.AT_SIGNUP);
         verifier.useNonce(request.nonce(), binding);
         AppUser user = createUser(id, request.fullName());
         Membership owner = auth.startOrganisation(user, request.organisationName(), region);
+        auth.recordAgreement(user, owner, accepted, request.marketingConsent());
         return signedIn(auth.signInTo(user, owner, amr, http));
     }
 

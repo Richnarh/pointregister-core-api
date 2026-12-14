@@ -49,7 +49,7 @@ public class IdempotencyFilter extends OncePerRequestFilter {
             "/locations", "/assets", "/imports",
             "/media", "/saved-views", "/label-templates", "/evidence-rules", "/approval-rules", "/asset-exits", "/movements", "/third-parties", "/stocktakes",
             "/org-transfers", "/maintenance-plans", "/work-orders", "/fault-requests", "/stores", "/parts", "/part-movements", "/service-contracts", "/organisation/reminder-rules", "/disposals", "/store-counts", "/map/features", "/inspection-templates", "/inspections", "/bookings", "/sites", "/biological-groups",
-            "/exports", "/devices");
+            "/exports", "/devices", "/data-requests", "/me/data-requests");
 
     /** Creates under a record (a group's movements, counts and valuations; a site's placements and audits). */
     static final java.util.List<java.util.regex.Pattern> CREATE_PATTERNS = java.util.List.of(

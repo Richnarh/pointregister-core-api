@@ -60,9 +60,15 @@ public class InvitationService {
     private final AuthService auth;
     private final OAuthService oauth;
     private final MemberService members;
+    private final com.pointregister.privacy.application.LegalAcceptances legal;
+    private final com.pointregister.privacy.application.PrivacySettings privacy;
 
     public InvitationService(CrudService cs, MembershipRules rules, AccessService access, PermissionCatalog permissions,
-                             AuditService audit, Mailer mailer, AuthService auth, OAuthService oauth, MemberService members) {
+                             AuditService audit, Mailer mailer, AuthService auth, OAuthService oauth, MemberService members,
+                             com.pointregister.privacy.application.LegalAcceptances legal,
+                             com.pointregister.privacy.application.PrivacySettings privacy) {
+        this.legal = legal;
+        this.privacy = privacy;
         this.members = members;
         this.cs = cs;
         this.rules = rules;
@@ -256,6 +262,7 @@ public class InvitationService {
                     + "or sign in with that provider first to link it.", "LINK_REQUIRED");
         }
         Membership membership = null;
+        java.util.Map<com.pointregister.privacy.application.LegalRules.DocType, String> accepted = null;
         if (user != null) {
             TenantSession.bind(cs.getEm(), organisation.getId(), user.getId());
             membership = Membership.query(cs.getEm())
@@ -265,12 +272,15 @@ public class InvitationService {
             if (membership != null && membership.getStatus() != Membership.Status.REMOVED) {
                 throw new ApiError(HttpStatus.CONFLICT, "You are already a member of this organisation. Sign in instead.", "ALREADY_MEMBER");
             }
+            // checked before anything is written (the transaction keeps what is written on an ApiError)
+            accepted = agreement(user, request);
             if (identity == null) {
                 auth.confirmPassword(user, request.password());
                 // the invitation reached this address: it is the person's
                 auth.markEmailVerified(user);
             }
         }
+        if (accepted == null) accepted = agreement(null, request);
         String fullName = request.fullName() != null ? request.fullName() : invitation.getFullName();
         if (identity != null) {
             // every check has passed: the token's nonce is used up now, so a retry after an error can send it again
@@ -319,6 +329,9 @@ public class InvitationService {
         invitation.setAcceptedAt(AppTime.now());
         cs.save(invitation);
         cs.flush();
+        legal.recordForPerson(user.getId(), organisation.getId(), accepted);
+        privacy.recordAtSignup(user.getId(), Boolean.TRUE.equals(request.marketingConsent()),
+                com.pointregister.privacy.domain.PrivacySetting.Source.INVITATION, organisation.getId());
         String method = identity == null ? "pwd" : identity.provider().name().toLowerCase(Locale.ROOT);
         audit.record(organisation.getId(), user.getId(), "INVITATION_ACCEPTED", "membership", membership.getId(),
                 Map.of("invitationId", invitation.getId().toString(), "role", membership.getRoleCode(), "method", method));
@@ -435,5 +448,17 @@ public class InvitationService {
                 branches.get(i.getHomeBranchId()), i.getBranchScope().name(),
                 Arrays.stream(i.getBranchIds()).map(branches::get).filter(Objects::nonNull).toList(),
                 i.getSectorScope().name(), Arrays.stream(i.getSectorCodes()).sorted().toList(), i.state(now), i.getExpiresAt(), i.getCreatedAt(), i.getCreatedBy());
+    }
+
+    /**
+     * The terms and privacy policy the person agrees to by joining: asked of anyone who has not accepted the current
+     * versions yet (400 {@code TERMS_NOT_ACCEPTED}, 409 {@code TERMS_VERSION_STALE}). {@code user}: an existing account,
+     * bound in this transaction.
+     */
+    private java.util.Map<com.pointregister.privacy.application.LegalRules.DocType, String> agreement(
+            com.pointregister.identity.domain.AppUser user, com.pointregister.access.api.AccessRecords.AcceptInvitationRequest request) {
+        boolean agreedBefore = user != null && legal.hasAccepted(user.getId(), com.pointregister.privacy.application.LegalRules.AT_JOINING);
+        if (agreedBefore && (request.acceptedLegal() == null || request.acceptedLegal().isEmpty())) return java.util.Map.of();
+        return legal.check(request.acceptedLegal(), com.pointregister.privacy.application.LegalRules.AT_JOINING);
     }
 }

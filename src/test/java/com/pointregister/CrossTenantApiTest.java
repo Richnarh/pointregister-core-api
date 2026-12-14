@@ -273,6 +273,10 @@ class CrossTenantApiTest {
         idsOfB.put("developer/id", api.post("/developer/share-links", tokenB, Map.of("label", "Bravo contractor"))
                 .data().path("link").path("id").asString());
         idsOfB.put("developer/token", "no-such-token");
+        // a request about personal data logged by B, and a copy of B's Owner's own data (theirs alone, whatever the organisation)
+        idsOfB.put("data-requests/id", api.post("/data-requests", tokenB, Map.of("requesterName", "Ama Mensah",
+                "requesterContact", "ama@example.com", "type", "ACCESS", "details", "A copy of my records")).data().path("id").asString());
+        idsOfB.put("me/id", api.post("/me/data-export", tokenB, Map.of()).data().path("id").asString());
         assertThat(secret).isNotBlank();
     }
 
@@ -291,7 +295,9 @@ class CrossTenantApiTest {
             // the sector catalogue is global and public: its {code} is the same for every organisation
             // (SectorCatalogueTest covers the organisation's own sectors, categories and fields)
             // a report's {type} is a name (register, by-branch ...), not an id: each organisation gets its own report
+            // the legal documents are global and public: {type} and {version} are the same for everyone
             if (!template.contains("{") || template.startsWith("/platform/") || template.startsWith("/setup/steps/")
+                    || template.startsWith("/legal/")
                     || template.startsWith("/sectors/") || template.equals("/reports/{type}")) continue;
             for (Map.Entry<String, JsonNode> op : path.getValue().properties()) {
                 String method = op.getKey().toUpperCase(Locale.ROOT);

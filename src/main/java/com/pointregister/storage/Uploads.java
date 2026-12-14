@@ -24,7 +24,8 @@ import java.util.UUID;
 @Service
 public class Uploads {
     static final Duration UPLOAD_TTL = Duration.ofMinutes(10);
-    static final Duration DOWNLOAD_TTL = Duration.ofMinutes(5);
+    /** How long a download link works. */
+    public static final Duration DOWNLOAD_TTL = Duration.ofMinutes(5);
 
     /** Where uploads land before they are confirmed: the only keys an upload link can write. */
     static final String INCOMING = "incoming/";

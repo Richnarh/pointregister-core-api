@@ -72,6 +72,9 @@ system:
   company-name: ${COMPANY_NAME:Point Register}
 
 pointregister:
+  # Act 843: where people's requests about their account data are copied (blank: only the platform console lists them)
+  privacy:
+    inbox: ${PRIVACY_INBOX:}
   # Paystack (Phase 10 payments): test keys outside production, never in the repository. A blank secret key turns
   # online payments off (checkout answers 503 PAYMENTS_UNAVAILABLE; renewals wait for a bank transfer).
   paystack:
@@ -217,6 +220,8 @@ public:
       - /public/faults/*/photos
       - /public/tenant/*
       - /public/tenant/*/faults
+      # the legal documents (terms, privacy, cookies, dpa) and their PDFs
+      - /legal/**
       # providers' delivery reports (the HMAC signature is the permission)
       - /webhooks/sms/*
       - /webhooks/email/*

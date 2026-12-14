@@ -67,6 +67,18 @@ public class AppUser extends BaseModel {
     @Column(name = "sessions_revoked_at")
     private OffsetDateTime sessionsRevokedAt;
 
+    /** When the person erased their account: the row stays (history points at it), de-identified. */
+    @Column(name = "erased_at")
+    private OffsetDateTime erasedAt;
+
+    public OffsetDateTime getErasedAt() {
+        return erasedAt;
+    }
+
+    public void setErasedAt(OffsetDateTime erasedAt) {
+        this.erasedAt = erasedAt;
+    }
+
     public OffsetDateTime getSessionsRevokedAt() {
         return sessionsRevokedAt;
     }
