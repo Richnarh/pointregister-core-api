@@ -16,8 +16,9 @@ import java.time.Duration;
 import java.util.List;
 
 /**
- * The public legal pages (no sign-in): terms, privacy, cookies and dpa. Every version stays readable; the current one
- * is the newest in effect. Cached 10 minutes.
+ * The public legal page (no sign-in): the Terms of Service, which summarise privacy, cookies and the processing of
+ * customer data. Every version stays readable; the current one is the newest in effect. The withdrawn privacy, cookies
+ * and dpa answer 404. Cached 10 minutes.
  */
 @RestController
 @NullMarked
@@ -33,7 +34,7 @@ public class LegalController {
     }
 
     @GetMapping("/{type}")
-    @Operation(summary = "The version in force of terms, privacy, cookies or dpa (markdown)")
+    @Operation(summary = "The version of the terms in force (markdown); privacy, cookies and dpa are withdrawn (404)")
     public ResponseEntity<ApiResponse<LegalDocuments.DocumentView>> current(@PathVariable String type) {
         return ResponseEntity.ok().cacheControl(CACHE).body(ApiResponse.success("Document retrieved", HttpStatus.OK, documents.current(type)));
     }

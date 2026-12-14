@@ -134,7 +134,7 @@ public final class ApiClient {
         List<Map<String, String>> c = currentLegal;
         if (c != null) return c;
         List<Map<String, String>> out = new java.util.ArrayList<>();
-        for (String type : List.of("terms", "privacy", "dpa")) {
+        for (String type : List.of("terms")) {
             Response r = send("GET", "/legal/" + type, null, null, null, null);
             if (r.status() == 200) out.add(Map.of("type", type, "version", r.data().path("version").asString()));
         }

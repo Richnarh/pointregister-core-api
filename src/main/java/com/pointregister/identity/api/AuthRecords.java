@@ -17,8 +17,8 @@ public final class AuthRecords {
     }
 
     /**
-     * {@code acceptedLegal}: the terms, privacy policy and data processing agreement agreed to, each {@code {type, version}}
-     * as {@code GET /legal/{type}} shows it (400 {@code TERMS_NOT_ACCEPTED}, 409 {@code TERMS_VERSION_STALE});
+     * {@code acceptedLegal}: the terms agreed to, {@code [{type: "terms", version}]} as {@code GET /legal/terms} shows it
+     * (other types are ignored) (400 {@code TERMS_NOT_ACCEPTED}, 409 {@code TERMS_VERSION_STALE});
      * {@code marketingConsent}: the separate, unticked "send me product news and tips" box.
      */
     public record SignupRequest(

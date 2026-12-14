@@ -84,7 +84,7 @@ public class LegalDocuments {
 
     /** {@code GET /legal/{type}}: the version in effect today. 404 {@code LEGAL_DOCUMENT_NOT_FOUND}. */
     public DocumentView current(String type) {
-        DocType t = DocType.parse(type);
+        DocType t = DocType.parseInUse(type);
         Doc doc = LegalRules.current(published(), t, AppTime.today())
                 .orElseThrow(() -> new ApiError(HttpStatus.NOT_FOUND, "Document not found", "LEGAL_DOCUMENT_NOT_FOUND"));
         return load(t, doc.version());
@@ -92,7 +92,7 @@ public class LegalDocuments {
 
     /** {@code GET /legal/{type}/versions}: every published version, newest first, the current one flagged. */
     public List<VersionRef> versions(String type) {
-        DocType t = DocType.parse(type);
+        DocType t = DocType.parseInUse(type);
         List<Doc> docs = published();
         String current = LegalRules.current(docs, t, AppTime.today()).map(Doc::version).orElse(null);
         return docs.stream().filter(d -> d.type() == t).sorted(LegalRules.NEWEST_FIRST)
@@ -103,7 +103,7 @@ public class LegalDocuments {
 
     /** {@code GET /legal/{type}/versions/{version}}: a published version (announced ones too). 404 otherwise. */
     public DocumentView version(String type, String version) {
-        return load(DocType.parse(type), version);
+        return load(DocType.parseInUse(type), version);
     }
 
     /** {@code GET /legal/{type}/versions/{version}/pdf}: the version as a PDF, from the same text. 404 otherwise. */

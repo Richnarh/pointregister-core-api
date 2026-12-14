@@ -31,7 +31,7 @@ import java.util.UUID;
  * each organisation they belonged to, their name now reads "Former member" with a short internal id, and their email
  * in the records' created-by and updated-by becomes {@code former-member:<id>}. Their membership there is removed.
  * <p>
- * Kept, for the reasons the Privacy Policy gives: each organisation's audit log (it is the organisation's record), the
+ * Kept, for the reasons the terms give: each organisation's audit log (it is the organisation's record), the
  * acceptances of the legal documents (6 years), requests about their data (3 years after closing), and billing records.
  * An owner hands ownership over first (409 {@code OWNER_MUST_HAND_OVER}): an organisation always has an owner.
  */

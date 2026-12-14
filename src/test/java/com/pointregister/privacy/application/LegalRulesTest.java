@@ -47,10 +47,20 @@ class LegalRulesTest {
     }
 
     @Test
-    void anOwnerOwesTheTermsAndTheDpaForTheOrganisation() {
+    void anOwnerOwesTheTermsForTheOrganisationAndNeverTheDpaOnItsOwn() {
+        // a withdrawn type's version marked "requires acceptance" is never asked for
         var needs = LegalRules.outstanding(published, TODAY, List.of(), List.of(), true);
         assertThat(needs).extracting(n -> n.doc().type(), LegalRules.Need::forOrganisation).containsExactly(
-                org.assertj.core.groups.Tuple.tuple(DocType.TERMS, true), org.assertj.core.groups.Tuple.tuple(DocType.DPA, true));
+                org.assertj.core.groups.Tuple.tuple(DocType.TERMS, true));
+    }
+
+    @Test
+    void ownersHearOfEveryComingVersion() {
+        var dpaChange = doc(DocType.DPA, "2027-05-01", LocalDate.of(2027, 5, 1), false);
+        var withDpa = new java.util.ArrayList<>(published);
+        withDpa.add(dpaChange);
+        assertThat(LegalRules.coming(withDpa, TODAY)).containsExactly(nextTerms, dpaChange);
+        assertThat(LegalRules.upcoming(withDpa, TODAY)).containsExactly(nextTerms);
     }
 
     @Test
@@ -60,35 +70,49 @@ class LegalRulesTest {
         var old = List.of(new Accepted(DocType.TERMS, "0.1-draft", null));
         assertThat(LegalRules.outstanding(published, TODAY, old, List.of(), false)).hasSize(1);
         var forOrg = List.of(new Accepted(DocType.TERMS, "2027-02-01", ORG), new Accepted(DocType.DPA, "2027-02-01", ORG));
-        assertThat(LegalRules.outstanding(published, TODAY, List.of(), forOrg, true)).extracting(n -> n.doc().type())
-                .containsExactly(DocType.TERMS);
+        // another owner accepted for the organisation: this owner still owes the terms for themselves
+        assertThat(LegalRules.outstanding(published, TODAY, List.of(), forOrg, true)).extracting(n -> n.doc().type(), LegalRules.Need::forOrganisation)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(DocType.TERMS, false));
     }
 
     @Test
     void signUpMustSendEachCurrentVersion() {
-        var all = List.of(new Given("terms", "2027-02-01"), new Given("privacy", "2027-01-10"), new Given("dpa", "2027-02-01"));
-        assertThat(LegalRules.checkGiven(published, TODAY, all, LegalRules.AT_SIGNUP)).containsOnlyKeys(DocType.TERMS, DocType.PRIVACY, DocType.DPA);
+        var all = List.of(new Given("terms", "2027-02-01"), new Given("privacy", "2027-01-10"));
+        // only the terms are asked for: a client still sending the withdrawn privacy policy or dpa has them ignored
+        assertThat(LegalRules.checkGiven(published, TODAY, all, LegalRules.AT_SIGNUP)).containsOnlyKeys(DocType.TERMS);
+        var withDpa = List.of(new Given("terms", "2027-02-01"), new Given("privacy", "2027-01-10"), new Given("dpa", "2027-02-01"));
+        assertThat(LegalRules.checkGiven(published, TODAY, withDpa, LegalRules.AT_SIGNUP)).containsOnlyKeys(DocType.TERMS);
 
-        assertThatThrownBy(() -> LegalRules.checkGiven(published, TODAY, all.subList(0, 2), LegalRules.AT_SIGNUP))
+        assertThatThrownBy(() -> LegalRules.checkGiven(published, TODAY, all.subList(1, 2), LegalRules.AT_SIGNUP))
                 .isInstanceOfSatisfying(ApiError.class, e -> assertThat(e.getDetails()).isEqualTo("TERMS_NOT_ACCEPTED"));
         assertThatThrownBy(() -> LegalRules.checkGiven(published, TODAY, null, LegalRules.AT_SIGNUP))
                 .isInstanceOfSatisfying(ApiError.class, e -> assertThat(e.getDetails()).isEqualTo("TERMS_NOT_ACCEPTED"));
-        var stale = List.of(new Given("terms", "0.1-draft"), new Given("privacy", "2027-01-10"), new Given("dpa", "2027-02-01"));
+        var stale = List.of(new Given("terms", "0.1-draft"), new Given("privacy", "2027-01-10"));
         assertThatThrownBy(() -> LegalRules.checkGiven(published, TODAY, stale, LegalRules.AT_SIGNUP))
                 .isInstanceOfSatisfying(ApiError.class, e -> assertThat(e.getDetails()).isEqualTo("TERMS_VERSION_STALE"));
-        var unknown = List.of(new Given("terms", "1999-01-01"), new Given("privacy", "2027-01-10"), new Given("dpa", "2027-02-01"));
+        var unknown = List.of(new Given("terms", "1999-01-01"), new Given("privacy", "2027-01-10"));
         assertThatThrownBy(() -> LegalRules.checkGiven(published, TODAY, unknown, LegalRules.AT_SIGNUP))
                 .isInstanceOfSatisfying(ApiError.class, e -> assertThat(e.getDetails()).isEqualTo("TERMS_VERSION_STALE"));
     }
 
     @Test
-    void joiningAsksOnlyForThePersonalDocuments() {
+    void joiningAsksOnlyForTheTerms() {
         var given = List.of(new Given("TERMS", "2027-02-01"), new Given("privacy", "2027-01-10"));
-        assertThat(LegalRules.checkGiven(published, TODAY, given, LegalRules.AT_JOINING)).containsOnlyKeys(DocType.TERMS, DocType.PRIVACY);
-        assertThat(LegalRules.hasAccepted(published, TODAY, List.of(new Accepted(DocType.TERMS, "2027-02-01", null),
-                new Accepted(DocType.PRIVACY, "2027-01-10", null)), LegalRules.AT_JOINING)).isTrue();
+        assertThat(LegalRules.checkGiven(published, TODAY, given, LegalRules.AT_JOINING)).containsOnlyKeys(DocType.TERMS);
         assertThat(LegalRules.hasAccepted(published, TODAY, List.of(new Accepted(DocType.TERMS, "2027-02-01", null)),
+                LegalRules.AT_JOINING)).isTrue();
+        assertThat(LegalRules.hasAccepted(published, TODAY, List.of(new Accepted(DocType.PRIVACY, "2027-01-10", null)),
                 LegalRules.AT_JOINING)).isFalse();
+    }
+
+    @Test
+    void onlyTheTermsAreStillInUse() {
+        assertThat(DocType.parseInUse("terms")).isEqualTo(DocType.TERMS);
+        for (String withdrawn : List.of("privacy", "cookies", "dpa")) {
+            assertThat(DocType.parse(withdrawn).inUse()).isFalse();
+            assertThatThrownBy(() -> DocType.parseInUse(withdrawn))
+                    .isInstanceOfSatisfying(ApiError.class, e -> assertThat(e.getDetails()).isEqualTo("LEGAL_DOCUMENT_NOT_FOUND"));
+        }
     }
 
     @Test

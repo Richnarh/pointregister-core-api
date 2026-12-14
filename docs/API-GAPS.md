@@ -17,13 +17,22 @@ Spec: https://claude.ai/artifact/8jFEAzJSigMR9hRei2A8zf
   the organisation being closed with the account. The person shows as "Former member XXXXXXXX" (the last 8 hex digits
   of their id); in records' created-by and updated-by their email becomes `former-member:XXXXXXXX`. The organisation's
   audit log keeps the email (it is the organisation's record of who did what).
-- **Acceptance at an invitation** asks for the terms and the privacy policy only, and not again when the person has
-  already accepted the current versions. The DPA is accepted by owners for the organisation, at sign-up or through
-  `/me/legal/accept {onBehalfOfOrganisation: true}`.
+- **One legal document: the Terms of Service** (a decision of 2026-12-14). The spec's privacy policy, cookie notice and
+  data processing agreement are withdrawn; section 4 of the terms summarises each (how customer data is processed,
+  personal data about the account holder, cookies). V99 adds the terms 0.2-draft with that section. The 0.1-draft rows
+  of the other three stay on record (published versions never change) but `/legal/privacy`, `/legal/cookies` and
+  `/legal/dpa` answer 404, and the console drafts and publishes the terms only (404 for the others).
+  - Sign-up, Google/Apple sign-up and invitations ask for `acceptedLegal: [{type: "terms", version}]` only (other
+    types sent are ignored); `/me/legal/accept` takes the terms only (400 `LEGAL_DOCUMENT_INVALID` for the others).
+  - Every person accepts the terms for themselves; an owner also for the organisation.
+  - Legal to confirm that the summary is enough for Act 843 (s.27, informing people; s.30, the written processing
+    contract with each customer): the full texts were the spec's way of meeting them.
+- **Acceptance at an invitation** asks for the terms, and not again when the person has already accepted the current
+  version.
 - **The 451 gate** leaves open `/me/legal` and `/me/legal/accept` and every public route (sign-out, the legal pages).
   `GET /me` is gated too: the web app reads what to accept from the 451 body's `data.required`. Support sessions are
   never gated (no person to accept).
-- **The drafts.** V98 publishes the four documents as `0.1-draft`, effective 2026-12-14, `requiresAcceptance` false, so
+- **The drafts.** V98 published the four documents as `0.1-draft` (V99: the terms only, 0.2-draft), effective 2026-12-14, `requiresAcceptance` false, so
   sign-up asks for them but nobody is locked out. Publishing a reviewed version with `requiresAcceptance` gates everyone
   from its effective date (at least 30 days later).
 - **What erasure keeps.** The asset history (`asset_event`: its `created_by` and `actor_email`, append-only since V22),
@@ -46,7 +55,6 @@ Spec: https://claude.ai/artifact/8jFEAzJSigMR9hRei2A8zf
     within 35 days (there is no organisation deletion yet);
   - deleting unconfirmed sign-ups after 30 days;
   - invoices kept 6 years (billing keeps them; nothing deletes them yet); support tickets (none in the API);
-  - the signed DPA as a PDF under Settings (the public DPA has a PDF; the owner's acceptance is on record);
   - product-news emails and their unsubscribe link: consent is recorded (`PrivacySettings.marketingRecipients`
     is ready), but nothing sends product news yet.
 - **The data export** lists the assets held in the organisation the person is signed in to only; their organisations,

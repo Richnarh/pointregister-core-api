@@ -31,7 +31,7 @@ import java.util.function.Supplier;
  * <ul>
  *   <li>Data requests: those who handle them are told 7 and 2 days before one is due, and once it is overdue; closed
  *   ones are deleted 3 years after closing. The privacy mailbox gets the same reminders for account requests.</li>
- *   <li>Retention (the Privacy Policy's schedule): sessions and their addresses after 12 months; data exports when they
+ *   <li>Retention (the schedule the terms summarise): sessions and their addresses after 12 months; data exports when they
  *   expire (7 days); acceptances of an erased account 6 years after it was erased.</li>
  *   <li>A coming change to the terms or the data processing agreement that must be accepted: every organisation's owners
  *   are told once, when it is announced (at least 30 days ahead).</li>
@@ -183,11 +183,11 @@ class PrivacyJobs {
         }
     }
 
-    // ---- coming changes to the terms and the dpa
+    // ---- coming changes to the terms
 
     private void legalNotices(LocalDate today) {
-        List<Doc> coming = LegalRules.upcoming(documents.published(), today).stream()
-                .filter(d -> LegalRules.ORGANISATION.contains(d.type())).toList();
+        List<Doc> coming = LegalRules.coming(documents.published(), today).stream()
+                .filter(d -> LegalRules.ANNOUNCED.contains(d.type())).toList();
         if (coming.isEmpty()) return;
         List<UUID> orgs = system(() -> cs.sql("SELECT legal_notice_orgs()").list(r -> (UUID) r.get(0)));
         for (UUID org : orgs == null ? List.<UUID>of() : orgs) {
@@ -201,7 +201,9 @@ class PrivacyJobs {
                         String title = "The " + d.type().title() + " change on " + d.effectiveAt();
                         String body = "A new version of the " + d.type().title() + " takes effect on " + d.effectiveAt()
                                 + (d.summary() == null || d.summary().isBlank() ? "." : ". What changes: " + d.summary())
-                                + " As an owner you accept it for the organisation; until then, from that date, the app asks you to.";
+                                + (d.requiresAcceptance()
+                                ? " As an owner you accept it for the organisation; until then, from that date, the app asks you to."
+                                : " Nothing to do: using Point Register after that date accepts it.");
                         notices.publish(NotificationService.Event.of("LEGAL_DOCUMENT_CHANGING", org, owners, title, body)
                                 .about("legal_document", null, "/legal/" + d.type().slug() + "?version=" + d.version())
                                 .once("LEGAL_DOCUMENT_CHANGING:" + d.type() + ":" + d.version()));

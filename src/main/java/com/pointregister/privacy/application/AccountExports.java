@@ -198,7 +198,7 @@ public class AccountExports {
                 account.json            your account details and privacy settings
                 organisations.csv       the organisations you belong to, or belonged to, and your role
                 sessions.csv            your sign-ins: when, from which address and browser
-                legal-acceptances.csv   the terms, privacy policy and agreements you accepted
+                legal-acceptances.csv   the versions of the terms (and earlier legal documents) you accepted
                 privacy-requests.json   the privacy requests you made
                 assets-held.csv         the assets you hold or have held in the organisation you asked from
 

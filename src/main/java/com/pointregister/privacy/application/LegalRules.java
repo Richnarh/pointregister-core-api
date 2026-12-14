@@ -24,14 +24,18 @@ import java.util.UUID;
  *   <li>The <b>current</b> version of a type is the newest published one in effect (effective date today or earlier).</li>
  *   <li>The <b>required</b> version is the newest in effect that needs acceptance (a material change). Accepting it, or
  *   any version that takes effect after it, satisfies it.</li>
- *   <li>Every person accepts the terms and the privacy policy for themselves; an owner also accepts the terms and the
- *   data processing agreement for the organisation (which counts for their own terms too).</li>
+ *   <li>Every person accepts the terms for themselves; an owner also accepts them for the organisation (which counts
+ *   for their own too). The terms summarise privacy, cookies and the processing of customer data.</li>
  * </ul>
  */
 public final class LegalRules {
     private LegalRules() {
     }
 
+    /**
+     * The legal document types. Only the terms are in use (a decision of 2026-12-14): they summarise privacy, cookies and
+     * the processing of customer data. The others were withdrawn; their versions and acceptances stay on record.
+     */
     public enum DocType {
         TERMS("Terms of Service"), PRIVACY("Privacy Policy"), COOKIES("Cookie Notice"), DPA("Data Processing Agreement");
 
@@ -57,14 +61,30 @@ public final class LegalRules {
             }
             throw new ApiError(HttpStatus.NOT_FOUND, "Document not found", "LEGAL_DOCUMENT_NOT_FOUND");
         }
+
+        /** Whether the type is still served, accepted and drafted (the terms). */
+        public boolean inUse() {
+            return this == TERMS;
+        }
+
+        /** {@link #parse}, and 404 {@code LEGAL_DOCUMENT_NOT_FOUND} for a withdrawn type too. */
+        public static DocType parseInUse(String text) {
+            DocType t = parse(text);
+            if (!t.inUse()) throw new ApiError(HttpStatus.NOT_FOUND, "Document not found", "LEGAL_DOCUMENT_NOT_FOUND");
+            return t;
+        }
     }
 
-    /** What a person accepts for themselves. */
-    public static final Set<DocType> PERSONAL = Set.of(DocType.TERMS, DocType.PRIVACY);
-    /** What an owner accepts for the organisation. */
-    public static final Set<DocType> ORGANISATION = Set.of(DocType.TERMS, DocType.DPA);
+    /** What a person accepts for themselves: the terms (with their privacy summary). */
+    public static final Set<DocType> PERSONAL = Set.of(DocType.TERMS);
+    /** What an owner accepts for the organisation: the terms (with how customer data is processed). */
+    public static final Set<DocType> ORGANISATION = Set.of(DocType.TERMS);
     /** What a sign-up that creates an organisation sends. */
-    public static final Set<DocType> AT_SIGNUP = Set.of(DocType.TERMS, DocType.PRIVACY, DocType.DPA);
+    public static final Set<DocType> AT_SIGNUP = Set.of(DocType.TERMS);
+    /** The documents that can require acceptance (a withdrawn type's old rows never do). */
+    public static final Set<DocType> ACCEPTABLE = Set.of(DocType.TERMS);
+    /** The documents whose coming versions owners are told of. */
+    public static final Set<DocType> ANNOUNCED = Set.of(DocType.TERMS);
     /** What a person joining an organisation (an invitation) sends. */
     public static final Set<DocType> AT_JOINING = PERSONAL;
 
@@ -105,10 +125,15 @@ public final class LegalRules {
         return published.stream().filter(d -> d.requiresAcceptance() && d.effectiveAt().isAfter(today)).sorted(NEWEST_FIRST.reversed()).toList();
     }
 
+    /** Every published version not in effect yet, soonest first (what owners are told of ahead). */
+    public static List<Doc> coming(Collection<Doc> published, LocalDate today) {
+        return published.stream().filter(d -> d.effectiveAt().isAfter(today)).sorted(NEWEST_FIRST.reversed()).toList();
+    }
+
     /** The required version of each type that has one. */
     public static Map<DocType, Doc> requiredAll(Collection<Doc> published, LocalDate today) {
         Map<DocType, Doc> map = new EnumMap<>(DocType.class);
-        for (DocType t : DocType.values()) required(published, t, today).ifPresent(d -> map.put(t, d));
+        for (DocType t : ACCEPTABLE) required(published, t, today).ifPresent(d -> map.put(t, d));
         return map;
     }
 

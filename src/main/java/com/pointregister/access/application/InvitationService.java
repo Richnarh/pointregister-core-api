@@ -451,7 +451,7 @@ public class InvitationService {
     }
 
     /**
-     * The terms and privacy policy the person agrees to by joining: asked of anyone who has not accepted the current
+     * The terms the person agrees to by joining: asked of anyone who has not accepted the current
      * versions yet (400 {@code TERMS_NOT_ACCEPTED}, 409 {@code TERMS_VERSION_STALE}). {@code user}: an existing account,
      * bound in this transaction.
      */

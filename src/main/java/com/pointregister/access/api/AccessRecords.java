@@ -59,7 +59,7 @@ public final class AccessRecords {
      * confirms it with their current password.
      */
     /**
-     * {@code acceptedLegal}: the terms and privacy policy agreed to, {@code {type, version}} each (needed unless the person
+     * {@code acceptedLegal}: the terms agreed to, {@code [{type: "terms", version}]} (needed unless the person
      * accepted the current versions already); {@code marketingConsent}: the unticked product-news box.
      */
     public record AcceptInvitationRequest(@NotBlank @Size(max = 200) String token,

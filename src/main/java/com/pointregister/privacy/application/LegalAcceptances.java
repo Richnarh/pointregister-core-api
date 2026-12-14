@@ -47,7 +47,7 @@ public class LegalAcceptances {
         this.audit = audit;
     }
 
-    /** {@code onBehalfOfOrganisation}: an owner accepting the terms and the dpa for the organisation. */
+    /** {@code onBehalfOfOrganisation}: an owner accepting the terms for the organisation. */
     public record AcceptRequest(List<Given> documents, Boolean onBehalfOfOrganisation) {
     }
 
@@ -71,16 +71,13 @@ public class LegalAcceptances {
     }
 
     /**
-     * Records a sign-up's acceptance: the terms and the dpa for the new organisation, the privacy policy for the person.
-     * The organisation and the person must be bound in this transaction.
+     * Records a sign-up's acceptance of the terms, for the new organisation. The organisation and the person must be
+     * bound in this transaction.
      */
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = ApiError.class)
     public void recordAtSignup(UUID userId, UUID organisationId, Map<DocType, String> accepted) {
-        Map<DocType, String> written = new LinkedHashMap<>();
-        accepted.forEach((type, version) -> {
-            insert(userId, LegalRules.ORGANISATION.contains(type) ? organisationId : null, type, version);
-            written.put(type, version);
-        });
+        Map<DocType, String> written = new LinkedHashMap<>(accepted);
+        written.forEach((type, version) -> insert(userId, LegalRules.ORGANISATION.contains(type) ? organisationId : null, type, version));
         if (!written.isEmpty()) auditAccepted(organisationId, userId, written, true);
     }
 
@@ -122,9 +119,9 @@ public class LegalAcceptances {
     }
 
     /**
-     * {@code POST /me/legal/accept}: records the documents accepted, the terms and the dpa for the organisation when an
+     * {@code POST /me/legal/accept}: records the documents accepted, the terms for the organisation when an
      * owner accepts on its behalf. Each version must be the current one or one announced after it. 400
-     * {@code LEGAL_DOCUMENTS_REQUIRED}, {@code LEGAL_DOCUMENT_INVALID} (cookies; the dpa without the organisation); 403
+     * {@code LEGAL_DOCUMENTS_REQUIRED}, {@code LEGAL_DOCUMENT_INVALID} (a withdrawn type: privacy, cookies, dpa); 403
      * {@code OWNER_ONLY}; 409 {@code TERMS_VERSION_STALE}.
      */
     @Transactional(noRollbackFor = ApiError.class)
@@ -159,9 +156,10 @@ public class LegalAcceptances {
             }
             accepted.put(type, version);
         }
-        accepted.forEach((type, version) -> insert(ctx.userId(),
+        Map<DocType, String> written = accepted;
+        written.forEach((type, version) -> insert(ctx.userId(),
                 forOrganisation && LegalRules.ORGANISATION.contains(type) ? ctx.organisationId() : null, type, version));
-        auditAccepted(ctx.organisationId(), ctx.userId(), accepted, forOrganisation);
+        auditAccepted(ctx.organisationId(), ctx.userId(), written, forOrganisation);
         cs.flush();
         return status();
     }

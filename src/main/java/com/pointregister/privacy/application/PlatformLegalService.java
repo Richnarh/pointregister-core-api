@@ -27,7 +27,8 @@ import java.util.Map;
  * draft, publishing it, and throwing a draft away. A version is named after its effective date. A material change
  * ({@code requiresAcceptance}) takes effect at least 30 days after it is published, and signed-in people must accept it
  * from that date; owners are told when it is announced. A published version never changes (the database refuses).
- * Every step is in the platform audit log ({@code LEGAL_DOC_DRAFTED}, {@code LEGAL_DOC_PUBLISHED}, ...).
+ * Every step is in the platform audit log ({@code LEGAL_DOC_DRAFTED}, {@code LEGAL_DOC_PUBLISHED}, ...). Only the terms
+ * are drafted and published now; the withdrawn types (privacy, cookies, dpa) stay listed as history (404 to change).
  */
 @Service
 public class PlatformLegalService {
@@ -79,7 +80,7 @@ public class PlatformLegalService {
      * 409 {@code LEGAL_VERSION_EXISTS}.
      */
     public LegalRow createDraft(PlatformAdmin admin, String type, NewDraft in, HttpServletRequest http) {
-        DocType t = DocType.parse(type);
+        DocType t = DocType.parseInUse(type);
         NewDraft body = in == null ? new NewDraft(null, null, null, null) : in;
         boolean requires = Boolean.TRUE.equals(body.requiresAcceptance());
         LocalDate effective = effectiveAt(body.effectiveAt(), requires);
@@ -105,7 +106,7 @@ public class PlatformLegalService {
      * {@code SUMMARY_INVALID}, {@code BODY_INVALID}; 409 {@code LEGAL_DOC_PUBLISHED}, {@code VERSION_CONFLICT}.
      */
     public LegalRow updateDraft(PlatformAdmin admin, String type, String version, DraftPatch in, HttpServletRequest http) {
-        DocType t = DocType.parse(type);
+        DocType t = DocType.parseInUse(type);
         return db.inTransaction(jdbc -> {
             LegalRow before = find(jdbc, t, version);
             DraftPatch body = in == null ? new DraftPatch(null, null, null, null) : in;
@@ -131,7 +132,7 @@ public class PlatformLegalService {
      * {@code NOTICE_TOO_SHORT}; 409 {@code LEGAL_DOC_PUBLISHED}, {@code VERSION_CONFLICT}.
      */
     public LegalRow publish(PlatformAdmin admin, String type, String version, PublishRequest in, HttpServletRequest http) {
-        DocType t = DocType.parse(type);
+        DocType t = DocType.parseInUse(type);
         LegalRow published = db.inTransaction(jdbc -> {
             LegalRow before = find(jdbc, t, version);
             requireDraft(before, in == null ? null : in.lockVersion());

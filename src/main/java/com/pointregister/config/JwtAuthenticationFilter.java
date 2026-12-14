@@ -160,7 +160,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }, denial);
             return;
         }
-        // a material change to the terms or the privacy policy is in effect and not accepted yet: nothing but accepting
+        // a material change to the terms is in effect and not accepted yet: nothing but accepting
         // it (and signing out). Support sessions have no person to accept; API keys work on the owner's acceptance
         if (!ctx.isSupport() && !ctx.enrolOnly() && !legalExempt(routed) && legalDocuments.anyRequired()) {
             var needs = legal.outstanding(ctx);

@@ -11,8 +11,8 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 /**
- * Privacy in the demo (Act 843, V97): every Ridgeview member has accepted the terms and privacy policy in force, the
- * owner also the terms and data processing agreement for the organisation, and two members agreed to product news.
+ * Privacy in the demo (Act 843, V97): every Ridgeview member has accepted the terms in force (the owner for the
+ * organisation), and two members agreed to product news.
  * Four requests about personal data: an access request due in 5 days (assigned to the owner), a correction in
  * progress, an objection overdue by 2 days, and a deletion done last month. Once (an organisation with a data request
  * is left as it is).
@@ -38,8 +38,8 @@ class DemoPrivacy {
                 TenantSession.bind(cs.getEm(), d.org, p.userId());
                 boolean isOwner = "OWNER".equals(p.role());
                 if (isOwner && owner == null) owner = p.membershipId();
-                for (String type : isOwner ? new String[]{"TERMS", "PRIVACY", "DPA"} : new String[]{"TERMS", "PRIVACY"}) {
-                    boolean forOrganisation = isOwner && !type.equals("PRIVACY");
+                for (String type : new String[]{"TERMS"}) {
+                    boolean forOrganisation = isOwner;
                     cs.sql("""
                                     INSERT INTO legal_acceptance (id, user_id, organisation_id, type, version, accepted_at, ip, user_agent, channel)
                                     SELECT :id, :user, CAST(:org AS uuid), type, version, :at, '196.216.4.20', 'Mozilla/5.0 (demo)', 'WEB'
