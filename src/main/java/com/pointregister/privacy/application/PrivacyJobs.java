@@ -33,7 +33,7 @@ import java.util.function.Supplier;
  *   ones are deleted 3 years after closing. The privacy mailbox gets the same reminders for account requests.</li>
  *   <li>Retention (the schedule the terms summarise): sessions and their addresses after 12 months; data exports when they
  *   expire (7 days); acceptances of an erased account 6 years after it was erased.</li>
- *   <li>A coming change to the terms or the data processing agreement that must be accepted: every organisation's owners
+ *   <li>A coming change to the terms: every organisation's owners
  *   are told once, when it is announced (at least 30 days ahead).</li>
  * </ul>
  * Not here yet: deleting whole organisations (a closed subscription past its export window, a sign-up never verified),

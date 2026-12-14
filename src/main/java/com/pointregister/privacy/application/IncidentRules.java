@@ -18,7 +18,7 @@ public final class IncidentRules {
     private IncidentRules() {
     }
 
-    /** Affected organisations are told within this long of confirming a breach (the DPA's promise; Legal to confirm). */
+    /** Affected organisations are told within this long of confirming a breach (section 4 of the terms; Legal to confirm). */
     public static final java.time.Duration CUSTOMER_NOTICE_WITHIN = java.time.Duration.ofHours(48);
 
     private static final Pattern EMAIL = Pattern.compile("^[^@\\s]{1,64}@[^@\\s]{1,190}\\.[^@\\s]{2,}$");
