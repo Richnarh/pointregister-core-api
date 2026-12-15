@@ -109,6 +109,21 @@ public final class LegalRules {
     static final Comparator<Doc> NEWEST_FIRST = Comparator.comparing(Doc::effectiveAt)
             .thenComparing(Doc::publishedAt, Comparator.nullsFirst(Comparator.naturalOrder())).reversed();
 
+    /** Whether a version is a draft ({@code 0.3-draft}). */
+    public static boolean isDraft(String version) {
+        return version != null && version.toLowerCase(java.util.Locale.ROOT).endsWith("-draft");
+    }
+
+    /**
+     * The versions of {@code type} the public list shows: once a final version is published, the drafts are left out
+     * (they stay on record, and a link to one still opens it).
+     */
+    public static List<Doc> listed(Collection<Doc> published, DocType type) {
+        List<Doc> ofType = published.stream().filter(d -> d.type() == type).toList();
+        boolean anyFinal = ofType.stream().anyMatch(d -> !isDraft(d.version()));
+        return ofType.stream().filter(d -> !anyFinal || !isDraft(d.version())).sorted(NEWEST_FIRST).toList();
+    }
+
     /** The newest version of {@code type} in effect on {@code today}. */
     public static Optional<Doc> current(Collection<Doc> published, DocType type, LocalDate today) {
         return published.stream().filter(d -> d.type() == type && !d.effectiveAt().isAfter(today)).min(NEWEST_FIRST);

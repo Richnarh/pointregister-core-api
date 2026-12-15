@@ -121,4 +121,14 @@ class LegalRulesTest {
                 .isInstanceOfSatisfying(ApiError.class, e -> assertThat(e.getDetails()).isEqualTo("LEGAL_DOCUMENT_NOT_FOUND"));
         assertThat(DocType.parse("dpa")).isEqualTo(DocType.DPA);
     }
+
+    @Test
+    void draftsLeaveThePublicListOnceAFinalVersionIsOut() {
+        Doc draft2 = doc(DocType.TERMS, "0.3-draft", LocalDate.of(2026, 12, 14), false);
+        assertThat(LegalRules.listed(List.of(draftTerms, draft2, privacy), DocType.TERMS)).containsExactlyInAnyOrder(draftTerms, draft2);
+        Doc first = doc(DocType.TERMS, "1.0", LocalDate.of(2026, 12, 14), false);
+        assertThat(LegalRules.listed(List.of(draftTerms, draft2, first, privacy), DocType.TERMS)).containsExactly(first);
+        assertThat(LegalRules.isDraft("0.3-DRAFT")).isTrue();
+        assertThat(LegalRules.isDraft("1.0")).isFalse();
+    }
 }

@@ -90,12 +90,15 @@ public class LegalDocuments {
         return load(t, doc.version());
     }
 
-    /** {@code GET /legal/{type}/versions}: every published version, newest first, the current one flagged. */
+    /**
+     * {@code GET /legal/{type}/versions}: the published versions, newest first, the current one flagged; once a final
+     * version exists, without the drafts.
+     */
     public List<VersionRef> versions(String type) {
         DocType t = DocType.parseInUse(type);
         List<Doc> docs = published();
         String current = LegalRules.current(docs, t, AppTime.today()).map(Doc::version).orElse(null);
-        return docs.stream().filter(d -> d.type() == t).sorted(LegalRules.NEWEST_FIRST)
+        return LegalRules.listed(docs, t).stream()
                 .map(d -> new VersionRef(d.version(), d.effectiveAt(), d.requiresAcceptance(), d.summary(), d.publishedAt(),
                         d.version().equals(current)))
                 .toList();
