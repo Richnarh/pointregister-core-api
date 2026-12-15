@@ -154,25 +154,29 @@ public class TaxPoolService {
         int inYear = 0;
         for (Object[] a : assets) {
             BigDecimal cost = (BigDecimal) a[2];
+            BigDecimal fullCost = cost;
+            boolean capped = cap != null && Boolean.TRUE.equals(a[9]);
             LocalDate inService = a[3] == null ? null : LocalDate.parse(a[3].toString());
             LocalDate disposedOn = a[5] == null ? null : LocalDate.parse(a[5].toString());
             if (inService == null || !inService.isBefore(end)) continue;
             if (disposedOn != null && disposedOn.isBefore(start)) continue;
             inYear++;
             if (disposedOn == null || !disposedOn.isBefore(end)) remaining++;
-            if (cap != null && Boolean.TRUE.equals(a[9]) && cost.compareTo(cap) > 0) cost = cap;
+            if (capped && cost.compareTo(cap) > 0) cost = cap;
             // only the share used in the business joins the pool
             cost = FinanceRules.businessShare(cost, (BigDecimal) a[8]);
             if (!inService.isBefore(start)) {
                 additions = additions.add(cost);
             } else {
                 older = true;
-                // older assets: what was added to them this year
-                BigDecimal added = cs.sql("""
-                                SELECT coalesce(sum(amount), 0) AS total FROM value_adjustment
-                                WHERE asset_book_id = :ab AND type = 'ADDITION' AND effective_date >= :start AND effective_date < :end""")
-                        .param("ab", a[0]).param("start", start).param("end", end).scalar(BigDecimal.class);
-                if (added != null) additions = additions.add(added);
+                // older assets: what was added to them this year, as far as it fits under the cap, and the business share
+                Object[] sums = cs.sql("""
+                                SELECT coalesce(sum(amount) FILTER (WHERE effective_date < :end), 0) AS in_year, coalesce(sum(amount), 0) AS since
+                                FROM value_adjustment
+                                WHERE asset_book_id = :ab AND type = 'ADDITION' AND effective_date >= :start AND deleted_at IS NULL""")
+                        .param("ab", a[0]).param("start", start).param("end", end).list(r -> new Object[]{r.get(0), r.get(1)}).getFirst();
+                BigDecimal added = FinanceRules.cappedAddition(fullCost, (BigDecimal) sums[1], (BigDecimal) sums[0], capped ? cap : null);
+                additions = additions.add(FinanceRules.businessShare(added, (BigDecimal) a[8]));
             }
             // straight line and useful life: each asset's allowance, never more than what is left of it (allowances of
             // finalised years are kept on its tax book)

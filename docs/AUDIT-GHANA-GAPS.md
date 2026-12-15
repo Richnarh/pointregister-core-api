@@ -135,6 +135,10 @@ lift the cap. New books are not capped until marked. A capped car's tax proceeds
 A board's write-off of assets it found missing asks for Parliament. A tax year with no basis period sent counts as a
 whole year, even a leap year.
 
+In a year whose proceeds empty the pool (a balancing charge), no repairs are deductible. All of them join the pool and
+reduce the charge first; anything left over is a pool again. An addition to an older asset (a value adjustment) joins
+the pool at the business share and, for a capped car, only up to the cap.
+
 ## Not verified
 
 - The text of L.I. 2378.

@@ -203,6 +203,32 @@ class DepreciationRulesTest {
                 new FinanceRules.PoolExtras(365, BigDecimal.ZERO, null, new BigDecimal("500"), true));
         assertThat(empty.allowance()).isEqualByComparingTo("15000");
         assertThat(empty.note()).isEqualTo("POOL_EMPTIED");
+        // a balancing charge: the pool is emptied (no repairs deductible), and the repairs added first reduce the charge
+        var sold = FinanceRules.poolYear(rb, new BigDecimal("30"), new BigDecimal("30000"), BigDecimal.ZERO, new BigDecimal("45000"), null,
+                new FinanceRules.PoolExtras(365, new BigDecimal("4000"), new BigDecimal("5"), new BigDecimal("500"), false));
+        assertThat(sold.repairsDeductible()).isEqualByComparingTo("0");
+        assertThat(sold.repairsAdded()).isEqualByComparingTo("4000");
+        assertThat(sold.balancingCharge()).isEqualByComparingTo("11000");
+        assertThat(sold.allowance()).isEqualByComparingTo("0");
+        assertThat(sold.closing()).isEqualByComparingTo("0");
+        // repairs larger than the charge: what is left of them is a pool again
+        var more = FinanceRules.poolYear(rb, new BigDecimal("30"), new BigDecimal("1000"), BigDecimal.ZERO, new BigDecimal("1500"), null,
+                new FinanceRules.PoolExtras(365, new BigDecimal("2500"), new BigDecimal("5"), null, false));
+        assertThat(more.balancingCharge()).isEqualByComparingTo("0");
+        assertThat(more.allowance()).isEqualByComparingTo("600");
+        assertThat(more.closing()).isEqualByComparingTo("1400");
+        // an addition to a capped car joins the pool only up to the cap
+        var cap = new BigDecimal("100000");
+        assertThat(FinanceRules.cappedAddition(new BigDecimal("95000"), new BigDecimal("15000"), new BigDecimal("15000"), cap))
+                .isEqualByComparingTo("15000");
+        assertThat(FinanceRules.cappedAddition(new BigDecimal("110000"), new BigDecimal("20000"), new BigDecimal("20000"), cap))
+                .isEqualByComparingTo("10000");
+        assertThat(FinanceRules.cappedAddition(new BigDecimal("130000"), new BigDecimal("10000"), new BigDecimal("10000"), cap))
+                .isEqualByComparingTo("0");
+        // a later addition after the year's end is not counted twice: 120,000 now, 5,000 this year and 10,000 next
+        assertThat(FinanceRules.cappedAddition(new BigDecimal("120000"), new BigDecimal("15000"), new BigDecimal("5000"), cap))
+                .isEqualByComparingTo("0");
+        assertThat(FinanceRules.cappedAddition(new BigDecimal("50000"), BigDecimal.ZERO, new BigDecimal("5000"), null)).isEqualByComparingTo("5000");
         // the business share of a cost, and the limits of a basis period and a share
         assertThat(FinanceRules.businessShare(new BigDecimal("10000"), new BigDecimal("60"))).isEqualByComparingTo("6000");
         assertThat(FinanceRules.businessShare(new BigDecimal("10000"), null)).isEqualByComparingTo("10000");

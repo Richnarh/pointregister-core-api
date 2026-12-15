@@ -75,19 +75,21 @@ public final class FinanceRules {
         BigDecimal a = nz(additions);
         BigDecimal p = nz(proceeds);
         BigDecimal base = o.add(a).subtract(p);
+        // repairs: deductible up to the limit of the pool's value (none when the proceeds emptied it); the excess joins
+        // the pool, so it first reduces a balancing charge before it adds to what is allowed
+        BigDecimal repairs = nz(x.repairs());
+        BigDecimal deductible = repairs;
+        if (x.repairsLimitPercent() != null) {
+            deductible = repairs.min(round(base.max(BigDecimal.ZERO).multiply(x.repairsLimitPercent())
+                    .divide(BigDecimal.valueOf(100), 10, RoundingMode.HALF_UP)));
+        }
+        BigDecimal added = repairs.subtract(deductible);
+        base = base.add(added);
         BigDecimal charge = BigDecimal.ZERO;
         if (base.signum() < 0) {
             charge = base.negate();
             base = BigDecimal.ZERO;
         }
-        // repairs: deductible up to the limit of the pool's value; the excess joins the pool
-        BigDecimal repairs = nz(x.repairs());
-        BigDecimal deductible = repairs;
-        if (x.repairsLimitPercent() != null) {
-            deductible = repairs.min(round(base.multiply(x.repairsLimitPercent()).divide(BigDecimal.valueOf(100), 10, RoundingMode.HALF_UP)));
-        }
-        BigDecimal added = repairs.subtract(deductible);
-        base = base.add(added);
         // the basis period: A × B × C ÷ 365
         BigDecimal days = BigDecimal.valueOf(x.basisDays()).divide(BigDecimal.valueOf(365), 10, RoundingMode.HALF_UP);
         BigDecimal allowance = switch (method) {
@@ -113,6 +115,19 @@ public final class FinanceRules {
     public static int basisDays(int days) {
         if (days < 1 || days > 731) throw new ApiError(HttpStatus.BAD_REQUEST, "A basis period is 1 to 731 days.", "BASIS_DAYS_INVALID");
         return days;
+    }
+
+    /**
+     * The part of an addition to an older asset that joins the pool under the class 2 cost cap: only what fits under the
+     * cap after the cost the asset had before the year ({@code costNow} less what was added since the year began).
+     * {@code cap} null: all of it.
+     */
+    public static BigDecimal cappedAddition(BigDecimal costNow, BigDecimal addedSinceStart, BigDecimal addedInYear, BigDecimal cap) {
+        BigDecimal added = nz(addedInYear);
+        if (cap == null) return added;
+        BigDecimal before = nz(costNow).subtract(nz(addedSinceStart));
+        BigDecimal room = cap.subtract(before).max(BigDecimal.ZERO);
+        return added.min(room);
     }
 
     /** 400 {@code PERCENT_INVALID}: a business-use share is more than 0 and at most 100. */
