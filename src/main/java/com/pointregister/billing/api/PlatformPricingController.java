@@ -105,6 +105,12 @@ public class PlatformPricingController {
 
     // ---- coupon and tier
 
+    @GetMapping("/organisations/{id}/billing")
+    @Operation(summary = "The organisation's subscription: lines (with their versions), coupon, interval; empty when no sector is enabled")
+    public ResponseEntity<ApiResponse<SubscriptionService.BillingView>> billing(@PathVariable UUID id) {
+        return ResponseEntity.ok(ApiResponse.success("Subscription retrieved", HttpStatus.OK, pricing.billing(id)));
+    }
+
     @PostMapping("/organisations/{id}/coupon")
     @Operation(summary = "Apply a coupon to the organisation {code} (a platform-only one too, e.g. FOUNDING30)")
     public ResponseEntity<ApiResponse<SubscriptionService.BillingView>> applyCoupon(@PathVariable UUID id,

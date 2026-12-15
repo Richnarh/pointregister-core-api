@@ -545,6 +545,15 @@ public class PlatformPricingService {
 
     // ---- coupons and tiers
 
+    /**
+     * {@code GET /platform/organisations/{id}/billing}: the organisation's subscription as its Billing page shows it
+     * (lines with their versions, coupon, interval). No sector enabled yet: an empty view ({@code id} null, no lines).
+     * 404 {@code ORGANISATION_NOT_FOUND}.
+     */
+    public SubscriptionService.BillingView billing(UUID org) {
+        return inOrganisation(org, subscriptions::get);
+    }
+
     public record CouponApply(String code) {
     }
 
