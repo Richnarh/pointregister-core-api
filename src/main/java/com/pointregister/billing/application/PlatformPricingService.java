@@ -528,7 +528,7 @@ public class PlatformPricingService {
             String amount = inv.getCurrency() + " " + inv.getAmountDue().toPlainString();
             notices.tell(o, "BILLING_INVOICE", "Invoice " + inv.getNumber() + " issued",
                     "An invoice for one-off charges (" + amount + ") is due by " + DATE.format(inv.getDueOn()) + ". See it and pay it in Billing.",
-                    "BILLING_INVOICE:" + inv.getId());
+                    "BILLING_INVOICE:" + inv.getId(), inv.getId());
             mailer.sendPlain(s.getBillingEmail(), "Point Register invoice " + inv.getNumber(),
                     "Hello,\n\nInvoice " + inv.getNumber() + " for one-off charges (" + amount + ") is due by " + DATE.format(inv.getDueOn())
                             + ".\n\nSee it and pay it in Billing in Point Register, by card, mobile money or bank transfer.\n\nPoint Register");

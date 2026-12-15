@@ -41,10 +41,13 @@ public class RenewalJob {
     private final NotificationService notices;
     private final TransactionTemplate tx;
     private final com.pointregister.audit.application.AuditService audit;
+    private final BillingNotices billingNotices;
 
     RenewalJob(CrudService cs, BillingCore core, SubscriptionService subscriptions, PriceBook book, AccessService access,
-               NotificationService notices, PlatformTransactionManager transactions, com.pointregister.audit.application.AuditService audit) {
+               NotificationService notices, PlatformTransactionManager transactions, com.pointregister.audit.application.AuditService audit,
+               BillingNotices billingNotices) {
         this.audit = audit;
+        this.billingNotices = billingNotices;
         this.cs = cs;
         this.core = core;
         this.subscriptions = subscriptions;
@@ -180,7 +183,7 @@ public class RenewalJob {
             tell(org, "BILLING_INVOICE_OVERDUE", "Invoice " + inv.getNumber() + " is overdue",
                     "Invoice " + inv.getNumber() + " (" + inv.getCurrency() + " " + inv.getAmountDue().toPlainString() + ") was due on "
                             + DATE.format(inv.getDueOn()) + ". Pay it in Billing, or contact us if something is wrong with it.",
-                    "BILLING_INVOICE_OVERDUE:" + inv.getId() + ":" + step);
+                    "BILLING_INVOICE_OVERDUE:" + inv.getId() + ":" + step, inv.getId());
         }
     }
 
@@ -313,6 +316,10 @@ public class RenewalJob {
                                 + "files can be added; move to a higher tier in Billing.", "BILLING_LIMIT:" + i.getId() + ":STORAGE:" + cycle);
             }
         }
+    }
+
+    private void tell(UUID org, String type, String title, String body, String once, UUID invoiceId) {
+        billingNotices.tell(org, type, title, body, once, invoiceId);
     }
 
     private void tell(UUID org, String type, String title, String body, String once) {

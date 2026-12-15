@@ -80,7 +80,7 @@ public class SubscriptionService {
     public record BillingView(UUID id, Subscription.Interval interval, Subscription.Interval nextInterval, String currency, LocalDate periodStart,
                               LocalDate periodEnd, Subscription.Method paymentMethod, String billingName, String billingAddress, String tin,
                               String billingEmail, BigDecimal creditBalance, CouponView coupon, List<LineView> lines, Preview nextInvoice,
-                              int openInvoices, BigDecimal amountOverdue, long version, UUID invoiceId) {
+                              int openInvoices, BigDecimal amountOverdue, long version, UUID invoiceId, BigDecimal amountOverdueRecurring) {
     }
 
     /**
@@ -173,11 +173,16 @@ public class SubscriptionService {
         }
         int open = 0;
         BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+        BigDecimal overdueRecurring = BigDecimal.ZERO.setScale(2);
         if (s.getId() != null) {
             for (Invoice inv : Invoice.query(cs.getEm()).where(Invoice._organisationId, org).andWhere(Invoice._status, Invoice.Status.OPEN)
                     .andWhereIsNull(Invoice._deletedAt).list()) {
                 open++;
-                if (inv.getDueOn().isBefore(AppTime.today())) overdue = overdue.add(inv.getAmountDue());
+                if (inv.getDueOn().isBefore(AppTime.today())) {
+                    overdue = overdue.add(inv.getAmountDue());
+                    // a manual invoice (one-off charges) never leads to read only
+                    if (inv.getKind() != Invoice.Kind.MANUAL) overdueRecurring = overdueRecurring.add(inv.getAmountDue());
+                }
             }
         }
         PriceBook.Coupon c = core.coupon(s);
@@ -186,7 +191,7 @@ public class SubscriptionService {
                 s.getId() == null ? null : core.couponFullPriceFrom(org, s), s.getId() != null && couponUsed(org, s, s.getCouponId()));
         return new BillingView(s.getId(), s.getBillingInterval(), s.getNextInterval(), s.getCurrency(), s.getPeriodStart(), s.getPeriodEnd(),
                 s.getPaymentMethod(), s.getBillingName(), s.getBillingAddress(), s.getTin(), s.getBillingEmail(), s.getCreditBalance(), cv, lines,
-                next, open, overdue, s.getVersion(), invoiceId);
+                next, open, overdue, s.getVersion(), invoiceId, overdueRecurring);
     }
 
     /** The lines of the next cycle's renewal invoice: billed lines not cancelled, at their next tier and interval. */

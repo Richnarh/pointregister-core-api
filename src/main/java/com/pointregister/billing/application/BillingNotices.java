@@ -24,11 +24,18 @@ public class BillingNotices {
     }
 
     public void tell(UUID org, String type, String title, String body, String once) {
+        tell(org, type, title, body, once, null);
+    }
+
+    /** {@code invoiceId}: the notice opens that invoice (else the Billing page). */
+    public void tell(UUID org, String type, String title, String body, String once, UUID invoiceId) {
         List<UUID> to = access.getObject().recipients(org, "BILLING_MANAGE", List.of(), List.of(), List.of()).stream()
                 .map(AccessService.Recipient::membershipId).toList();
         if (to.isEmpty()) return;
         Subscription s = Subscription.query(cs.getEm()).where(Subscription._organisationId, org).andWhereIsNull(Subscription._deletedAt).execute();
-        notices.getObject().publish(NotificationService.Event.of(type, org, to, title, body)
-                .about("subscription", s == null ? null : s.getId(), "/settings/billing").once(once));
+        NotificationService.Event e = NotificationService.Event.of(type, org, to, title, body);
+        e = invoiceId != null ? e.about("invoice", invoiceId, "/settings/billing/invoices/" + invoiceId)
+                : e.about("subscription", s == null ? null : s.getId(), "/settings/billing");
+        notices.getObject().publish(e.once(once));
     }
 }
