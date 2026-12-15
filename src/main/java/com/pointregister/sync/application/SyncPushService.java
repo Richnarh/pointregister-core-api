@@ -521,11 +521,18 @@ public class SyncPushService {
         String assetId = text(data, "assetId");
         String location = text(data, "locationId");
         String method = text(data, "method");
+        // the condition seen at the count (optional): an unknown one is refused, not dropped
+        String conditionName = text(data, "condition");
+        com.pointregister.asset.domain.Asset.Condition condition = conditionName == null ? null
+                : enumOf(com.pointregister.asset.domain.Asset.Condition.class, conditionName);
+        if (conditionName != null && condition == null) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "The condition is NEW, GOOD, FAIR, POOR or BROKEN.", "CONDITION_INVALID");
+        }
         StocktakeScan.Method m = method != null ? enumOf(StocktakeScan.Method.class, method) : code != null ? StocktakeScan.Method.SCAN
                 : StocktakeScan.Method.TICK;
         String clientId = a.idempotencyKey().length() <= 64 ? a.idempotencyKey() : JavaUtils.sha256(a.idempotencyKey()).substring(0, 64);
         StocktakeService.ScanResult r = stocktakes.scan(stocktakeId, new StocktakeService.ScanBatch(List.of(new StocktakeService.ScanIn(
-                clientId, m, code, assetId == null ? null : uuid(assetId), location == null ? null : uuid(location), occurred))));
+                clientId, m, code, assetId == null ? null : uuid(assetId), location == null ? null : uuid(location), occurred, condition))));
         StocktakeService.ScanOut out = r.scans().isEmpty() ? null : r.scans().getFirst();
         // where the asset was found: its position, from the phone's
         if (out != null && out.assetId() != null) seen(out.assetId(), gps, occurred);

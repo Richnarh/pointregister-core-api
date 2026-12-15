@@ -368,6 +368,23 @@ class SyncPushServiceTest {
     }
 
     @Test
+    void aScanCarriesTheConditionSeenAndAnUnknownOneIsRefused() {
+        when(access.can("STOCKTAKE_COUNT")).thenReturn(true);
+        UUID stocktake = UUID.randomUUID();
+        when(stocktakes.scan(eq(stocktake), any())).thenReturn(new StocktakeService.ScanResult(List.of(), java.util.Map.of()));
+        var result = service.push(deviceId, new SyncPushService.Push(List.of(
+                at("STOCKTAKE_SCAN", "scan-00000011", stocktake, "{\"code\": \"DSK-1\", \"condition\": \"fair\"}", null),
+                at("STOCKTAKE_SCAN", "scan-00000012", stocktake, "{\"code\": \"DSK-2\"}", null),
+                at("STOCKTAKE_SCAN", "scan-00000013", stocktake, "{\"code\": \"DSK-3\", \"condition\": \"SHINY\"}", null))), "2.4.1");
+        assertThat(result.results()).extracting(SyncPushService.ActionResult::result).containsExactly("applied", "applied", "rejected");
+        assertThat(result.results().get(2).errorCode()).isEqualTo("CONDITION_INVALID");
+        verify(stocktakes).scan(eq(stocktake), argThat(b -> "DSK-1".equals(b.scans().getFirst().code())
+                && b.scans().getFirst().condition() == com.pointregister.asset.domain.Asset.Condition.FAIR));
+        verify(stocktakes).scan(eq(stocktake), argThat(b -> "DSK-2".equals(b.scans().getFirst().code()) && b.scans().getFirst().condition() == null));
+        verify(stocktakes, times(2)).scan(any(), any());
+    }
+
+    @Test
     void anInspectionBegunOfflineKeepsTheDevicesIdAndIsNotBegunTwice() {
         when(access.can("INSPECTION_PERFORM")).thenReturn(true);
         UUID id = UUID.randomUUID(), template = UUID.randomUUID(), asset = UUID.randomUUID();
