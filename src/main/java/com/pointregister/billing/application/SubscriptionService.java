@@ -42,7 +42,7 @@ public class SubscriptionService {
      * {@code fullPriceFrom}: the first renewal at the full price after it.
      */
     public record CouponView(String code, String description, BigDecimal percentOff, BigDecimal amountOff, String currency, String duration,
-                             Integer cyclesLeft, Integer totalCycles, LocalDate fullPriceFrom) {
+                             Integer cyclesLeft, Integer totalCycles, LocalDate fullPriceFrom, boolean used) {
     }
 
     /**
@@ -183,7 +183,7 @@ public class SubscriptionService {
         PriceBook.Coupon c = core.coupon(s);
         CouponView cv = c == null ? null : new CouponView(c.code(), c.description(), c.percentOff(), c.amountOff(), c.currency(), c.duration(),
                 s.getCouponCyclesLeft(), BillingRules.couponCycles(c.durationCycles(), s.getBillingInterval()),
-                s.getId() == null ? null : core.couponFullPriceFrom(org, s));
+                s.getId() == null ? null : core.couponFullPriceFrom(org, s), s.getId() != null && couponUsed(org, s, s.getCouponId()));
         return new BillingView(s.getId(), s.getBillingInterval(), s.getNextInterval(), s.getCurrency(), s.getPeriodStart(), s.getPeriodEnd(),
                 s.getPaymentMethod(), s.getBillingName(), s.getBillingAddress(), s.getTin(), s.getBillingEmail(), s.getCreditBalance(), cv, lines,
                 next, open, overdue, s.getVersion(), invoiceId);
@@ -642,13 +642,18 @@ public class SubscriptionService {
         return view(org, s, core.syncedItems(org, s));
     }
 
-    /** Whether an invoice of the organisation (not voided) took a discount from the coupon; an unknown coupon counts as used. */
-    private boolean couponUsed(UUID org, UUID couponId) {
-        PriceBook.Coupon c = book.coupon(couponId).orElse(null);
+    /**
+     * Whether an invoice of the organisation (not voided) took a discount from the coupon; an unknown coupon counts as
+     * used. The renewal made ahead (open, for the next period) does not count: taking the coupon off issues it again
+     * without it. What {@code used} in the coupon view says, and what decides whether taking it off gives it back.
+     */
+    private boolean couponUsed(UUID org, Subscription s, UUID couponId) {
+        PriceBook.Coupon c = couponId == null ? null : book.coupon(couponId).orElse(null);
         if (c == null) return true;
         Long n = cs.sql("""
-                        SELECT count(*) FROM invoice WHERE organisation_id = :org AND coupon_code = :code AND status <> 'VOID' AND deleted_at IS NULL""")
-                .param("org", org).param("code", c.code()).scalar(Long.class);
+                        SELECT count(*) FROM invoice WHERE organisation_id = :org AND coupon_code = :code AND status <> 'VOID' AND deleted_at IS NULL
+                          AND NOT (kind = 'RENEWAL' AND status = 'OPEN' AND period_start IS NOT DISTINCT FROM CAST(:next AS date))""")
+                .param("org", org).param("code", c.code()).param("next", s.getPeriodEnd()).scalar(Long.class);
         return n != null && n > 0;
     }
 
@@ -661,9 +666,10 @@ public class SubscriptionService {
     public BillingView removeCoupon(UUID org) {
         Subscription s = core.lock(org);
         UUID couponId = s.getCouponId();
+        boolean used = couponId == null || couponUsed(org, s, couponId);
         // the renewal made ahead goes first (voiding it would otherwise put a ONCE coupon back)
         core.replacePendingRenewal(org, s);
-        if (couponId != null && !couponUsed(org, couponId)) {
+        if (!used) {
             CouponRedemption.query(cs.getEm()).where(CouponRedemption._organisationId, org).andWhere(CouponRedemption._couponId, couponId)
                     .list().forEach(r -> {
                         cs.delete(r);
