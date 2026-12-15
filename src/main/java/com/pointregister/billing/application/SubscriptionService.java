@@ -26,8 +26,10 @@ public class SubscriptionService {
     private final CrudService cs;
     private final BillingCore core;
     private final PriceBook book;
+    private final com.pointregister.audit.application.AuditService audit;
 
-    SubscriptionService(CrudService cs, BillingCore core, PriceBook book) {
+    SubscriptionService(CrudService cs, BillingCore core, PriceBook book, com.pointregister.audit.application.AuditService audit) {
+        this.audit = audit;
         this.cs = cs;
         this.core = core;
         this.book = book;
@@ -640,12 +642,36 @@ public class SubscriptionService {
         return view(org, s, core.syncedItems(org, s));
     }
 
-    /** {@code DELETE /billing/coupon}: takes the coupon off (it can't be applied again). */
+    /** Whether an invoice of the organisation (not voided) took a discount from the coupon; an unknown coupon counts as used. */
+    private boolean couponUsed(UUID org, UUID couponId) {
+        PriceBook.Coupon c = book.coupon(couponId).orElse(null);
+        if (c == null) return true;
+        Long n = cs.sql("""
+                        SELECT count(*) FROM invoice WHERE organisation_id = :org AND coupon_code = :code AND status <> 'VOID' AND deleted_at IS NULL""")
+                .param("org", org).param("code", c.code()).scalar(Long.class);
+        return n != null && n > 0;
+    }
+
+    /**
+     * {@code DELETE /billing/coupon}: takes the coupon off. Taken off before any invoice used it (during a trial, say),
+     * the coupon is given back: the organisation may apply it again, and it no longer counts towards its maximum. Once
+     * an invoice has used it, it stays used.
+     */
     @Transactional(noRollbackFor = ApiError.class)
     public BillingView removeCoupon(UUID org) {
         Subscription s = core.lock(org);
+        UUID couponId = s.getCouponId();
         // the renewal made ahead goes first (voiding it would otherwise put a ONCE coupon back)
         core.replacePendingRenewal(org, s);
+        if (couponId != null && !couponUsed(org, couponId)) {
+            CouponRedemption.query(cs.getEm()).where(CouponRedemption._organisationId, org).andWhere(CouponRedemption._couponId, couponId)
+                    .list().forEach(r -> {
+                        cs.delete(r);
+                        // a hard delete the entity listener does not see: recorded here
+                        audit.record(org, com.pointregister.utils.CurrentUser.id(), "COUPON_GIVEN_BACK", "coupon_redemption", r.getId(),
+                                Map.of("couponId", couponId.toString()));
+                    });
+        }
         s.setCouponId(null);
         s.setCouponCyclesLeft(null);
         cs.save(s);

@@ -94,7 +94,7 @@ public class BillingController {
 
     @DeleteMapping("/billing/coupon")
     @PreAuthorize("@access.can('BILLING_MANAGE')")
-    @Operation(summary = "Take the coupon off")
+    @Operation(summary = "Take the coupon off (given back, to be applied again, when no invoice has used it yet)")
     public ResponseEntity<ApiResponse<SubscriptionService.BillingView>> removeCoupon() {
         return ResponseEntity.ok(ApiResponse.success("Coupon removed", HttpStatus.OK, subscriptions.removeCoupon(CurrentUser.organisationId())));
     }

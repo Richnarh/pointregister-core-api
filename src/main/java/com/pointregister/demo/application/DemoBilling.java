@@ -28,7 +28,8 @@ import java.util.*;
  * <ul>
  *     <li>Lakeside Academy: Education on Growth and Fleet on Starter (10% off), monthly by card; seven renewals paid,
  *     one of them after a failed charge.</li>
- *     <li>Meridian Civil Works: Construction on its trial, ending in five days.</li>
+ *     <li>Meridian Civil Works: Construction on its trial, ending in five days, with the WELCOME20 coupon entered by its
+ *     owner, waiting for the first invoice.</li>
  *     <li>Coastline Beach Hotel: Hospitality's renewal four days overdue, in grace.</li>
  *     <li>Kente Events Rentals: Rental's renewal twenty days overdue, read only.</li>
  *     <li>Savannah Water Trust: NGO by bank transfer, last month paid, this month's invoice open.</li>
@@ -266,7 +267,7 @@ class DemoBilling {
         job.runFor(d.org, today);
     }
 
-    /** Meridian Civil Works: Construction on Growth for its trial, ending in five days. */
+    /** Meridian Civil Works: Construction on Growth for its trial, ending in five days; its owner entered WELCOME20 already. */
     private void trial() {
         DemoContext d = packs.pilotOf("CONSTRUCTION");
         if (d == null || orgs.has(d, "invoice")) return;
@@ -283,6 +284,8 @@ class DemoBilling {
                     .param("org", d.org).update();
             return null;
         });
+        // a coupon entered during the trial: taken off the first invoice when the trial ends
+        d.as("owner", () -> subscriptions.applyCoupon(d.org, new SubscriptionService.CouponIn("WELCOME20")));
     }
 
     /** The subscription and its lines (made by enabling a sector; the job's first run makes them for an older organisation). */
