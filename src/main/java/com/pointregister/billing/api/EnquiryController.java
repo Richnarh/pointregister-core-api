@@ -38,7 +38,7 @@ public class EnquiryController {
     @PostMapping("/enquiries")
     @Operation(summary = "Send a sales or custom-work enquiry (public; 5 an hour per network) {type (ENTERPRISE, CUSTOM_WORK, OTHER), name, "
             + "email, phone?, organisationName?, sectors?, assetCount?, branchCount?, message, contactTime?, source?, website (leave empty), "
-            + "openedAt (epoch ms)}: answers {reference}")
+            + "elapsedMs (how long the form was open, measured in the browser)}: answers {reference}")
     public ResponseEntity<ApiResponse<EnquiryService.Received>> submit(@RequestBody EnquiryService.EnquiryIn request, HttpServletRequest http) {
         limit(http);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success("Enquiry received", HttpStatus.CREATED,

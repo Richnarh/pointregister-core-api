@@ -55,12 +55,12 @@ public class EnquiryService {
     }
 
     /**
-     * {@code website}: the honeypot (people leave it empty); {@code openedAt}: when the form was opened (epoch
-     * milliseconds); {@code sectors}: sector codes; {@code source}: LANDING, BILLING or HELP.
+     * {@code website}: the honeypot (people leave it empty); {@code elapsedMs}: how long the form was open, measured on
+     * the sender's device (its clock is never compared with ours, so a fast clock can't drop a real enquiry); {@code sectors}: sector codes; {@code source}: LANDING, BILLING or HELP.
      */
     public record EnquiryIn(String type, String name, String email, String phone, String organisationName, List<String> sectors,
                             Integer assetCount, Integer branchCount, String message, String contactTime, String source, String website,
-                            Long openedAt) {
+                            Long elapsedMs) {
     }
 
     public record Received(String reference) {
@@ -75,7 +75,7 @@ public class EnquiryService {
     public Received submit(EnquiryIn in, UUID org) {
         if (in == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Send the enquiry.", "ENQUIRY_INVALID");
         int year = AppTime.today().getYear();
-        if (looksLikeBot(in.website(), in.openedAt(), System.currentTimeMillis())) {
+        if (looksLikeBot(in.website(), in.elapsedMs())) {
             log.info("Enquiry dropped: looks automated");
             return new Received(String.format("ENQ-%d-%04d", year, 1 + new Random().nextInt(9000)));
         }
@@ -130,10 +130,10 @@ public class EnquiryService {
         return new Received(reference);
     }
 
-    /** The honeypot filled, or the form sent less than {@value #MIN_FORM_MILLIS} ms after it was opened. */
-    static boolean looksLikeBot(String honeypot, Long openedAt, long now) {
+    /** The honeypot filled, or the form sent less than {@value #MIN_FORM_MILLIS} ms after it was opened (as the sender measured it). */
+    static boolean looksLikeBot(String honeypot, Long elapsedMs) {
         if (honeypot != null && !honeypot.isBlank()) return true;
-        return openedAt != null && now - openedAt < MIN_FORM_MILLIS;
+        return elapsedMs != null && elapsedMs < MIN_FORM_MILLIS;
     }
 
     private static String required(String v, String what) {

@@ -114,10 +114,10 @@ class PricingRulesTest {
 
     @Test
     void a_bot_fills_the_honeypot_or_sends_too_fast() {
-        long now = 1_000_000;
-        assertThat(EnquiryService.looksLikeBot("http://spam", now - 60_000, now)).isTrue();
-        assertThat(EnquiryService.looksLikeBot(null, now - 1_000, now)).isTrue();
-        assertThat(EnquiryService.looksLikeBot("", now - 10_000, now)).isFalse();
-        assertThat(EnquiryService.looksLikeBot(null, null, now)).isFalse();
+        assertThat(EnquiryService.looksLikeBot("http://spam", 60_000L)).isTrue();
+        assertThat(EnquiryService.looksLikeBot(null, 1_000L)).isTrue();
+        assertThat(EnquiryService.looksLikeBot("", 10_000L)).isFalse();
+        assertThat(EnquiryService.looksLikeBot(null, 3_000L)).isFalse();
+        assertThat(EnquiryService.looksLikeBot(null, null)).isFalse();
     }
 }
