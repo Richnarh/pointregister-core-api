@@ -45,6 +45,13 @@ public final class StocktakeRules {
         }
     }
 
+    /** Whether a code scanned is the asset's code or tag (spaces and case aside). */
+    public static boolean codeMatches(String scanned, String code, String tagCode) {
+        if (scanned == null) return false;
+        String s = scanned.strip();
+        return s.equalsIgnoreCase(code == null ? null : code.strip()) || s.equalsIgnoreCase(tagCode == null ? null : tagCode.strip());
+    }
+
     /** A scan's client id: 400 {@code CLIENT_ID_REQUIRED} when blank or longer than 64. */
     public static String clientId(String clientId) {
         String c = clientId == null ? "" : clientId.trim();

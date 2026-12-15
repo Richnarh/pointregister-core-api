@@ -23,7 +23,7 @@ class RowLevelSecurityTest {
             "import_job", "import_row_error", "saved_view",
             "evidence_rule", "approval_rule", "approval", "custody_assignment", "damage_report", "asset_exit",
             "third_party", "movement_route_setting", "movement", "movement_item", "movement_step",
-            "stocktake", "stocktake_scope", "stocktake_variance", "stocktake_scan",
+            "stocktake", "stocktake_scope", "stocktake_variance", "stocktake_scan", "stocktake_extra",
             "inventory_snapshot_run", "inventory_snapshot", "data_export",
             "organisation_transfer_settings", "asset_lineage",
             "sync_tombstone", "device", "device_code_block", "device_sync_item", "sync_action", "sync_conflict",

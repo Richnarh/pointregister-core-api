@@ -118,6 +118,19 @@ final class DemoContext {
 
     // ---- acting as a member
 
+    /**
+     * The first of {@code keys} that is a demo member other than the one signed in: who signs off what the signed-in
+     * member prepared (segregation of duties, e.g. closing a stock-take they reconciled).
+     */
+    String other(String... keys) {
+        UUID me = com.pointregister.utils.CurrentUser.membershipId();
+        for (String k : keys) {
+            Person p = people.get(k);
+            if (p != null && !p.membershipId().equals(me)) return k;
+        }
+        throw new IllegalStateException("No other demo member in " + name);
+    }
+
     void as(String key, Runnable work) {
         as(key, () -> {
             work.run();

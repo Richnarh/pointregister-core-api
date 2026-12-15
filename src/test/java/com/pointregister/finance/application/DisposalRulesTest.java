@@ -113,6 +113,38 @@ class DisposalRulesTest {
         assertThat(DisposalRules.methodOfExit("SCRAPPED")).isEqualTo(Disposal.Method.SCRAP);
     }
 
+    @Test
+    void outsideAuthorityOfAPublicSectorWriteOff() {
+        // worn-out stores: the Minister; a loss (an asset missing): Parliament (PFM Act s.52)
+        assertThat(DisposalRules.requiredSteps(List.of("PUBLIC_SECTOR"), null, Disposal.Method.WRITE_OFF, false))
+                .containsExactly("BOARD_OF_SURVEY", "MINISTER");
+        assertThat(DisposalRules.requiredSteps(List.of("PUBLIC_SECTOR"), null, Disposal.Method.WRITE_OFF, true))
+                .containsExactly("BOARD_OF_SURVEY", "PARLIAMENT");
+        assertThat(DisposalRules.requiredSteps(List.of("PUBLIC_SECTOR"), null, Disposal.Method.AUCTION, true)).containsExactly("BOARD_OF_SURVEY");
+        assertThat(DisposalRules.requiredSteps(List.of("GENERAL_BUSINESS"), null, Disposal.Method.WRITE_OFF, true)).isEmpty();
+        assertThat(DisposalRules.extraSteps(List.of("minister"))).containsExactly("MINISTER");
+        // a board's missing assets ask for Parliament, which replaces the Minister
+        assertThat(DisposalRules.requiredSteps(List.of("PUBLIC_SECTOR"), List.of("PARLIAMENT"), Disposal.Method.WRITE_OFF, false))
+                .containsExactly("BOARD_OF_SURVEY", "PARLIAMENT");
+    }
+
+    @Test
+    void reservePriceTenderAndCertificates() {
+        assertCode(() -> DisposalRules.requireReserve(Disposal.Method.TENDER, List.of("PUBLIC_SECTOR"), null), "RESERVE_PRICE_REQUIRED");
+        assertCode(() -> DisposalRules.requireReserve(Disposal.Method.AUCTION, List.of("PUBLIC_SECTOR"), BigDecimal.ZERO), "RESERVE_PRICE_REQUIRED");
+        DisposalRules.requireReserve(Disposal.Method.TENDER, List.of("GENERAL_BUSINESS"), null);
+        DisposalRules.requireReserve(Disposal.Method.SCRAP, List.of("PUBLIC_SECTOR"), null);
+        assertCode(() -> DisposalRules.requireAtLeastReserve(Disposal.Method.AUCTION, new BigDecimal("1000"), new BigDecimal("999.99")),
+                "BELOW_RESERVE_PRICE");
+        DisposalRules.requireAtLeastReserve(Disposal.Method.AUCTION, new BigDecimal("1000"), new BigDecimal("1000"));
+        DisposalRules.requireAtLeastReserve(Disposal.Method.SALE, new BigDecimal("1000"), new BigDecimal("10"));
+        assertThat(DisposalRules.certificate(Disposal.Method.TENDER)).isEqualTo(DisposalRules.Certificate.SALE);
+        assertThat(DisposalRules.certificate(Disposal.Method.DESTROYED)).isEqualTo(DisposalRules.Certificate.DESTRUCTION);
+        assertThat(DisposalRules.certificate(Disposal.Method.DONATION)).isEqualTo(DisposalRules.Certificate.GENERAL);
+        assertThat(DisposalRules.witnesses(Arrays.asList(" Ama ", null, "Ama", "Kofi"))).containsExactly("Ama", "Kofi");
+        assertCode(() -> DisposalRules.witnesses(java.util.stream.IntStream.range(0, 11).mapToObj(i -> "W" + i).toList()), "TOO_MANY_WITNESSES");
+    }
+
     private static void assertCode(Runnable r, String code) {
         assertThatThrownBy(r::run).isInstanceOf(ApiError.class).extracting(e -> ((ApiError) e).getDetails()).isEqualTo(code);
     }

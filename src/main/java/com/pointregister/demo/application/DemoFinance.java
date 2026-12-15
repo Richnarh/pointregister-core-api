@@ -355,6 +355,12 @@ class DemoFinance {
         // a revaluation of a vehicle, measured at revaluation from now on
         d.created.stream().filter(a -> a.name().startsWith("Toyota Hilux pickup 1")).findFirst().ifPresent(v -> c.run("revaluation", () -> {
             for (FinanceBooks.AssetBookView b : books.assetBooks(v.id())) {
+                if (b.bookType() == Book.Type.TAX) {
+                    // the pickup is also used privately one day in ten: only 90 % of it joins the tax pool
+                    books.update(v.id(), b.bookId(), new FinanceBooks.BookChange(b.version(), "Used privately at weekends", null, null, null, null,
+                            null, null, null, null, null, null, null, null, new BigDecimal("90"), false));
+                    continue;
+                }
                 if (b.bookType() != Book.Type.ACCOUNTING) continue;
                 books.update(v.id(), b.bookId(), new FinanceBooks.BookChange(b.version(), "Fleet measured at revaluation from this year", null, null,
                         null, null, null, null, null, null, null, AssetBook.Measurement.REVALUATION, null, null));
@@ -380,13 +386,13 @@ class DemoFinance {
             d.as("finance", () -> disposals.execute(approved.id(), new DisposalService.Execution(approved.version(), "Yaw Ofori (staff)", AppTime.today(),
                     new BigDecimal("950"), new BigDecimal("50"), null, null, null, List.of(d.document("Receipt RCPT-5531")))));
         });
-        // waiting for Finance: a vehicle at auction (over the GHS 10,000 rule)
+        // waiting for Finance: a vehicle offered by tender against a reserve price (over the GHS 10,000 rule)
         c.run("disposal (pending)", () -> {
             // a vehicle or machine nothing holds (the first pickup waits on a movement's approval)
             AssetService.AssetView pickup = d.as("manager", () -> d.live(expensive(d), DemoContext::free, 1)).getFirst();
             DisposalService.DisposalView v = d.as("manager", () -> disposals.create(new DisposalService.NewDisposal(List.of(pickup.id()), null, null,
-                    Disposal.Method.AUCTION, "High mileage; replace with a new pickup", new BigDecimal("95000"), "GHS", null,
-                    List.of(d.document("Auctioneer's estimate")))));
+                    Disposal.Method.TENDER, "High mileage; replace with a new pickup", new BigDecimal("95000"), "GHS", null,
+                    List.of(d.document("Valuer's estimate")), new BigDecimal("85000"))));
             d.as("manager", () -> disposals.submit(v.id(), new DisposalService.Submit(v.version())));
         });
         // approved, to be carried out: a donation

@@ -79,10 +79,15 @@ public class ReportService {
     private final ExitService exits;
     private final ConditionService condition;
     private final OrganisationService organisations;
+    private final com.pointregister.finance.application.FinanceReports finance;
+    private final com.pointregister.access.application.AccessService access;
 
     public ReportService(CrudService cs, InventoryService inventory, MovementService movements, MovementOverview overview,
                          StocktakeService stocktakes, ExitService exits, ConditionService condition,
-                         OrganisationService organisations) {
+                         OrganisationService organisations, com.pointregister.finance.application.FinanceReports finance,
+                         com.pointregister.access.application.AccessService access) {
+        this.finance = finance;
+        this.access = access;
         this.cs = cs;
         this.inventory = inventory;
         this.movements = movements;
@@ -224,15 +229,34 @@ public class ReportService {
         v.counts().forEach((result, n) -> summary.row(label(result.name()), n, money(v.cost().getOrDefault(result, Map.of()))));
         TableBuilder lines = new TableBuilder("Lines", ReportLayouts.STOCKTAKE_LINES);
         all(page -> stocktakes.lines(p.id(), page, null, false)).forEach(l -> lines.row(l.assetCode(), l.assetName(), l.categoryName(),
-                label(l.result().name()), l.expected(), l.firstScannedAt(), l.resolution() == null ? null : label(l.resolution().name()),
-                l.resolutionNote()));
-        TableBuilder unknown = new TableBuilder("Unknown codes", ReportLayouts.STOCKTAKE_UNKNOWN);
-        v.unknownCodes().forEach(unknown::row);
-        List<Fact> facts = List.of(new Fact("Stock-take", s.number() + " " + Objects.requireNonNullElse(s.name(), "")),
+                label(l.result().name()), l.expected(), l.firstScannedAt(), l.countedBy(),
+                l.conditionSeen() == null ? null : label(l.conditionSeen().name()),
+                l.resolution() == null ? null : label(l.resolution().name()), l.resolvedBy(), l.resolutionNote()));
+        // codes found that are not on the register: taken on charge, left off with a reason, or not settled yet
+        Map<String, StocktakeService.ExtraView> settled = new HashMap<>();
+        v.unknown().forEach(x -> settled.put(x.code(), x));
+        TableBuilder unknown = new TableBuilder("Found, not on the register", ReportLayouts.STOCKTAKE_UNKNOWN);
+        v.unknownCodes().forEach(c -> {
+            StocktakeService.ExtraView x = settled.get(c);
+            unknown.row(c, x == null ? "Not settled" : "TAKEN_ON_CHARGE".equals(x.resolution().name()) ? "Taken on charge" : "Left off the register",
+                    x == null ? null : x.assetCode(), x == null ? null : x.note());
+        });
+        StocktakeService.People people = stocktakes.people(p.id());
+        List<Fact> facts = new ArrayList<>(List.of(new Fact("Stock-take", s.number() + " " + Objects.requireNonNullElse(s.name(), "")),
                 new Fact("Branch", Objects.requireNonNullElse(s.branchName(), "")), new Fact("Status", label(s.status().name())),
                 new Fact("Started", ReportDocument.text(s.startedAt())), new Fact("Closed", ReportDocument.text(s.closedAt())),
-                new Fact("Expected", String.valueOf(v.expected())));
-        return new ReportDocument("Stock-take result", orgName(), facts, List.of(summary.build(), lines.build(), unknown.build()));
+                new Fact("Expected", String.valueOf(v.expected()))));
+        if (!people.counters().isEmpty()) facts.add(new Fact("Counted by", String.join(", ", people.counters())));
+        if (!people.reconcilers().isEmpty()) facts.add(new Fact("Reconciled by", String.join(", ", people.reconcilers())));
+        if (people.closedBy() != null) facts.add(new Fact("Closed by", people.closedBy()));
+        if (people.selfClosed()) facts.add(new Fact("Segregation", "Closed by the person who settled the differences: nobody else could close it"));
+        // the count sheet is signed by each counter and by the supervisor who checked the count and its differences
+        List<String> signatures = new ArrayList<>();
+        people.counters().forEach(c -> signatures.add("Counted by: " + c));
+        if (signatures.isEmpty()) signatures.add("Counted by");
+        signatures.add(people.closedBy() == null ? "Supervisor" : "Supervisor: " + people.closedBy());
+        return new ReportDocument("Stock-take result", orgName(), facts, List.of(summary.build(), lines.build(), unknown.build()), null, null,
+                false, signatures);
     }
 
     // ---- movements
@@ -294,7 +318,9 @@ public class ReportService {
 
     /**
      * A ZIP for the auditors: the register and the inventory by branch at the period's end, and the movements, exits,
-     * damage reports and stock-takes of the period, each as an Excel workbook. {@code from} and {@code to} are required.
+     * damage reports and stock-takes of the period, each as an Excel workbook; with the finance schedules (fixed asset
+     * schedule, net book values, depreciation, additions and disposals, capital allowances, revaluations) for a member
+     * who may see the finance books. {@code from} and {@code to} are required.
      */
     private File auditPack(Params p) {
         if (p.from() == null || p.to() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the period.", "PERIOD_REQUIRED");
@@ -311,6 +337,15 @@ public class ReportService {
         docs.put("exits", exitsReport(p.from(), p.to(), p.branchId(), p.sector()));
         docs.put("damage-reports", damageReport(p.from(), p.to(), p.branchId(), p.sector()));
         docs.put("stock-takes", stocktakesReport(p.from(), p.to(), p.branchId()));
+        // the finance schedules, which the auditors reconcile to the register (only for who may see the books)
+        boolean withFinance = access.can("FINANCE_VIEW");
+        Map<String, byte[]> financeFiles = new LinkedHashMap<>();
+        if (withFinance) {
+            for (String type : List.of("SCHEDULE", "NBV_REGISTER", "DEPRECIATION", "ADDITIONS_DISPOSALS", "CAPITAL_ALLOWANCE", "REVALUATIONS")) {
+                financeFiles.put("finance-" + type.toLowerCase(java.util.Locale.ROOT).replace('_', '-'),
+                        finance.report(type, "xlsx", null, p.from(), end, p.branchId(), p.sector()).bytes());
+            }
+        }
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(out)) {
             for (Map.Entry<String, ReportDocument> e : docs.entrySet()) {
@@ -318,9 +353,16 @@ public class ReportService {
                 ReportWriter.write(e.getValue(), Format.XLSX, zip);
                 zip.closeEntry();
             }
+            for (Map.Entry<String, byte[]> e : financeFiles.entrySet()) {
+                zip.putNextEntry(new ZipEntry(e.getKey() + ".xlsx"));
+                zip.write(e.getValue());
+                zip.closeEntry();
+            }
             zip.putNextEntry(new ZipEntry("README.txt"));
             zip.write(("Audit pack of " + orgName() + " for " + p.from() + " to " + p.to() + ", made " + AppTime.now().toLocalDate()
-                    + ".\r\nRegister, inventory and missing assets are as at " + end + "; the rest covers the period.\r\n")
+                    + ".\r\nRegister, inventory and missing assets are as at " + end + "; the rest covers the period.\r\n"
+                    + (withFinance ? "The finance schedules (finance-*.xlsx) cover the period up to " + end + ".\r\n"
+                    : "The finance schedules are left out: the member who made the pack may not see the finance books.\r\n"))
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8));
             zip.closeEntry();
         } catch (IOException e) {

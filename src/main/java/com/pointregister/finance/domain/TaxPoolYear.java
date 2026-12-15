@@ -174,4 +174,52 @@ public class TaxPoolYear extends OrganisationRecord {
     public static QueryBuilder<TaxPoolYear> query(EntityManager em) {
         return new QueryBuilder<>(em, TaxPoolYear.class);
     }
+
+    public static final String _basisDays = "basisDays";
+    @Column(name = "basis_days")
+    private Integer basisDays;
+
+    public static final String _repairs = "repairs";
+    @Column(name = "repairs")
+    private java.math.BigDecimal repairs = java.math.BigDecimal.ZERO;
+
+    public static final String _repairsAdded = "repairsAdded";
+    @Column(name = "repairs_added")
+    private java.math.BigDecimal repairsAdded = java.math.BigDecimal.ZERO;
+
+    public static final String _allowanceNote = "allowanceNote";
+    @Column(name = "allowance_note")
+    private String allowanceNote;
+
+    public Integer getBasisDays() {
+        return basisDays;
+    }
+
+    public void setBasisDays(Integer basisDays) {
+        this.basisDays = basisDays;
+    }
+
+    public java.math.BigDecimal getRepairs() {
+        return repairs;
+    }
+
+    public void setRepairs(java.math.BigDecimal repairs) {
+        this.repairs = repairs;
+    }
+
+    public java.math.BigDecimal getRepairsAdded() {
+        return repairsAdded;
+    }
+
+    public void setRepairsAdded(java.math.BigDecimal repairsAdded) {
+        this.repairsAdded = repairsAdded;
+    }
+
+    public String getAllowanceNote() {
+        return allowanceNote;
+    }
+
+    public void setAllowanceNote(String allowanceNote) {
+        this.allowanceNote = allowanceNote;
+    }
 }

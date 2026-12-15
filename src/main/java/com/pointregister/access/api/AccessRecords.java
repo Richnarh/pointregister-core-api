@@ -82,21 +82,29 @@ public final class AccessRecords {
     public record MemberView(UUID id, UUID userId, String email, String fullName, String role, String status,
                              String branchScope, BranchRef homeBranch, List<BranchRef> branches,
                              boolean needsHomeBranch, String homeBranchIssue, OffsetDateTime joinedAt, long version,
-                             String sectorScope, List<String> sectorCodes) {
+                             String sectorScope, List<String> sectorCodes, String staffNumber, String jobTitle) {
     }
 
     /**
      * Change any of role, status (ACTIVE or SUSPENDED), home branch, branch scope and sector scope (SELECTED with
-     * {@code sectorCodes}); send the version read.
+     * {@code sectorCodes}), and the staff number and job title (shown on the asset register; blank clears them); send
+     * the version read.
      */
     public record UpdateMemberRequest(String roleCode, Membership.Status status, UUID homeBranchId,
                                       Membership.BranchScope branchScope, @Size(max = 50) List<UUID> branchIds,
                                       @NotNull Long version, Membership.SectorScope sectorScope,
-                                      @Size(max = 20) List<String> sectorCodes) {
+                                      @Size(max = 20) List<String> sectorCodes, @Size(max = 40) String staffNumber,
+                                      @Size(max = 120) String jobTitle) {
         /** The request without sector changes (callers from before sector scopes). */
         public UpdateMemberRequest(String roleCode, Membership.Status status, UUID homeBranchId,
                                    Membership.BranchScope branchScope, List<UUID> branchIds, Long version) {
-            this(roleCode, status, homeBranchId, branchScope, branchIds, version, null, null);
+            this(roleCode, status, homeBranchId, branchScope, branchIds, version, null, null, null, null);
+        }
+
+        /** The request without staff details. */
+        public UpdateMemberRequest(String roleCode, Membership.Status status, UUID homeBranchId, Membership.BranchScope branchScope,
+                                   List<UUID> branchIds, Long version, Membership.SectorScope sectorScope, List<String> sectorCodes) {
+            this(roleCode, status, homeBranchId, branchScope, branchIds, version, sectorScope, sectorCodes, null, null);
         }
     }
 

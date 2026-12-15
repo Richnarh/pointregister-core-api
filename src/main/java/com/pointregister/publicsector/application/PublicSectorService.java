@@ -79,7 +79,8 @@ public class PublicSectorService {
 
     public record RegisterLine(UUID assetId, String code, String name, String pfmClass, String embossedNumber, UUID branchId, String branchName,
                                String location, LocalDate acquiredOn, String fundingSource, BigDecimal cost, BigDecimal depreciation, BigDecimal nbv,
-                               String condition, String custodianName, String status) {
+                               String condition, String custodianName, String status, String serialNumber, String usage, String cagdStatus,
+                               String cagdCondition) {
     }
 
     public record ClassTotal(String pfmClass, int assets, BigDecimal cost, BigDecimal depreciation, BigDecimal nbv) {
@@ -121,23 +122,33 @@ public class PublicSectorService {
                             String createdBy) {
     }
 
+    /**
+     * A board: at least the chair and two members, the technically qualified one among them ({@code technicalMember})
+     * and, if one sits on it, the one member from the department surveyed ({@code departmentMember}).
+     */
     public record SurveyIn(Long version, String title, UUID branchId, LocalDate convenedOn, String chair, List<String> members, List<UUID> assetIds,
-                           Boolean allAssets, String summary) {
+                           Boolean allAssets, String summary, String technicalMember, String departmentMember) {
     }
 
-    /** {@code clearConditionSeen}: back to not recorded. The recommendation follows the finding and is not cleared on its own. */
+    /**
+     * {@code clearConditionSeen}: back to not recorded. The recommendation follows the finding and is not cleared on its
+     * own. {@code cause}: why it is in this state (fair wear and tear or another); {@code estimatedValue}: its market
+     * value, needed for an auction.
+     */
     public record ItemIn(Long version, BoardSurveyItem.Finding finding, BoardSurveyItem.Recommendation recommendation, String conditionSeen, String note,
-                         Boolean clearConditionSeen) {
+                         Boolean clearConditionSeen, BoardSurveyItem.Cause cause, BigDecimal estimatedValue) {
     }
 
     public record ItemView(UUID id, UUID assetId, String code, String name, String embossedNumber, BoardSurveyItem.Finding finding,
                            BoardSurveyItem.Recommendation recommendation, String conditionSeen, String note, UUID disposalId, String disposalNumber,
-                           long version) {
+                           long version, BoardSurveyItem.Cause cause, BigDecimal estimatedValue, String location, LocalDate acquiredOn, BigDecimal cost,
+                           BigDecimal nbv) {
     }
 
     public record SurveyLine(UUID id, String number, String title, UUID branchId, String branchName, LocalDate convenedOn, String chair,
                              List<String> members, BoardSurvey.Status status, int assets, int recorded, Map<String, Integer> recommendations,
-                             OffsetDateTime submittedAt, OffsetDateTime approvedAt, String summary, String createdBy, long version) {
+                             OffsetDateTime submittedAt, OffsetDateTime approvedAt, String summary, String createdBy, long version,
+                             String technicalMember, String departmentMember) {
     }
 
     public record SurveyDetail(SurveyLine survey, List<ItemView> items) {
@@ -174,9 +185,22 @@ public class PublicSectorService {
         for (Map.Entry<String, List<RegisterLine>> e : ordered(byClass).entrySet()) {
             ReportDocument.TableBuilder t = new ReportDocument.TableBuilder(e.getKey(), ReportLayouts.PS_PFM_REGISTER);
             for (RegisterLine l : e.getValue()) {
-                t.row(l.code(), l.name(), l.embossedNumber(), l.location() == null ? l.branchName() : l.branchName() + ", " + l.location(),
+                t.row(l.code(), l.name(), l.embossedNumber(), l.serialNumber(), l.location() == null ? l.branchName() : l.branchName() + ", " + l.location(),
                         l.acquiredOn() == null ? "" : DAY.format(l.acquiredOn()), l.fundingSource(), l.cost(), l.depreciation(), l.nbv(),
-                        label(l.condition()), l.custodianName());
+                        l.cagdStatus(), l.cagdCondition(), l.usage(), l.custodianName());
+            }
+            tables.add(t.build());
+        }
+        // land and buildings with the particulars of s.52(4): tenure, title, address, area, lease
+        List<RegisterLine> landAndBuildings = all.stream().filter(l -> "Land".equals(l.pfmClass()) || "Buildings".equals(l.pfmClass())).toList();
+        if (!landAndBuildings.isEmpty()) {
+            Map<UUID, Map<String, String>> land = landParticulars(landAndBuildings.stream().map(RegisterLine::assetId).toList());
+            ReportDocument.TableBuilder t = new ReportDocument.TableBuilder("Land and buildings (s.52(4))", ReportLayouts.PS_PFM_LAND);
+            for (RegisterLine l : landAndBuildings) {
+                Map<String, String> x = land.getOrDefault(l.assetId(), Map.of());
+                t.row(l.code(), l.name(), label(x.get("land_tenure")), x.get("land_title_number"), x.get("digital_address"), x.get("area_acres"),
+                        l.acquiredOn() == null ? "" : DAY.format(l.acquiredOn()), l.cost(), x.get("lessee") == null ? x.get("lease_expiry")
+                                : x.get("lessee") + (x.get("lease_expiry") == null ? "" : " to " + x.get("lease_expiry")));
             }
             tables.add(t.build());
         }
@@ -185,7 +209,9 @@ public class PublicSectorService {
         List<ReportDocument.Fact> facts = List.of(new ReportDocument.Fact("As at", DAY.format(AppTime.today())), scopeFact(branchId),
                 new ReportDocument.Fact("Assets", String.valueOf(all.size())), new ReportDocument.Fact("Cost", money(cost)),
                 new ReportDocument.Fact("Net book value", money(nbv)));
-        ReportDocument doc = new ReportDocument("Register of assets (Public Financial Management Act, 2016)", organisations.current().getName(), facts, tables);
+        // the statement of assets is signed by the Principal Spending Officer (s.80)
+        ReportDocument doc = new ReportDocument("Register of assets (Public Financial Management Act, 2016)", organisations.current().getName(), facts, tables,
+                null, null, false, List.of("Prepared by: Fixed Asset Coordinating Unit", "Head of finance", "Principal Spending Officer"));
         return document("pfm-register-" + AppTime.today(), doc, format);
     }
 
@@ -193,14 +219,16 @@ public class PublicSectorService {
         Map<String, Object> p = new HashMap<>();
         String where = scope(branchId, sector, p) + (extra == null ? "" : extra);
         record Row(UUID id, String code, String name, String cls, String emb, UUID branch, String branchName, String location, LocalDate acquired,
-                   String funding, BigDecimal cost, BigDecimal dep, BigDecimal nbv, String cond, UUID custodian, String status) {
+                   String funding, BigDecimal cost, BigDecimal dep, BigDecimal nbv, String cond, UUID custodian, String status, String serial, boolean wip) {
         }
         List<Row> rows = cs.sql("""
                         SELECT a.id AS id, a.code AS code, a.name AS name, a.attributes ->> 'pfm_class' AS cls, a.attributes ->> 'embossed_number' AS emb,
                                a.branch_id AS branch, b.name AS branch_name, l.name AS location, a.acquisition_date AS acquired,
                                a.attributes ->> 'funding_source' AS funding, COALESCE(bk.cost, a.acquisition_cost, 0) AS cost,
                                COALESCE(bk.accumulated, 0) AS dep, COALESCE(bk.nbv, a.acquisition_cost, 0) AS nbv, a.current_condition AS cond,
-                               a.custodian_membership_id AS custodian, a.status AS status
+                               a.custodian_membership_id AS custodian, a.status AS status,
+                               COALESCE(a.attributes ->> 'serial_number', a.attributes ->> 'chassis_number') AS serial,
+                               (a.acquisition_type = 'CONSTRUCTED' AND a.in_service_date IS NULL) AS wip
                         FROM asset a JOIN branch b ON b.id = a.branch_id LEFT JOIN location l ON l.id = a.location_id
                         LEFT JOIN LATERAL\s""" + BOOK + """
                  bk ON true
@@ -208,10 +236,42 @@ public class PublicSectorService {
                 .params(p)
                 .list(r -> new Row((UUID) r.get(0), r.getString(1), r.getString(2), r.getString(3), r.getString(4), (UUID) r.get(5), r.getString(6),
                         r.getString(7), localDate(r.get(8)), r.getString(9), (BigDecimal) r.get(10), (BigDecimal) r.get(11), (BigDecimal) r.get(12),
-                        r.getString(13), (UUID) r.get(14), r.getString(15)));
+                        r.getString(13), (UUID) r.get(14), r.getString(15), r.getString(16), Boolean.TRUE.equals(r.get(17))));
         Map<UUID, String> names = access.memberNames(rows.stream().map(Row::custodian).filter(Objects::nonNull).distinct().toList());
-        return rows.stream().map(r -> new RegisterLine(r.id(), r.code(), r.name(), r.cls(), r.emb(), r.branch(), r.branchName(), r.location(), r.acquired(),
-                r.funding(), r.cost(), r.dep(), r.nbv(), r.cond(), r.custodian() == null ? null : names.get(r.custodian()), r.status())).toList();
+        // the person assigned: name, staff number and position (CAGD)
+        Map<UUID, String> staff = new HashMap<>();
+        List<UUID> custodians = rows.stream().map(Row::custodian).filter(Objects::nonNull).distinct().toList();
+        if (!custodians.isEmpty()) {
+            cs.sql("SELECT id, staff_number, job_title FROM membership WHERE id IN (:ids)").param("ids", custodians)
+                    .list(r -> staff.put((UUID) r.get(0), String.join(", ", java.util.stream.Stream.of(r.getString(1), r.getString(2))
+                            .filter(x -> x != null && !x.isBlank()).toList())));
+        }
+        return rows.stream().map(r -> {
+            String who = r.custodian() == null ? null : names.get(r.custodian());
+            String details = r.custodian() == null ? "" : staff.getOrDefault(r.custodian(), "");
+            return new RegisterLine(r.id(), r.code(), r.name(), r.cls(), r.emb(), r.branch(), r.branchName(), r.location(), r.acquired(),
+                    r.funding(), r.cost(), r.dep(), r.nbv(), r.cond(), who == null || details.isEmpty() ? who : who + " (" + details + ")", r.status(),
+                    r.serial(), r.custodian() == null ? "Pool" : "Assigned", PublicSectorRules.cagdStatus(r.status(), r.wip()),
+                    PublicSectorRules.cagdCondition(r.status(), r.cond()));
+        }).toList();
+    }
+
+    /** The land particulars kept on the assets (the Land pack's attributes). */
+    private Map<UUID, Map<String, String>> landParticulars(List<UUID> assetIds) {
+        Map<UUID, Map<String, String>> out = new HashMap<>();
+        List<String> keys = List.of("land_tenure", "land_title_number", "digital_address", "area_acres", "lessee", "lease_expiry");
+        StringBuilder select = new StringBuilder("SELECT id");
+        keys.forEach(k -> select.append(", attributes ->> '").append(k).append("'"));
+        cs.sql(select + " FROM asset WHERE id IN (:ids)").param("ids", assetIds).list(r -> {
+            Map<String, String> m = new HashMap<>();
+            for (int i = 0; i < keys.size(); i++) {
+                String v = r.getString(i + 1);
+                if (v != null && !v.isBlank()) m.put(keys.get(i), v);
+            }
+            out.put((UUID) r.get(0), m);
+            return null;
+        });
+        return out;
     }
 
     /** A filter value: none given matches all; NONE matches those without one ("Not classed", "Not recorded"). */
@@ -429,7 +489,8 @@ public class PublicSectorService {
     /**
      * {@code POST /public-sector/board-surveys}: a board convened for a branch: its title, day, chair and members, and
      * the assets before it (those named, or every asset of the branch and those below it). Numbered BOS-yyyy-nnnnn.
-     * 400 {@code TITLE_REQUIRED}, {@code BRANCH_REQUIRED}, {@code CHAIR_REQUIRED}, {@code ASSETS_REQUIRED}.
+     * 400 {@code TITLE_REQUIRED}, {@code BRANCH_REQUIRED}, {@code CHAIR_REQUIRED}, {@code ASSETS_REQUIRED}, {@code BOARD_TOO_SMALL},
+     * {@code TECHNICAL_MEMBER_REQUIRED}, {@code TECHNICAL_MEMBER_NOT_ON_BOARD}, {@code DEPARTMENT_MEMBER_NOT_ON_BOARD}.
      */
     @Transactional
     public SurveyDetail createSurvey(SurveyIn in) {
@@ -446,6 +507,9 @@ public class PublicSectorService {
         s.setConvenedOn(on);
         s.setChair(PublicSectorRules.required(in.chair(), 160, "CHAIR_REQUIRED", "Name the chair of the board."));
         s.setMembers(members(in.members()));
+        PublicSectorRules.Makeup makeup = PublicSectorRules.makeup(s.getChair(), s.getMembers(), in.technicalMember(), in.departmentMember());
+        s.setTechnicalMember(makeup.technicalMember());
+        s.setDepartmentMember(makeup.departmentMember());
         cs.save(s);
         cs.flush();
         List<UUID> assets = Boolean.TRUE.equals(in.allAssets()) ? branchAssets(branch) : in.assetIds() == null ? List.of() : in.assetIds();
@@ -467,8 +531,9 @@ public class PublicSectorService {
 
     /**
      * {@code PATCH /public-sector/board-surveys/{id}/items/{itemId}}: the board's finding on an asset, its recommendation
-     * (by default what the finding calls for), the condition seen and a note. 400 {@code RECOMMENDATION_INVALID},
-     * {@code CONDITION_INVALID}; 409 {@code SURVEY_NOT_OPEN}, {@code VERSION_CONFLICT}.
+     * (by default what the finding calls for), the condition seen, the cause, the estimated market value and a note. 400
+     * {@code RECOMMENDATION_INVALID}, {@code CONDITION_INVALID}, {@code AMOUNT_INVALID}; 409 {@code SURVEY_NOT_OPEN},
+     * {@code VERSION_CONFLICT}.
      */
     @Transactional
     public ItemView recordFinding(UUID id, UUID itemId, ItemIn in) {
@@ -493,22 +558,35 @@ public class PublicSectorService {
             i.setConditionSeen(c);
         }
         if (in.note() != null) i.setNote(PublicSectorRules.text(in.note(), 1000, "TEXT_TOO_LONG"));
+        if (in.cause() != null) i.setCause(in.cause());
+        if (in.estimatedValue() != null) i.setEstimatedValue(PublicSectorRules.amount(in.estimatedValue()));
         cs.save(i);
         cs.flush();
         return items(s.getId()).stream().filter(x -> x.id().equals(i.getId())).findFirst().orElseThrow();
     }
 
-    /** {@code POST /public-sector/board-surveys/{id}/submit} {version, summary}: every asset has its finding. 400 {@code FINDINGS_MISSING}. */
+    /**
+     * {@code POST /public-sector/board-surveys/{id}/submit} {version, summary, members, technicalMember, departmentMember}:
+     * the board's make-up checked (members and its technical and department members may be completed here), every asset
+     * with its finding, the cause of any asset not serviceable and the estimated value of any for auction. 400
+     * {@code FINDINGS_MISSING}, {@code CAUSE_MISSING}, {@code ESTIMATE_MISSING} and the make-up's codes.
+     */
     @Transactional
     public SurveyDetail submit(UUID id, SurveyIn in) {
         require("BOARD_OF_SURVEY", "Board of survey");
         BoardSurvey s = surveyInReach(id);
         lock(s, in == null ? null : in.version());
         requireOpen(s);
-        long missing = BoardSurveyItem.query(cs.getEm()).where(BoardSurveyItem._surveyId, s.getId()).andWhereIsNull(BoardSurveyItem._finding)
-                .andWhereIsNull(BoardSurveyItem._deletedAt).count();
-        if (missing > 0) throw new ApiError(HttpStatus.BAD_REQUEST, missing + " assets have no finding yet.", "FINDINGS_MISSING");
-        if (in.summary() != null) s.setSummary(PublicSectorRules.text(in.summary(), 4000, "TEXT_TOO_LONG"));
+        if (in != null && in.members() != null) s.setMembers(members(in.members()));
+        PublicSectorRules.Makeup makeup = PublicSectorRules.makeup(s.getChair(), s.getMembers(),
+                in != null && in.technicalMember() != null ? in.technicalMember() : s.getTechnicalMember(),
+                in != null && in.departmentMember() != null ? in.departmentMember() : s.getDepartmentMember());
+        s.setTechnicalMember(makeup.technicalMember());
+        s.setDepartmentMember(makeup.departmentMember());
+        PublicSectorRules.requireSubmittable(items(s.getId()).stream()
+                .map(i -> new PublicSectorRules.ItemFacts(i.code() == null ? i.name() : i.code(), i.finding(), i.recommendation(), i.cause(), i.estimatedValue()))
+                .toList());
+        if (in != null && in.summary() != null) s.setSummary(PublicSectorRules.text(in.summary(), 4000, "TEXT_TOO_LONG"));
         s.setStatus(BoardSurvey.Status.SUBMITTED);
         s.setSubmittedAt(AppTime.now());
         cs.save(s);
@@ -542,10 +620,18 @@ public class PublicSectorService {
             if (m != null) byMethod.computeIfAbsent(m, k -> new ArrayList<>()).add(i);
         }
         for (Map.Entry<String, List<BoardSurveyItem>> e : byMethod.entrySet()) {
+            // an auction's reserve price: the board's estimated market values
+            // (none when the board gave no estimate: the disposal then asks for one before it is submitted)
+            BigDecimal reserve = "AUCTION".equals(e.getKey()) ? e.getValue().stream().map(BoardSurveyItem::getEstimatedValue).map(PublicSectorService::nz)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add) : null;
+            if (reserve != null && reserve.signum() == 0) reserve = null;
+            // the board found assets missing: a loss, written off with Parliament's approval (PFM Act s.52)
+            List<String> steps = "WRITE_OFF".equals(e.getKey()) && e.getValue().stream().anyMatch(i -> i.getFinding() == BoardSurveyItem.Finding.MISSING)
+                    ? List.of("PARLIAMENT") : null;
             DisposalService.DisposalView d = disposals.create(new DisposalService.NewDisposal(e.getValue().stream().map(BoardSurveyItem::getAssetId).toList(),
                     Disposal.SourceType.ASSET, null, Disposal.Method.valueOf(e.getKey()),
-                    "Board of survey " + s.getNumber() + ": " + label(e.getKey()).toLowerCase(Locale.ROOT) + " as the board recommends", null,
-                    financeSettings.settings().currency(), null, List.of()));
+                    "Board of survey " + s.getNumber() + ": " + label(e.getKey()).toLowerCase(Locale.ROOT) + " as the board recommends", reserve,
+                    financeSettings.settings().currency(), steps, List.of(), reserve));
             for (BoardSurveyItem i : e.getValue()) {
                 i.setDisposalId(d.id());
                 cs.save(i);
@@ -569,17 +655,29 @@ public class PublicSectorService {
                 new ReportDocument.Fact("Chair", s.getChair()), new ReportDocument.Fact("Members", String.join(", ", s.getMembers())),
                 new ReportDocument.Fact("Status", label(s.getStatus().name())), new ReportDocument.Fact("Assets", String.valueOf(l.assets()))));
         if (s.getApprovedAt() != null) facts.add(new ReportDocument.Fact("Approved", DAY.format(s.getApprovedAt().atZoneSameInstant(AppTime.ZONE))));
+        if (s.getTechnicalMember() != null) facts.add(new ReportDocument.Fact("Technical member", s.getTechnicalMember()));
+        if (s.getDepartmentMember() != null) facts.add(new ReportDocument.Fact("Member from the department", s.getDepartmentMember()));
         if (s.getSummary() != null) facts.add(new ReportDocument.Fact("Summary", s.getSummary()));
-        ReportDocument.TableBuilder t = new ReportDocument.TableBuilder("Findings and recommendations", ReportLayouts.PS_SURVEY_ITEMS);
+        facts.add(new ReportDocument.Fact("Copies to", "The store; Supply and Stores Inspectorate; Auditor-General; Ministry of Finance; "
+                + "Controller and Accountant-General"));
+        // the parts of Form SMM10: fair wear and tear apart from other causes, the serviceable last
+        Map<String, ReportDocument.TableBuilder> parts = new LinkedHashMap<>();
+        for (String part : List.of("Fair wear and tear", "Other causes (accident, theft or loss, negligence)", "Serviceable")) {
+            parts.put(part, new ReportDocument.TableBuilder(part, ReportLayouts.PS_SURVEY_ITEMS));
+        }
         for (ItemView i : items(s.getId())) {
-            t.row(i.code(), i.name(), i.embossedNumber(), label(i.conditionSeen()), label(i.finding() == null ? null : i.finding().name()),
+            parts.get(PublicSectorRules.reportPart(i.finding(), i.cause())).row(i.code(), i.name(), i.embossedNumber(), i.location(),
+                    i.acquiredOn() == null ? "" : DAY.format(i.acquiredOn()), i.cost(), i.nbv(), i.estimatedValue(), label(i.conditionSeen()),
+                    label(i.finding() == null ? null : i.finding().name()) + (i.cause() == null ? "" : " (" + label(i.cause().name()).toLowerCase(Locale.ROOT) + ")"),
                     label(i.recommendation() == null ? null : i.recommendation().name()) + (i.disposalNumber() == null ? "" : " (" + i.disposalNumber() + ")"),
                     i.note());
         }
         List<String> signatures = new ArrayList<>(List.of("Chair: " + s.getChair()));
-        s.getMembers().stream().limit(2).forEach(m -> signatures.add("Member: " + m));
-        ReportDocument doc = new ReportDocument("Board of survey report", organisations.current().getName(), facts, List.of(t.build()), null, null, false,
-                signatures);
+        s.getMembers().stream().filter(m -> !m.equals(s.getChair())).forEach(m -> signatures.add("Member: " + m
+                + (m.equals(s.getTechnicalMember()) ? " (technical)" : "") + (m.equals(s.getDepartmentMember()) ? " (department)" : "")));
+        signatures.add("Approved: head of entity");
+        ReportDocument doc = new ReportDocument("Board of survey report (Form SMM10)", organisations.current().getName(), facts,
+                parts.values().stream().map(ReportDocument.TableBuilder::build).toList(), null, null, false, signatures);
         return document(s.getNumber(), doc, format);
     }
 
@@ -730,7 +828,7 @@ public class PublicSectorService {
                     BigDecimal cost = (BigDecimal) r.get(8);
                     BigDecimal dep = (BigDecimal) r.get(9);
                     return new RegisterLine((UUID) r.get(0), r.getString(1), r.getString(2), r.getString(3), null, (UUID) r.get(4), r.getString(5), null,
-                            localDate(r.get(6)), r.getString(7), cost, dep, nz(cost).subtract(nz(dep)), null, null, null);
+                            localDate(r.get(6)), r.getString(7), cost, dep, nz(cost).subtract(nz(dep)), null, null, null, null, null, null, null);
                 });
     }
 
@@ -765,14 +863,20 @@ public class PublicSectorService {
         return cs.sql("""
                         SELECT i.id AS id, i.asset_id AS asset, a.code AS code, a.name AS name, a.attributes ->> 'embossed_number' AS emb, i.finding AS finding,
                                i.recommendation AS rec, i.condition_seen AS cond, i.note AS note, i.disposal_id AS disposal, d.number AS disposal_number,
-                               i.version AS version
+                               i.version AS version, i.cause AS cause, i.estimated_value AS estimate,
+                               CASE WHEN l.name IS NULL THEN b.name ELSE b.name || ', ' || l.name END AS place, a.acquisition_date AS acquired,
+                               COALESCE(bk.cost, a.acquisition_cost) AS cost, COALESCE(bk.nbv, a.acquisition_cost) AS nbv
                         FROM ps_board_survey_item i JOIN asset a ON a.id = i.asset_id LEFT JOIN disposal d ON d.id = i.disposal_id
+                        JOIN branch b ON b.id = a.branch_id LEFT JOIN location l ON l.id = a.location_id
+                        LEFT JOIN LATERAL\s""" + BOOK + """
+                 bk ON true
                         WHERE i.survey_id = :survey AND i.deleted_at IS NULL ORDER BY a.code""")
                 .param("survey", survey)
                 .list(r -> new ItemView((UUID) r.get(0), (UUID) r.get(1), r.getString(2), r.getString(3), r.getString(4),
                         r.get(5) == null ? null : BoardSurveyItem.Finding.valueOf(r.getString(5)),
                         r.get(6) == null ? null : BoardSurveyItem.Recommendation.valueOf(r.getString(6)), r.getString(7), r.getString(8), (UUID) r.get(9),
-                        r.getString(10), ((Number) r.get(11)).longValue()));
+                        r.getString(10), ((Number) r.get(11)).longValue(), r.get(12) == null ? null : BoardSurveyItem.Cause.valueOf(r.getString(12)),
+                        (BigDecimal) r.get(13), r.getString(14), localDate(r.get(15)), (BigDecimal) r.get(16), (BigDecimal) r.get(17)));
     }
 
     private SurveyLine line(BoardSurvey s) {
@@ -785,7 +889,8 @@ public class PublicSectorService {
             if (i.getRecommendation() != null) recs.merge(i.getRecommendation().name(), 1, Integer::sum);
         });
         return new SurveyLine(s.getId(), s.getNumber(), s.getTitle(), s.getBranchId(), branchName, s.getConvenedOn(), s.getChair(), List.copyOf(s.getMembers()),
-                s.getStatus(), n[0], n[1], recs, s.getSubmittedAt(), s.getApprovedAt(), s.getSummary(), s.getCreatedBy(), s.getVersion());
+                s.getStatus(), n[0], n[1], recs, s.getSubmittedAt(), s.getApprovedAt(), s.getSummary(), s.getCreatedBy(), s.getVersion(),
+                s.getTechnicalMember(), s.getDepartmentMember());
     }
 
     private BoardSurvey surveyInReach(UUID id) {

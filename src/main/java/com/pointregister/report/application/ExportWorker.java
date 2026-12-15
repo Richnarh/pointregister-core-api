@@ -52,7 +52,7 @@ class ExportWorker {
     static final List<String> TABLES = List.of("branch", "location", "organisation_sector", "asset_category", "field_definition",
             "category_field", "asset_code_setting", "code_pattern", "asset", "asset_event", "asset_code_alias", "evidence_rule",
             "custody_assignment", "damage_report", "asset_exit", "approval_rule", "approval", "third_party", "movement_route_setting",
-            "movement", "movement_item", "movement_step", "stocktake", "stocktake_scope", "stocktake_scan", "stocktake_variance",
+            "movement", "movement_item", "movement_step", "stocktake", "stocktake_scope", "stocktake_scan", "stocktake_variance", "stocktake_extra",
             "inventory_snapshot_run", "inventory_snapshot", "media");
     static final String AUDIT_TABLE = "audit_log";
 

@@ -203,7 +203,7 @@ public class DepreciationRunService {
         Map<UUID, UUID[]> where = assetPlaces(book.getId());
         for (AssetBook ab : AssetBook.query(cs.getEm()).where(AssetBook._bookId, book.getId()).andWhere(AssetBook._capitalised, true)
                 .andWhere(AssetBook._status, AssetBook.Status.ACTIVE).andWhereIsNull(AssetBook._deletedAt).list()) {
-            DepreciationRules.Charge c = DepreciationRules.chargeTo(state(ab), month, fs.getConvention(), units(ab), null);
+            DepreciationRules.Charge c = DepreciationRules.chargeTo(state(ab), month, fs.getConvention(), units(ab), null, fs.getFyStartMonth());
             if (c.none()) continue;
             DepreciationLine l = new DepreciationLine();
             l.setId(JavaUtils.genId());
@@ -230,7 +230,7 @@ public class DepreciationRunService {
                 DepreciationRules.State s0 = state(ab);
                 DepreciationRules.State ss = new DepreciationRules.State(s0.method(), s0.cost(), s0.residual(), s0.lifeMonths(), s0.annualRate(),
                         s0.totalUnits(), s0.unitsUsed(), shadow, s0.monthsCharged(), s0.inService(), s0.depreciatedTo());
-                l.setShadowAfter(DepreciationRules.chargeTo(ss, month, fs.getConvention(), units(ab), null).nbvAfter());
+                l.setShadowAfter(DepreciationRules.chargeTo(ss, month, fs.getConvention(), units(ab), null, fs.getFyStartMonth()).nbvAfter());
             } else {
                 l.setShadowAfter(c.nbvAfter());
             }

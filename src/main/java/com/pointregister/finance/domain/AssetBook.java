@@ -354,4 +354,28 @@ public class AssetBook extends OrganisationRecord {
     public static QueryBuilder<AssetBook> query(EntityManager em) {
         return new QueryBuilder<>(em, AssetBook.class);
     }
+
+    public static final String _businessUsePercent = "businessUsePercent";
+    @Column(name = "business_use_percent")
+    private java.math.BigDecimal businessUsePercent = java.math.BigDecimal.valueOf(100);
+
+    public static final String _nonCommercialVehicle = "nonCommercialVehicle";
+    @Column(name = "non_commercial_vehicle")
+    private boolean nonCommercialVehicle;
+
+    public java.math.BigDecimal getBusinessUsePercent() {
+        return businessUsePercent;
+    }
+
+    public void setBusinessUsePercent(java.math.BigDecimal businessUsePercent) {
+        this.businessUsePercent = businessUsePercent;
+    }
+
+    public boolean isNonCommercialVehicle() {
+        return nonCommercialVehicle;
+    }
+
+    public void setNonCommercialVehicle(boolean nonCommercialVehicle) {
+        this.nonCommercialVehicle = nonCommercialVehicle;
+    }
 }

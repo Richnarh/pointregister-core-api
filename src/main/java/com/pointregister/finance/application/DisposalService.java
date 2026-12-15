@@ -91,13 +91,22 @@ public class DisposalService {
         this.notices = notices;
     }
 
+    /** {@code reservePrice}: the least an auction or tender may accept (Act 663 s.84); a public-sector auction or tender needs one. */
     public record NewDisposal(List<UUID> assetIds, Disposal.SourceType sourceType, UUID sourceId, Disposal.Method method, String reason,
-                              BigDecimal estimatedProceeds, String currency, List<String> extraSteps, List<UUID> mediaIds) {
+                              BigDecimal estimatedProceeds, String currency, List<String> extraSteps, List<UUID> mediaIds, BigDecimal reservePrice) {
+        public NewDisposal(List<UUID> assetIds, Disposal.SourceType sourceType, UUID sourceId, Disposal.Method method, String reason,
+                           BigDecimal estimatedProceeds, String currency, List<String> extraSteps, List<UUID> mediaIds) {
+            this(assetIds, sourceType, sourceId, method, reason, estimatedProceeds, currency, extraSteps, mediaIds, null);
+        }
     }
 
     /** Only the values sent change; {@code assetIds} replaces the lot. */
     public record DisposalChange(Long version, List<UUID> assetIds, Disposal.Method method, String reason, BigDecimal estimatedProceeds,
-                                 String currency, List<String> extraSteps, List<UUID> mediaIds) {
+                                 String currency, List<String> extraSteps, List<UUID> mediaIds, BigDecimal reservePrice) {
+        public DisposalChange(Long version, List<UUID> assetIds, Disposal.Method method, String reason, BigDecimal estimatedProceeds,
+                              String currency, List<String> extraSteps, List<UUID> mediaIds) {
+            this(version, assetIds, method, reason, estimatedProceeds, currency, extraSteps, mediaIds, null);
+        }
     }
 
     public record Submit(Long version) {
@@ -118,8 +127,13 @@ public class DisposalService {
     public record Share(UUID assetId, BigDecimal proceeds) {
     }
 
+    /** {@code auctioneer}: who sold at an auction or tender; {@code witnesses}: who saw a destruction or scrapping (its certificate). */
     public record Execution(Long version, String buyer, LocalDate disposalDate, BigDecimal actualProceeds, BigDecimal costs,
-                            Allocation allocation, List<Share> shares, UUID movementId, List<UUID> mediaIds) {
+                            Allocation allocation, List<Share> shares, UUID movementId, List<UUID> mediaIds, String auctioneer, List<String> witnesses) {
+        public Execution(Long version, String buyer, LocalDate disposalDate, BigDecimal actualProceeds, BigDecimal costs,
+                         Allocation allocation, List<Share> shares, UUID movementId, List<UUID> mediaIds) {
+            this(version, buyer, disposalDate, actualProceeds, costs, allocation, shares, movementId, mediaIds, null, null);
+        }
     }
 
     public record ExtraStep(String step, boolean done, UUID confirmedByMembershipId, OffsetDateTime confirmedAt, String reference, String note) {
@@ -134,7 +148,7 @@ public class DisposalService {
                                String buyer, LocalDate disposalDate, UUID movementId, List<ExtraStep> extraSteps, UUID branchId,
                                UUID requestedByMembershipId, OffsetDateTime executedAt, String cancelReason, BigDecimal totalNbv,
                                BigDecimal totalGainLoss, List<ItemView> items, OffsetDateTime createdAt, String createdBy, long version,
-                               ApprovalService.State approval) {
+                               ApprovalService.State approval, BigDecimal reservePrice, String auctioneer, List<String> witnesses) {
     }
 
     // ---- the request
@@ -167,6 +181,7 @@ public class DisposalService {
         d.setReason(reason);
         d.setMethod(method);
         d.setEstimatedProceeds(estimate);
+        d.setReservePrice(DisposalRules.amount(in.reservePrice()));
         d.setCurrency(currency != null ? currency : assets.getFirst().currency() != null ? assets.getFirst().currency() : "GHS");
         d.setBranchId(commonBranch(assets));
         d.setRequestedByMembershipId(CurrentUser.membershipId());
@@ -195,6 +210,7 @@ public class DisposalService {
         if (in.method() != null) d.setMethod(DisposalRules.method(in.method()));
         if (in.reason() != null) d.setReason(DisposalRules.reason(in.reason()));
         if (in.estimatedProceeds() != null) d.setEstimatedProceeds(DisposalRules.amount(in.estimatedProceeds()));
+        if (in.reservePrice() != null) d.setReservePrice(DisposalRules.amount(in.reservePrice()));
         String currency = DisposalRules.currency(in.currency());
         if (currency != null) d.setCurrency(currency);
         if (in.extraSteps() != null) d.setApprovalExtra(extra(DisposalRules.extraSteps(in.extraSteps()), null));
@@ -233,7 +249,9 @@ public class DisposalService {
         // the sectors' own steps join those asked for
         Set<String> sectors = new TreeSet<>();
         assets.forEach(a -> sectors.add(a.sectorCode()));
-        d.setApprovalExtra(extra(DisposalRules.requiredSteps(sectors, steps(d).keySet()), d.getApprovalExtra()));
+        DisposalRules.requireReserve(d.getMethod(), sectors, d.getReservePrice());
+        boolean anyMissing = assets.stream().anyMatch(a -> a.status() == Asset.Status.MISSING);
+        d.setApprovalExtra(extra(DisposalRules.requiredSteps(sectors, steps(d).keySet(), d.getMethod(), anyMissing), d.getApprovalExtra()));
         d.setStatus(Disposal.Status.PENDING_APPROVAL);
         cs.save(d);
         cs.flush();
@@ -358,6 +376,10 @@ public class DisposalService {
         String buyer = in.buyer() == null || in.buyer().isBlank() ? null : in.buyer().strip();
         if (buyer != null && buyer.length() > 200) throw new ApiError(HttpStatus.BAD_REQUEST, "At most 200 characters.", "TEXT_TOO_LONG");
         DisposalRules.requireExecution(d.getMethod(), in.disposalDate(), AppTime.today(), proceeds, buyer);
+        DisposalRules.requireAtLeastReserve(d.getMethod(), d.getReservePrice(), proceeds);
+        String auctioneer = in.auctioneer() == null || in.auctioneer().isBlank() ? null : in.auctioneer().strip();
+        if (auctioneer != null && auctioneer.length() > 200) throw new ApiError(HttpStatus.BAD_REQUEST, "At most 200 characters.", "TEXT_TOO_LONG");
+        List<String> witnesses = DisposalRules.witnesses(in.witnesses());
         List<UUID> evidence = in.mediaIds() == null ? List.of() : in.mediaIds().stream().filter(Objects::nonNull).distinct().toList();
         if (evidence.isEmpty()) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "Add the receipt, auction report or certificate as evidence.", "EVIDENCE_REQUIRED");
@@ -388,6 +410,8 @@ public class DisposalService {
         Map<UUID, BigDecimal> costShares = DisposalRules.allocate(costs == null ? BigDecimal.ZERO : costs, costWeights);
 
         d.setBuyer(buyer);
+        d.setAuctioneer(auctioneer);
+        d.setWitnesses(new ArrayList<>(witnesses));
         d.setDisposalDate(in.disposalDate());
         d.setActualProceeds(proceeds);
         d.setCosts(costs);
@@ -473,10 +497,32 @@ public class DisposalService {
         for (ExtraStep st : steps(d).values()) {
             if (st.done()) facts.add(new com.pointregister.report.application.ReportDocument.Fact(label(st.step()), st.reference()));
         }
+        if (d.getReservePrice() != null) facts.add(new com.pointregister.report.application.ReportDocument.Fact("Reserve price",
+                d.getCurrency() + " " + String.format(Locale.ENGLISH, "%,.2f", d.getReservePrice())));
+        if (d.getAuctioneer() != null) facts.add(new com.pointregister.report.application.ReportDocument.Fact("Auctioneer", d.getAuctioneer()));
         String org = cs.sql("SELECT name FROM organisation WHERE id = :id").param("id", d.getOrganisationId()).scalar(String.class);
+        DisposalRules.Certificate kind = DisposalRules.certificate(d.getMethod());
+        List<String> signatures = new ArrayList<>();
+        switch (kind) {
+            case SALE -> {
+                // certificate of sale (Stores Regulations, Form SMM11): the auctioneer's account goes to the Auditor-General
+                signatures.add("Sold by (for " + org + ")");
+                if (d.getAuctioneer() != null) signatures.add("Auctioneer: " + d.getAuctioneer());
+                signatures.add("Bought by: " + Objects.requireNonNullElse(d.getBuyer(), ""));
+            }
+            case DESTRUCTION -> {
+                // certificate of destruction (Form SMM12): destroyed in the presence of the witnesses
+                signatures.add("Destroyed by (for " + org + ")");
+                if (d.getWitnesses().isEmpty()) signatures.add("Witness");
+                d.getWitnesses().forEach(w -> signatures.add("Witness: " + w));
+            }
+            case GENERAL -> {
+                signatures.add("Disposed of by (for " + org + ")");
+                signatures.add(d.getBuyer() == null ? "Witness" : "Received by (" + d.getBuyer() + ")");
+            }
+        }
         com.pointregister.report.application.ReportDocument doc = new com.pointregister.report.application.ReportDocument(
-                "Disposal certificate " + d.getNumber(), org, facts, List.of(rows.build()), null, null, true,
-                List.of("Disposed of by (for " + org + ")", d.getBuyer() == null ? "Witness" : "Received by (" + d.getBuyer() + ")"));
+                kind.title + " " + d.getNumber(), org, facts, List.of(rows.build()), null, null, true, signatures);
         return new Pdf("disposal-certificate-" + d.getNumber() + ".pdf", com.pointregister.report.application.JasperPdf.render(doc));
     }
 
@@ -838,7 +884,8 @@ public class DisposalService {
         return new DisposalView(d.getId(), d.getNumber(), d.getStatus(), d.getSourceType(), d.getSourceId(), d.getReason(), d.getMethod(),
                 d.getEstimatedProceeds(), d.getActualProceeds(), d.getCosts(), d.getCurrency(), d.getBuyer(), d.getDisposalDate(), d.getMovementId(),
                 List.copyOf(steps(d).values()), d.getBranchId(), d.getRequestedByMembershipId(), d.getExecutedAt(), d.getCancelReason(), totalNbv,
-                totalGain, out, d.getCreatedAt(), d.getCreatedBy(), d.getVersion(), approvals.state(ApprovalRule.Subject.DISPOSAL, d.getId()));
+                totalGain, out, d.getCreatedAt(), d.getCreatedBy(), d.getVersion(), approvals.state(ApprovalRule.Subject.DISPOSAL, d.getId()),
+                d.getReservePrice(), d.getAuctioneer(), List.copyOf(d.getWitnesses()));
     }
 
     // ---- the other roads out

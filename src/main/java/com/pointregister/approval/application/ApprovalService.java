@@ -38,7 +38,7 @@ public class ApprovalService {
             ApprovalRule.Subject.MOVEMENT, Set.of("WITHIN_BRANCH", "BRANCH_TO_BRANCH", "THIRD_PARTY", "DISPOSAL"),
             ApprovalRule.Subject.EXIT, Set.of("SOLD", "DONATED", "SCRAPPED", "DESTROYED", "LOST", "STOLEN", "RETURNED_TO_LESSOR"),
             ApprovalRule.Subject.WORK_ORDER, Set.of("PREVENTIVE", "CORRECTIVE", "INSPECTION", "CALIBRATION"),
-            ApprovalRule.Subject.DISPOSAL, Set.of("SALE", "AUCTION", "SCRAP", "DONATION", "TRADE_IN", "WRITE_OFF", "DESTROYED"));
+            ApprovalRule.Subject.DISPOSAL, Set.of("SALE", "AUCTION", "TENDER", "SCRAP", "DONATION", "TRADE_IN", "WRITE_OFF", "DESTROYED"));
     /** The permission a role needs to approve each subject. */
     public static final Map<ApprovalRule.Subject, String> APPROVE_PERMISSION = Map.of(
             ApprovalRule.Subject.MOVEMENT, "MOVEMENT_APPROVE", ApprovalRule.Subject.EXIT, "EXIT_APPROVE",

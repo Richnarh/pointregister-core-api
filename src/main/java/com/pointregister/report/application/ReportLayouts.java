@@ -66,9 +66,11 @@ public final class ReportLayouts {
     // ---- stock-take
 
     public static final Layout STOCKTAKE_RESULT = landscape("stocktake_result", t("Result", 20), n("Assets", 10), t("Cost", 30));
-    public static final Layout STOCKTAKE_LINES = landscape("stocktake_lines", t("Code", 15), t("Name", 24), t("Category", 15),
-            t("Result", 14), t("Expected", 9), t("First scanned", 15), t("Resolution", 14), t("Note", 24));
-    public static final Layout STOCKTAKE_UNKNOWN = landscape("stocktake_unknown", t("Code scanned", 30));
+    public static final Layout STOCKTAKE_LINES = landscape("stocktake_lines", t("Code", 12), t("Name", 19), t("Category", 12),
+            t("Result", 11), t("Expected", 7), t("First scanned", 12), t("Counted by", 13), t("Condition", 9), t("Resolution", 11),
+            t("Settled by", 13), t("Note", 18));
+    public static final Layout STOCKTAKE_UNKNOWN = landscape("stocktake_unknown", t("Code scanned", 22), t("Outcome", 18), t("Asset", 16),
+            t("Note", 44));
 
     // ---- movements (the overview's export)
 
@@ -159,8 +161,9 @@ public final class ReportLayouts {
             t("Branch", 14), t("Kind", 12), n("Amount", 12));
     public static final Layout FIN_DISPOSALS = landscape("fin_disposals", t("Number", 13), t("Date", 10), t("Code", 12), t("Asset", 19),
             t("Method", 10), t("Buyer", 14), n("Proceeds", 11), n("NBV", 11), n("Gain or loss", 11));
-    public static final Layout FIN_CAPITAL_ALLOWANCE = landscape("fin_capital_allowance", t("Class", 10), t("Pool", 18), n("Opening WDV", 12),
-            n("Additions", 12), n("Disposal proceeds", 12), n("Allowance", 12), n("Balancing charge", 12), n("Closing WDV", 12), t("Status", 8));
+    public static final Layout FIN_CAPITAL_ALLOWANCE = landscape("fin_capital_allowance", t("Class", 8), t("Pool", 14), n("Opening WDV", 10),
+            n("Additions", 10), n("Disposal proceeds", 10), n("Repairs added", 9), t("Days", 5), n("Allowance", 10), n("Balancing charge", 9),
+            n("Closing WDV", 10), t("Note", 9), t("Status", 6));
     public static final Layout FIN_REVALUATIONS = landscape("fin_revaluations", t("Date", 10), t("Type", 14), t("Code", 12), t("Asset", 22),
             t("Valuer", 16), n("NBV before", 12), n("NBV after", 12), n("Change", 12));
     public static final Layout FIN_NON_CAPITALISED = landscape("fin_non_capitalised", t("Code", 13), t("Asset", 26), t("Category", 16),
@@ -179,8 +182,11 @@ public final class ReportLayouts {
             t("Method", 10), t("Performed by", 18), t("Verified", 12));
     public static final Layout BANK_WIPE_CERTIFICATE = portrait("bank_wipe_certificate", t("Item", 32), t("Detail", 68));
     /** The Public Sector pack: the PFM Act register, the Auditor-General's audit pack and the board of survey report. */
-    public static final Layout PS_PFM_REGISTER = landscape("ps_pfm_register", t("Code", 10), t("Description", 16), t("Embossed no.", 9),
-            t("Location", 12), t("Acquired", 8), t("Funding", 6), n("Cost", 9), n("Depreciation", 9), n("NBV", 9), t("Condition", 6), t("Custodian", 6));
+    public static final Layout PS_PFM_REGISTER = landscape("ps_pfm_register", t("Code", 8), t("Description", 13), t("Embossed no.", 8), t("Serial no.", 8),
+            t("Location", 10), t("Acquired", 7), t("Funding", 6), n("Cost", 8), n("Depreciation", 8), n("NBV", 8), t("Status", 7), t("Condition", 7),
+            t("Usage", 6), t("Assigned to", 10));
+    public static final Layout PS_PFM_LAND = landscape("ps_pfm_land", t("Code", 9), t("Description", 16), t("Tenure", 10), t("Title / conveyance", 12),
+            t("Address", 12), t("Area (acres)", 7), t("Acquired", 8), n("Cost", 10), t("Lease", 16));
     public static final Layout PS_PFM_SUMMARY = landscape("ps_pfm_summary", t("PFM class", 30), n("Assets", 10), n("Cost", 20), n("Depreciation", 20),
             n("NBV", 20));
     public static final Layout PS_AUDIT_ADDITIONS = landscape("ps_audit_additions", t("Code", 12), t("Asset", 26), t("PFM class", 16), t("Branch", 14),
@@ -193,8 +199,9 @@ public final class ReportLayouts {
             t("Since", 17));
     public static final Layout PS_AUDIT_SURVEYS = landscape("ps_audit_surveys", t("Number", 13), t("Convened", 11), t("Branch", 16), t("Status", 11),
             n("Assets", 9), n("Keep", 8), n("Repair", 8), n("Dispose", 8), n("Missing", 8), t("Approved", 8));
-    public static final Layout PS_SURVEY_ITEMS = landscape("ps_survey_items", t("Code", 12), t("Asset", 24), t("Embossed no.", 10), t("Condition", 9),
-            t("Finding", 13), t("Recommendation", 16), t("Note", 16));
+    public static final Layout PS_SURVEY_ITEMS = landscape("ps_survey_items", t("Code", 9), t("Asset", 15), t("Embossed no.", 9), t("Location", 11),
+            t("Acquired", 8), n("Cost", 9), n("Book value", 9), n("Est. value", 9), t("Condition", 7), t("Finding (cause)", 13), t("Recommendation", 12),
+            t("Remarks", 11));
     /** The Religious pack: a letter of appreciation's items, a hire receipt, a posting's handover. */
     public static final Layout REL_LETTER_ITEMS = portrait("rel_letter_items", t("Item", 40), t("Code", 18), t("Received", 18), n("Value", 24));
     public static final Layout REL_RECEIPT = portrait("rel_receipt", t("Item", 65), n("Amount", 35));

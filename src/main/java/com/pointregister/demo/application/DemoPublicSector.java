@@ -166,34 +166,48 @@ class DemoPublicSector {
             var s = ps.createSurvey(new PublicSectorService.SurveyIn(null, "Annual board of survey " + (AppTime.today().getYear() - 1), head,
                     AppTime.today().minusMonths(11), "Mr. Kwame Asare (Municipal Coordinating Director)",
                     List.of("Mrs. Esi Boateng (Finance Officer)", "Mr. Yaw Mensah (Works Engineer)", "Ms. Akosua Dede (Internal Auditor)"),
-                    List.copyOf(boardAssets), false, null));
+                    List.copyOf(boardAssets), false, null, "Mr. Yaw Mensah (Works Engineer)", "Mrs. Esi Boateng (Finance Officer)"));
             survey[0] = s.survey().id().toString();
             for (var i : s.items()) {
                 int k = boardAssets.indexOf(i.assetId());
                 BoardSurveyItem.Finding f = k % 10 == 3 ? BoardSurveyItem.Finding.UNSERVICEABLE : k % 10 == 6 ? BoardSurveyItem.Finding.OBSOLETE
                         : k % 15 == 9 ? BoardSurveyItem.Finding.MISSING : k % 7 == 2 ? BoardSurveyItem.Finding.REPAIRABLE : BoardSurveyItem.Finding.SERVICEABLE;
+                // the cause of each state, and a market value for what may be sold (Form SMM10)
+                BoardSurveyItem.Cause cause = switch (f) {
+                    case SERVICEABLE -> null;
+                    case MISSING -> BoardSurveyItem.Cause.THEFT_OR_LOSS;
+                    case OBSOLETE -> BoardSurveyItem.Cause.OBSOLESCENCE;
+                    default -> k % 4 == 1 ? BoardSurveyItem.Cause.ACCIDENT : BoardSurveyItem.Cause.FAIR_WEAR_AND_TEAR;
+                };
+                BigDecimal estimate = f == BoardSurveyItem.Finding.SERVICEABLE || f == BoardSurveyItem.Finding.MISSING ? null
+                        : BigDecimal.valueOf(300L + 45L * k);
                 ps.recordFinding(s.survey().id(), i.id(), new PublicSectorService.ItemIn(i.version(), f, null,
-                        f == BoardSurveyItem.Finding.MISSING ? null : f == BoardSurveyItem.Finding.SERVICEABLE ? "GOOD" : "POOR", null, null));
+                        f == BoardSurveyItem.Finding.MISSING ? null : f == BoardSurveyItem.Finding.SERVICEABLE ? "GOOD" : "POOR", null, null,
+                        cause, estimate));
             }
             long v = ps.survey(s.survey().id()).survey().version();
             ps.submit(s.survey().id(), new PublicSectorService.SurveyIn(v, null, null, null, null, null, null, null,
-                    "Most assets serviceable; unserviceable and obsolete items to auction or scrap; missing items to be written off after inquiry"));
+                    "Most assets serviceable; unserviceable and obsolete items to auction or scrap; missing items to be written off after inquiry",
+                    null, null));
         }));
         if (survey[0] != null) {
             d.as("admin", () -> c.run("board approved", () -> {
                 UUID id = UUID.fromString(survey[0]);
-                ps.approve(id, new PublicSectorService.SurveyIn(ps.survey(id).survey().version(), null, null, null, null, null, null, null, null));
+                ps.approve(id, new PublicSectorService.SurveyIn(ps.survey(id).survey().version(), null, null, null, null, null, null, null, null,
+                        null, null));
             }));
         }
         d.as("manager", () -> c.run("board of survey", () -> {
             List<UUID> current = all.subList(Math.max(0, all.size() - 40), all.size());
             var s = ps.createSurvey(new PublicSectorService.SurveyIn(null, "Annual board of survey " + AppTime.today().getYear(), head,
                     AppTime.today().minusDays(6), "Mr. Kwame Asare (Municipal Coordinating Director)",
-                    List.of("Mrs. Esi Boateng (Finance Officer)", "Mr. Kofi Owusu (Procurement)"), List.copyOf(current), false, null));
+                    List.of("Mrs. Esi Boateng (Finance Officer)", "Mr. Kofi Owusu (Procurement)", "Mr. Yaw Mensah (Works Engineer)"),
+                    List.copyOf(current), false, null, "Mr. Yaw Mensah (Works Engineer)", null));
             int n = 0;
             for (var i : s.items()) {
                 if (n++ % 2 == 1) continue;
-                ps.recordFinding(s.survey().id(), i.id(), new PublicSectorService.ItemIn(i.version(), BoardSurveyItem.Finding.SERVICEABLE, null, "GOOD", null, null));
+                ps.recordFinding(s.survey().id(), i.id(), new PublicSectorService.ItemIn(i.version(), BoardSurveyItem.Finding.SERVICEABLE, null, "GOOD", null, null,
+                        null, null));
             }
         }));
         c.report();

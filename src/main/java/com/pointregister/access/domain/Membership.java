@@ -186,4 +186,28 @@ public class Membership extends OrganisationRecord {
     public static QueryBuilder<Membership> query(EntityManager em) {
         return new QueryBuilder<>(em, Membership.class);
     }
+
+    public static final String _staffNumber = "staffNumber";
+    @Column(name = "staff_number")
+    private String staffNumber;
+
+    public static final String _jobTitle = "jobTitle";
+    @Column(name = "job_title")
+    private String jobTitle;
+
+    public String getStaffNumber() {
+        return staffNumber;
+    }
+
+    public void setStaffNumber(String staffNumber) {
+        this.staffNumber = staffNumber;
+    }
+
+    public String getJobTitle() {
+        return jobTitle;
+    }
+
+    public void setJobTitle(String jobTitle) {
+        this.jobTitle = jobTitle;
+    }
 }

@@ -82,7 +82,7 @@ public class FinanceLedger {
             // depreciation up to the disposal
             FinanceSettings fs = settings.current(org);
             DepreciationRules.Charge ch = DepreciationRules.chargeTo(DepreciationRunService.state(ab), YearMonth.from(date), fs.getConvention(),
-                    runs.units(ab), date);
+                    runs.units(ab), date, fs.getFyStartMonth());
             if (!ch.none() && ch.amount().signum() > 0) {
                 depreciation = ch.amount();
                 ab.setAccumulated(ab.getAccumulated().add(ch.amount()));
@@ -95,6 +95,20 @@ public class FinanceLedger {
                                 "Depreciation to the disposal"),
                         JournalWriter.Line.credit(JournalWriter.Role.ACCUMULATED_DEPRECIATION, ch.amount(), assetId, a.categoryId(), a.branchId(), ref,
                                 "Depreciation to the disposal")));
+            }
+            // full year: no depreciation in the year of disposal, so what this year's posted runs charged is written back
+            if (fs.getConvention() == FinanceSettings.Convention.FULL_YEAR) {
+                BigDecimal back = chargedInYear(ab, DepreciationRules.yearStart(YearMonth.from(date), fs.getFyStartMonth())).min(ab.getAccumulated());
+                if (back.signum() > 0) {
+                    ab.setAccumulated(ab.getAccumulated().subtract(back));
+                    ab.setNbv(ab.getNbv().add(back));
+                    depreciation = depreciation.subtract(back);
+                    journal.write(org, "DISPOSAL_DEPRECIATION", sourceId, date, List.of(
+                            JournalWriter.Line.debit(JournalWriter.Role.ACCUMULATED_DEPRECIATION, back, assetId, a.categoryId(), a.branchId(), ref,
+                                    "Depreciation of the year of disposal written back (full-year convention)"),
+                            JournalWriter.Line.credit(JournalWriter.Role.DEPRECIATION_EXPENSE, back, assetId, a.categoryId(), a.branchId(), ref,
+                                    "Depreciation of the year of disposal written back (full-year convention)")));
+                }
             }
             gain = DepreciationRules.round(p.subtract(ab.getNbv()).subtract(c));
             BigDecimal written = ab.getAccumulated().add(ab.getImpairment());
@@ -121,7 +135,30 @@ public class FinanceLedger {
             cs.save(b);
         }
         cs.flush();
-        return new Disposed(depreciation, nbv, gain, tb.isCapitalised() && tb.getPoolId() != null ? p : BigDecimal.ZERO, ab.isCapitalised());
+        // the tax pool gets the share of the proceeds it got of the cost: the business share, and cap ÷ cost for a capped car
+        BigDecimal taxProceeds = BigDecimal.ZERO;
+        if (tb.isCapitalised() && tb.getPoolId() != null) {
+            taxProceeds = p;
+            BigDecimal cap = settings.current(org).getVehicleCostCap();
+            if (tb.isNonCommercialVehicle() && tb.getGraClass() == AssetBook.GraClass.CLASS_2 && cap != null && tb.getCost() != null
+                    && tb.getCost().compareTo(cap) > 0) {
+                taxProceeds = DepreciationRules.round(p.multiply(cap).divide(tb.getCost(), 10, java.math.RoundingMode.HALF_UP));
+            }
+            taxProceeds = FinanceRules.businessShare(taxProceeds, tb.getBusinessUsePercent());
+        }
+        return new Disposed(depreciation, nbv, gain, taxProceeds, ab.isCapitalised());
+    }
+
+    /** What posted runs charged an asset's book in the financial year starting {@code yearStart} (catch-ups shared by month). */
+    private BigDecimal chargedInYear(AssetBook ab, YearMonth yearStart) {
+        return cs.sql("""
+                        SELECT dl.amount, dl.months, r.year, r.month FROM depreciation_line dl JOIN depreciation_run r ON r.id = dl.run_id
+                        WHERE dl.asset_book_id = :ab AND dl.deleted_at IS NULL AND r.status = 'POSTED' AND r.deleted_at IS NULL
+                          AND (r.year > :y OR (r.year = :y AND r.month >= :m))""")
+                .param("ab", ab.getId()).param("y", yearStart.getYear()).param("m", yearStart.getMonthValue())
+                .list(r -> DepreciationRules.inYear((BigDecimal) r.get(0), ((Number) r.get(1)).intValue(),
+                        YearMonth.of(((Number) r.get(2)).intValue(), ((Number) r.get(3)).intValue()), yearStart))
+                .stream().reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     /** An asset's opening balance in the accounting book. */
@@ -162,7 +199,7 @@ public class FinanceLedger {
         ab.setCapitalised(true);
         if (in.lastPeriod() != null) {
             FinanceSettings fs = settings.current(org);
-            YearMonth first = DepreciationRules.firstMonth(in.inServiceDate(), fs.getConvention());
+            YearMonth first = DepreciationRules.firstMonth(in.inServiceDate(), fs.getConvention(), fs.getFyStartMonth());
             int months = in.lastPeriod().isBefore(first) ? 0 : (int) (first.until(in.lastPeriod(), java.time.temporal.ChronoUnit.MONTHS) + 1);
             ab.setMonthsCharged(months);
             ab.setDepreciatedTo(in.lastPeriod().atDay(1));

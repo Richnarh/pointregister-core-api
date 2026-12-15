@@ -18,13 +18,68 @@ final class DisposalRules {
             "PUBLIC_SECTOR", "BOARD_OF_SURVEY",
             "RELIGIOUS", "TRUSTEES",
             "NGO", "DONOR");
-    static final Set<String> EXTRA_STEPS = Set.of("BOARD_OF_SURVEY", "TRUSTEES", "DONOR");
+    /**
+     * The extra steps there are. MINISTER and PARLIAMENT are the outside authority a public-sector write-off needs
+     * (PFM Act 2016 s.52(7)-(9)): the Minister (or the officer the Minister delegated) for worn-out stores, Parliament
+     * for a loss (an asset missing). Their reference is the approval letter or the delegation.
+     */
+    static final Set<String> EXTRA_STEPS = Set.of("BOARD_OF_SURVEY", "TRUSTEES", "DONOR", "MINISTER", "PARLIAMENT");
 
     /** Methods where nothing is received. */
     static final Set<Disposal.Method> NO_PROCEEDS = EnumSet.of(Disposal.Method.DONATION, Disposal.Method.WRITE_OFF, Disposal.Method.DESTROYED);
     /** Methods that name a buyer or recipient. */
-    static final Set<Disposal.Method> COUNTERPARTY = EnumSet.of(Disposal.Method.SALE, Disposal.Method.AUCTION, Disposal.Method.TRADE_IN,
-            Disposal.Method.DONATION);
+    static final Set<Disposal.Method> COUNTERPARTY = EnumSet.of(Disposal.Method.SALE, Disposal.Method.AUCTION, Disposal.Method.TENDER,
+            Disposal.Method.TRADE_IN, Disposal.Method.DONATION);
+    /** Methods sold to the highest bidder against a reserve price (Act 663 s.84). */
+    static final Set<Disposal.Method> BIDDING = EnumSet.of(Disposal.Method.AUCTION, Disposal.Method.TENDER);
+
+    /** Which certificate an executed disposal gets: of sale (Form SMM11), of destruction (Form SMM12), or the general one. */
+    enum Certificate {
+        SALE("Certificate of sale (Form SMM11)"), DESTRUCTION("Certificate of destruction (Form SMM12)"), GENERAL("Disposal certificate");
+
+        final String title;
+
+        Certificate(String title) {
+            this.title = title;
+        }
+    }
+
+    static Certificate certificate(Disposal.Method m) {
+        return switch (m) {
+            case SALE, AUCTION, TENDER -> Certificate.SALE;
+            case SCRAP, DESTROYED -> Certificate.DESTRUCTION;
+            default -> Certificate.GENERAL;
+        };
+    }
+
+    /** 400 {@code RESERVE_PRICE_REQUIRED}: a public-sector auction or tender is sold against a reserve price. */
+    static void requireReserve(Disposal.Method m, Collection<String> sectorCodes, BigDecimal reserve) {
+        if (BIDDING.contains(m) && sectorCodes.contains("PUBLIC_SECTOR") && (reserve == null || reserve.signum() == 0)) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "Set the reserve price for the " + m.name().toLowerCase(Locale.ROOT) + ".", "RESERVE_PRICE_REQUIRED");
+        }
+    }
+
+    /** 409 {@code BELOW_RESERVE_PRICE}: an auction or tender is not sold for less than its reserve price. */
+    static void requireAtLeastReserve(Disposal.Method m, BigDecimal reserve, BigDecimal proceeds) {
+        if (BIDDING.contains(m) && reserve != null && proceeds != null && proceeds.compareTo(reserve) < 0) {
+            throw new ApiError(HttpStatus.CONFLICT, "The proceeds are below the reserve price: offer it again or have the reserve price approved anew.",
+                    "BELOW_RESERVE_PRICE");
+        }
+    }
+
+    /** The witnesses named: at most 10, each at most 160 characters (400 {@code TEXT_TOO_LONG}, {@code TOO_MANY_WITNESSES}). */
+    static List<String> witnesses(List<String> in) {
+        List<String> out = new ArrayList<>();
+        if (in == null) return out;
+        for (String w : in) {
+            if (w == null || w.isBlank()) continue;
+            String v = w.strip();
+            if (v.length() > 160) throw new ApiError(HttpStatus.BAD_REQUEST, "At most 160 characters.", "TEXT_TOO_LONG");
+            if (!out.contains(v)) out.add(v);
+        }
+        if (out.size() > 10) throw new ApiError(HttpStatus.BAD_REQUEST, "At most 10 witnesses.", "TOO_MANY_WITNESSES");
+        return out;
+    }
 
     private DisposalRules() {
     }
@@ -85,7 +140,8 @@ final class DisposalRules {
             if (s == null || s.isBlank()) continue;
             String k = s.strip().toUpperCase(Locale.ROOT);
             if (!EXTRA_STEPS.contains(k)) {
-                throw new ApiError(HttpStatus.BAD_REQUEST, "Extra steps are BOARD_OF_SURVEY, TRUSTEES and DONOR.", "EXTRA_STEP_INVALID");
+                throw new ApiError(HttpStatus.BAD_REQUEST, "Extra steps are BOARD_OF_SURVEY, TRUSTEES, DONOR, MINISTER and PARLIAMENT.",
+                        "EXTRA_STEP_INVALID");
             }
             out.add(k);
         }
@@ -99,6 +155,17 @@ final class DisposalRules {
             String step = s == null ? null : SECTOR_STEPS.get(s);
             if (step != null) out.add(step);
         }
+        return out;
+    }
+
+    /**
+     * As above, with the outside authority of a public-sector write-off (PFM Act s.52(7)-(9)): PARLIAMENT when an asset of
+     * the lot is missing (a loss), else MINISTER (worn-out stores written off).
+     */
+    static Set<String> requiredSteps(Collection<String> sectorCodes, Collection<String> asked, Disposal.Method method, boolean anyMissing) {
+        Set<String> out = requiredSteps(sectorCodes, asked);
+        // PARLIAMENT asked for (a board found the assets missing) stands in for the Minister
+        if (method == Disposal.Method.WRITE_OFF && sectorCodes.contains("PUBLIC_SECTOR")) out.add(anyMissing || out.contains("PARLIAMENT") ? "PARLIAMENT" : "MINISTER");
         return out;
     }
 

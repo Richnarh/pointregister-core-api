@@ -11,6 +11,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Worked examples of the depreciation engine and the finance rules, checked by hand. No Spring, no database. */
 class DepreciationRulesTest {
@@ -142,6 +143,71 @@ class DepreciationRulesTest {
         var building = FinanceRules.poolYear(GraClassRate.Method.STRAIGHT_LINE, new BigDecimal("10"), new BigDecimal("5000"),
                 BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("8000"));
         assertThat(building.allowance()).isEqualByComparingTo("5000");
+    }
+
+    @Test
+    void fullYearConvention() {
+        // in service in August, financial year from January: a full year's charge, so January to August by August's run
+        var c = DepreciationRules.chargeTo(laptop(LocalDate.parse("2026-08-20")), YearMonth.of(2026, 8), Convention.FULL_YEAR, null, null, 1);
+        assertThat(c.months()).isEqualTo(8);
+        assertThat(DepreciationRules.firstMonth(LocalDate.parse("2026-08-20"), Convention.FULL_YEAR, 1)).isEqualTo(YearMonth.of(2026, 1));
+        // a financial year from July: in service in March 2027 counts from July 2026
+        assertThat(DepreciationRules.firstMonth(LocalDate.parse("2027-03-02"), Convention.FULL_YEAR, 7)).isEqualTo(YearMonth.of(2026, 7));
+        // disposed of in May 2027: nothing in the year of disposal, so the charge stops at December 2026
+        var d = DepreciationRules.chargeTo(laptop(LocalDate.parse("2026-08-20")), YearMonth.of(2027, 5), Convention.FULL_YEAR, null,
+                LocalDate.parse("2027-05-10"), 1);
+        assertThat(d.chargedTo()).isEqualTo(YearMonth.of(2026, 12));
+        assertThat(d.months()).isEqualTo(12);
+        // a run for a month before the asset was in service charges nothing yet
+        assertThat(DepreciationRules.chargeTo(laptop(LocalDate.parse("2026-08-20")), YearMonth.of(2026, 3), Convention.FULL_YEAR, null, null, 1)
+                .none()).isTrue();
+    }
+
+    @Test
+    void whatAPostedLineChargedInAYear() {
+        // a catch-up of 4 months up to February: 2 of them in the year from January
+        assertThat(DepreciationRules.inYear(new BigDecimal("400"), 4, YearMonth.of(2027, 2), YearMonth.of(2027, 1))).isEqualByComparingTo("200");
+        assertThat(DepreciationRules.inYear(new BigDecimal("100"), 1, YearMonth.of(2027, 3), YearMonth.of(2027, 1))).isEqualByComparingTo("100");
+        assertThat(DepreciationRules.inYear(new BigDecimal("100"), 1, YearMonth.of(2026, 12), YearMonth.of(2027, 1))).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void pfmDefaultLives() {
+        assertThat(FinanceRules.pfmLifeMonths("Transport equipment")).isEqualTo(60);
+        assertThat(FinanceRules.pfmLifeMonths("Buildings")).isEqualTo(600);
+        assertThat(FinanceRules.pfmLifeMonths("Land")).isNull();
+        assertThat(FinanceRules.pfmLifeMonths(null)).isNull();
+    }
+
+    @Test
+    void graBasisPeriodRepairsAndSmallPools() {
+        var rb = GraClassRate.Method.REDUCING_BALANCE;
+        // half a basis period (182 days): 40% of 10,000 × 182 / 365
+        var half = FinanceRules.poolYear(rb, new BigDecimal("40"), new BigDecimal("10000"), BigDecimal.ZERO, BigDecimal.ZERO, null,
+                new FinanceRules.PoolExtras(182, BigDecimal.ZERO, null, null, false));
+        assertThat(half.allowance()).isEqualByComparingTo("1994.52");
+        // repairs of 800 against a 5% limit of 10,000: 500 deductible, 300 joins the pool
+        var rep = FinanceRules.poolYear(rb, new BigDecimal("40"), new BigDecimal("10000"), BigDecimal.ZERO, BigDecimal.ZERO, null,
+                new FinanceRules.PoolExtras(365, new BigDecimal("800"), new BigDecimal("5"), null, false));
+        assertThat(rep.repairsDeductible()).isEqualByComparingTo("500");
+        assertThat(rep.repairsAdded()).isEqualByComparingTo("300");
+        assertThat(rep.allowance()).isEqualByComparingTo("4120");
+        // a pool below GHS 500 is allowed in full
+        var small = FinanceRules.poolYear(rb, new BigDecimal("40"), new BigDecimal("400"), BigDecimal.ZERO, BigDecimal.ZERO, null,
+                new FinanceRules.PoolExtras(365, BigDecimal.ZERO, null, new BigDecimal("500"), false));
+        assertThat(small.allowance()).isEqualByComparingTo("400");
+        assertThat(small.note()).isEqualTo("SMALL_POOL");
+        assertThat(small.closing()).isEqualByComparingTo("0");
+        // every asset gone by the year's end: what is left is allowed
+        var empty = FinanceRules.poolYear(rb, new BigDecimal("30"), new BigDecimal("20000"), BigDecimal.ZERO, new BigDecimal("5000"), null,
+                new FinanceRules.PoolExtras(365, BigDecimal.ZERO, null, new BigDecimal("500"), true));
+        assertThat(empty.allowance()).isEqualByComparingTo("15000");
+        assertThat(empty.note()).isEqualTo("POOL_EMPTIED");
+        // the business share of a cost, and the limits of a basis period and a share
+        assertThat(FinanceRules.businessShare(new BigDecimal("10000"), new BigDecimal("60"))).isEqualByComparingTo("6000");
+        assertThat(FinanceRules.businessShare(new BigDecimal("10000"), null)).isEqualByComparingTo("10000");
+        assertThatThrownBy(() -> FinanceRules.basisDays(0)).isInstanceOf(ApiError.class);
+        assertThatThrownBy(() -> FinanceRules.businessUsePercent(new BigDecimal("101"))).isInstanceOf(ApiError.class);
     }
 
     @Test

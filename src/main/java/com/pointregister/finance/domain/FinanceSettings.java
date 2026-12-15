@@ -14,7 +14,7 @@ public class FinanceSettings extends OrganisationRecord {
     public enum Framework { IAS16, IPSAS17 }
 
     /** MID_MONTH: in service on or before the 15th counts the month; FULL_MONTH: the month of acquisition counts; DAILY: pro rata. */
-    public enum Convention { MID_MONTH, FULL_MONTH, DAILY }
+    public enum Convention { MID_MONTH, FULL_MONTH, DAILY, FULL_YEAR }
 
     public static final String _framework = "framework";
     @Enumerated(EnumType.STRING)

@@ -141,6 +141,112 @@ public final class PublicSectorRules {
         };
     }
 
+    // ---- the board's make-up (Stores Regulations 1984)
+
+    /** The board as checked: its technical member and its one member from the department surveyed (null for none). */
+    public record Makeup(String technicalMember, String departmentMember) {
+    }
+
+    /**
+     * A board of survey has at least three people (the chair and two members), one of them technically qualified, and
+     * at most one member from the department surveyed (named here, so there cannot be two). 400 {@code BOARD_TOO_SMALL},
+     * {@code TECHNICAL_MEMBER_REQUIRED}, {@code TECHNICAL_MEMBER_NOT_ON_BOARD}, {@code DEPARTMENT_MEMBER_NOT_ON_BOARD}.
+     */
+    public static Makeup makeup(String chair, List<String> members, String technicalMember, String departmentMember) {
+        List<String> board = new ArrayList<>();
+        if (chair != null) board.add(chair.strip());
+        if (members != null) members.stream().filter(Objects::nonNull).map(String::strip).filter(m -> !board.contains(m)).forEach(board::add);
+        if (board.size() < 3) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "A board of survey has at least three people: the chair and two members.", "BOARD_TOO_SMALL");
+        }
+        String tech = text(technicalMember, 160, "TEXT_TOO_LONG");
+        if (tech == null) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "Name the board's technically qualified member.", "TECHNICAL_MEMBER_REQUIRED");
+        }
+        if (!board.contains(tech)) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "The technical member is the chair or one of the members.", "TECHNICAL_MEMBER_NOT_ON_BOARD");
+        }
+        String dept = text(departmentMember, 160, "TEXT_TOO_LONG");
+        if (dept != null && !board.contains(dept)) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "The member from the department surveyed is one of the board.", "DEPARTMENT_MEMBER_NOT_ON_BOARD");
+        }
+        return new Makeup(tech, dept);
+    }
+
+    /** One asset before the board, as far as submitting needs it. */
+    public record ItemFacts(String code, BoardSurveyItem.Finding finding, BoardSurveyItem.Recommendation recommendation, BoardSurveyItem.Cause cause,
+                            java.math.BigDecimal estimatedValue) {
+    }
+
+    /**
+     * What a report needs before it is submitted: every asset found other than serviceable has its cause (fair wear and
+     * tear goes on its own form), and every asset recommended for auction its estimated market value (the reserve
+     * price). 400 {@code FINDINGS_MISSING}, {@code CAUSE_MISSING}, {@code ESTIMATE_MISSING}, the codes in {@code data}.
+     */
+    public static void requireSubmittable(List<ItemFacts> items) {
+        List<String> noFinding = items.stream().filter(i -> i.finding() == null).map(ItemFacts::code).toList();
+        if (!noFinding.isEmpty()) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, noFinding.size() + " assets have no finding yet.", "FINDINGS_MISSING", noFinding);
+        }
+        List<String> noCause = items.stream().filter(i -> i.finding() != BoardSurveyItem.Finding.SERVICEABLE && i.cause() == null)
+                .map(ItemFacts::code).toList();
+        if (!noCause.isEmpty()) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, noCause.size() + " assets need the cause of their state (fair wear and tear or another).",
+                    "CAUSE_MISSING", noCause);
+        }
+        List<String> noEstimate = items.stream().filter(i -> i.recommendation() == BoardSurveyItem.Recommendation.DISPOSE_AUCTION
+                && i.estimatedValue() == null).map(ItemFacts::code).toList();
+        if (!noEstimate.isEmpty()) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, noEstimate.size() + " assets for auction need their estimated market value.", "ESTIMATE_MISSING",
+                    noEstimate);
+        }
+    }
+
+    /** Which part of the board's report (Form SMM10) an asset goes on: serviceable, fair wear and tear, or another cause. */
+    public static String reportPart(BoardSurveyItem.Finding finding, BoardSurveyItem.Cause cause) {
+        if (finding == BoardSurveyItem.Finding.SERVICEABLE) return "Serviceable";
+        if (cause == BoardSurveyItem.Cause.FAIR_WEAR_AND_TEAR || cause == BoardSurveyItem.Cause.OBSOLESCENCE) return "Fair wear and tear";
+        return "Other causes (accident, theft or loss, negligence)";
+    }
+
+    /** 400 {@code AMOUNT_INVALID} for a negative amount or one with more than 2 decimals. */
+    public static java.math.BigDecimal amount(java.math.BigDecimal v) {
+        if (v == null) return null;
+        if (v.signum() < 0 || v.stripTrailingZeros().scale() > 2) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "Amounts are 0 or more, with at most 2 decimals.", "AMOUNT_INVALID");
+        }
+        return v.setScale(2, java.math.RoundingMode.UNNECESSARY);
+    }
+
+    // ---- the CAGD fixed asset guidelines' words
+
+    /** The CAGD status of an asset: work in progress, in use, not in use, undergoing service, retired or disposed. */
+    public static String cagdStatus(String status, boolean underConstruction) {
+        if (underConstruction) return "Work in progress";
+        if (status == null) return "";
+        return switch (status) {
+            case "IN_USE", "IN_TRANSIT", "WITH_THIRD_PARTY" -> "In use";
+            case "IN_STORE" -> "Not in use";
+            case "UNDER_REPAIR" -> "Undergoing service";
+            case "MISSING" -> "Not in use";
+            case "DISPOSED" -> "Disposed";
+            case "TRANSFERRED_OUT" -> "Retired";
+            default -> "";
+        };
+    }
+
+    /** The CAGD condition: good, needs repairs, unserviceable, or not sighted (an asset missing). */
+    public static String cagdCondition(String status, String condition) {
+        if ("MISSING".equals(status)) return "Not sighted";
+        if (condition == null) return "";
+        return switch (condition) {
+            case "NEW", "GOOD" -> "Good";
+            case "FAIR", "POOR" -> "Needs repairs";
+            case "BROKEN" -> "Unserviceable";
+            default -> "";
+        };
+    }
+
     public static LocalDate date(String value) {
         if (value == null || value.isBlank()) return null;
         try {

@@ -149,3 +149,17 @@ Spec: https://claude.ai/artifact/184YNjyfy7tZ5AdFiWF3zX
   - Not covered: changes that don't touch the listed row itself. A stock-take's scan counts, a movement's item counts
     and overdue days, and the native updates of `asset.sync_review`, `work_order.sla_alerts` and
     `movement.overdue_alerted_on` don't move its change time.
+
+## Ghana audit gaps (docs/AUDIT-GHANA-GAPS.md)
+
+- **Separate closer, with a fallback.** The gap asks for segregation of duties on a stock-take. When nobody else with
+  STOCKTAKE_MANAGE reaches the branch, the count may be closed by whoever settled its differences, and it is flagged
+  `selfClosed` (and named in the report). This works like approvals when nobody else can approve. A small organisation
+  can't stop counting because it has one manager.
+- **Default lives are the low end.** The MOH ranges (e.g. ICT 7–10 years) map to one default: the lower bound.
+  Infrastructure has no default. Defaults apply only when neither the asset nor its category gives a life.
+- **The vehicle cap is set per tax book** (`nonCommercialVehicle`). Before this change, every class 2 asset was
+  capped. Existing books keep the cap; new ones are capped only when marked.
+- **Embossing holds only the hand-over to a person** (custody). Moves between stores, transfers and bookings stay free.
+- **Minister or Parliament is chosen by status.** A public-sector write-off with a missing asset needs PARLIAMENT;
+  otherwise it needs MINISTER. A loss found some other way may be given the PARLIAMENT step by hand.

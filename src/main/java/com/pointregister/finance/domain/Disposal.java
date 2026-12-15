@@ -18,7 +18,7 @@ public class Disposal extends OrganisationRecord {
 
     public enum SourceType { ASSET, WORK_ORDER, EXIT, TRANSFER }
 
-    public enum Method { SALE, AUCTION, SCRAP, DONATION, TRADE_IN, WRITE_OFF, DESTROYED, TRANSFER }
+    public enum Method { SALE, AUCTION, TENDER, SCRAP, DONATION, TRADE_IN, WRITE_OFF, DESTROYED, TRANSFER }
 
     public static final String _number = "number";
     @Column(name = "number", nullable = false)
@@ -254,5 +254,42 @@ public class Disposal extends OrganisationRecord {
 
     public static QueryBuilder<Disposal> query(EntityManager em) {
         return new QueryBuilder<>(em, Disposal.class);
+    }
+
+    public static final String _reservePrice = "reservePrice";
+    @Column(name = "reserve_price")
+    private java.math.BigDecimal reservePrice;
+
+    public static final String _auctioneer = "auctioneer";
+    @Column(name = "auctioneer")
+    private String auctioneer;
+
+    public static final String _witnesses = "witnesses";
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.ARRAY)
+    @Column(name = "witnesses", nullable = false, columnDefinition = "text[]")
+    private java.util.List<String> witnesses = new java.util.ArrayList<>();
+
+    public java.math.BigDecimal getReservePrice() {
+        return reservePrice;
+    }
+
+    public void setReservePrice(java.math.BigDecimal reservePrice) {
+        this.reservePrice = reservePrice;
+    }
+
+    public String getAuctioneer() {
+        return auctioneer;
+    }
+
+    public void setAuctioneer(String auctioneer) {
+        this.auctioneer = auctioneer;
+    }
+
+    public java.util.List<String> getWitnesses() {
+        return witnesses;
+    }
+
+    public void setWitnesses(java.util.List<String> witnesses) {
+        this.witnesses = witnesses;
     }
 }

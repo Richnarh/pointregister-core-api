@@ -50,13 +50,24 @@ public class FinanceBooks {
                                 String meterFieldKey, BigDecimal totalUnits, BigDecimal unitsUsed, BigDecimal accumulated, BigDecimal impairment,
                                 BigDecimal nbv, int monthsCharged, LocalDate depreciatedTo, AssetBook.Measurement measurement,
                                 BigDecimal revaluationSurplus, AssetBook.GraClass graClass, UUID poolId, AssetBook.Status status,
-                                LocalDate disposedOn, long version) {
+                                LocalDate disposedOn, long version, BigDecimal businessUsePercent, boolean nonCommercialVehicle) {
     }
 
-    /** Overrides before the first charge (after it: value adjustments); {@code reason} is required. */
+    /**
+     * Overrides before the first charge (after it: value adjustments); {@code reason} is required. Tax book only:
+     * {@code businessUsePercent} (1 to 100; the share of cost and proceeds that joins the pool) and
+     * {@code nonCommercialVehicle} (a car not used commercially: its cost is capped in class 2).
+     */
     public record BookChange(Long version, String reason, Boolean capitalised, BigDecimal cost, LocalDate inServiceDate, AssetBook.Method method,
                              BigDecimal annualRate, Integer lifeMonths, BigDecimal residual, String meterFieldKey, BigDecimal totalUnits,
-                             AssetBook.Measurement measurement, AssetBook.GraClass graClass, UUID poolId) {
+                             AssetBook.Measurement measurement, AssetBook.GraClass graClass, UUID poolId, BigDecimal businessUsePercent,
+                             Boolean nonCommercialVehicle) {
+        public BookChange(Long version, String reason, Boolean capitalised, BigDecimal cost, LocalDate inServiceDate, AssetBook.Method method,
+                          BigDecimal annualRate, Integer lifeMonths, BigDecimal residual, String meterFieldKey, BigDecimal totalUnits,
+                          AssetBook.Measurement measurement, AssetBook.GraClass graClass, UUID poolId) {
+            this(version, reason, capitalised, cost, inServiceDate, method, annualRate, lifeMonths, residual, meterFieldKey, totalUnits, measurement,
+                    graClass, poolId, null, null);
+        }
     }
 
     public record CategoryDefaults(UUID categoryId, AssetBook.Method method, BigDecimal annualRate, Integer lifeMonths,
@@ -114,12 +125,12 @@ public class FinanceBooks {
         String one = onlyAsset == null ? "" : " AND a.id = :asset";
         var q = cs.sql("""
                 SELECT a.id, a.category_id, a.acquisition_cost, coalesce(a.in_service_date, a.acquisition_date) AS in_service,
-                       a.useful_life_months AS asset_life, c.useful_life_months AS category_life
+                       a.useful_life_months AS asset_life, c.useful_life_months AS category_life, a.attributes ->> 'pfm_class' AS pfm_class
                 FROM asset a JOIN asset_category c ON c.id = a.category_id
                 WHERE a.organisation_id = :org AND a.deleted_at IS NULL AND a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT')""" + one)
                 .param("org", org);
         if (onlyAsset != null) q.param("asset", onlyAsset);
-        List<Object[]> rows = q.list(r -> new Object[]{r.get(0), r.get(1), r.get(2), r.get(3), r.get(4), r.get(5)});
+        List<Object[]> rows = q.list(r -> new Object[]{r.get(0), r.get(1), r.get(2), r.get(3), r.get(4), r.get(5), r.get(6)});
         Map<UUID, CategoryFinance> defaults = new HashMap<>();
         CategoryFinance.query(cs.getEm()).whereIsNull(CategoryFinance._deletedAt).list().forEach(d -> defaults.put(d.getCategoryId(), d));
         Map<String, AssetBook> existing = new HashMap<>();
@@ -133,7 +144,7 @@ public class FinanceBooks {
             LocalDate inService = r[3] == null ? null : LocalDate.parse(r[3].toString());
             // boxed on purpose: an int branch in a ternary would unbox the null of "no life anywhere"
             Integer life = r[4] != null ? Integer.valueOf(((Number) r[4]).intValue())
-                    : r[5] != null ? Integer.valueOf(((Number) r[5]).intValue()) : null;
+                    : r[5] != null ? Integer.valueOf(((Number) r[5]).intValue()) : FinanceRules.pfmLifeMonths((String) r[6]);
             CategoryFinance d = defaults.get(category);
             for (Book b : List.of(acc, tax)) {
                 AssetBook ab = existing.get(asset + ":" + b.getId());
@@ -265,6 +276,12 @@ public class FinanceBooks {
             }
             ab.setPoolId(p.getId());
         }
+        if (type == Book.Type.TAX) {
+            if (in.businessUsePercent() != null) ab.setBusinessUsePercent(FinanceRules.businessUsePercent(in.businessUsePercent()));
+            if (in.nonCommercialVehicle() != null) ab.setNonCommercialVehicle(in.nonCommercialVehicle());
+        } else if (in.businessUsePercent() != null || in.nonCommercialVehicle() != null) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "Business use and the vehicle cap are set on the tax book.", "TAX_BOOK_ONLY");
+        }
         if (!started) ab.setStatus(statusOf(ab, ab.getCost() != null && (ab.getCost().signum() > 0 || !ab.isCapitalised())));
         cs.save(ab);
         cs.flush();
@@ -355,7 +372,8 @@ public class FinanceBooks {
         return new AssetBookView(b.getId(), b.getAssetId(), b.getBookId(), type, b.isCapitalised(), b.getCost(), b.getInServiceDate(),
                 b.getMethod(), b.getAnnualRate(), b.getLifeMonths(), b.getResidual(), b.getMeterFieldKey(), b.getTotalUnits(), b.getUnitsUsed(),
                 b.getAccumulated(), b.getImpairment(), b.getNbv(), b.getMonthsCharged(), b.getDepreciatedTo(), b.getMeasurement(),
-                b.getRevaluationSurplus(), b.getGraClass(), b.getPoolId(), b.getStatus(), b.getDisposedOn(), b.getVersion());
+                b.getRevaluationSurplus(), b.getGraClass(), b.getPoolId(), b.getStatus(), b.getDisposedOn(), b.getVersion(),
+                b.getBusinessUsePercent(), b.isNonCommercialVehicle() && b.getGraClass() == AssetBook.GraClass.CLASS_2);
     }
 
     static OffsetDateTime now() {

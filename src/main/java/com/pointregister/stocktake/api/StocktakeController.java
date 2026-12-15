@@ -116,9 +116,16 @@ public class StocktakeController {
         return ResponseEntity.ok(ApiResponse.success("Lines reconciled", HttpStatus.OK, stocktakes.reconcile(id, request)));
     }
 
+    @PostMapping("/{id}/unknown-codes")
+    @PreAuthorize("@access.can('STOCKTAKE_MANAGE')")
+    @Operation(summary = "Settle a code scanned that matched no asset: taken on charge (assetId: the asset registered for it since) or left off the register (note)")
+    public ResponseEntity<ApiResponse<StocktakeService.ExtraView>> settleUnknown(@PathVariable UUID id, @RequestBody StocktakeService.ExtraIn request) {
+        return ResponseEntity.ok(ApiResponse.success("Code settled", HttpStatus.OK, stocktakes.settleUnknown(id, request)));
+    }
+
     @PostMapping("/{id}/close")
     @PreAuthorize("@access.can('STOCKTAKE_MANAGE')")
-    @Operation(summary = "Close a reconciled stock-take")
+    @Operation(summary = "Close a reconciled stock-take (409 SEPARATE_CLOSER_REQUIRED: someone other than who wrote off or ignored differences closes it)")
     public ResponseEntity<ApiResponse<StocktakeService.StocktakeView>> close(@PathVariable UUID id, @RequestBody StocktakeService.Step request) {
         return ResponseEntity.ok(ApiResponse.success("Stock-take closed", HttpStatus.OK, stocktakes.close(id, request)));
     }

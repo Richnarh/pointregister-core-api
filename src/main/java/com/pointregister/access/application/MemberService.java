@@ -34,7 +34,8 @@ import java.util.*;
 public class MemberService {
     private static final String MEMBER_SELECT = """
             SELECT m.id, m.user_id, u.email::text AS email, u.full_name, m.role_code, m.status, m.branch_scope, m.sector_scope,
-                   m.home_branch_id, b.name AS home_name, b.status AS home_status, m.home_review, m.joined_at, m.version
+                   m.home_branch_id, b.name AS home_name, b.status AS home_status, m.home_review, m.joined_at, m.version,
+                   m.staff_number, m.job_title
             FROM membership m
             JOIN app_user u ON u.id = m.user_id
             JOIN branch b ON b.id = m.home_branch_id
@@ -247,6 +248,10 @@ public class MemberService {
                             : sectorsOf(List.of(member.getId())).getOrDefault(member.getId(), List.of()));
         }
 
+        // the person's staff details, for the asset register (CAGD): a blank clears them
+        if (request.staffNumber() != null) member.setStaffNumber(request.staffNumber().isBlank() ? null : request.staffNumber().strip());
+        if (request.jobTitle() != null) member.setJobTitle(request.jobTitle().isBlank() ? null : request.jobTitle().strip());
+
         cs.save(member);
         cs.flush();
         if (member.getStatus() == Membership.Status.SUSPENDED) endSessions(member);
@@ -280,7 +285,10 @@ public class MemberService {
     public void removeForErasedAccount(UUID organisationId, UUID userId) {
         Membership m = Membership.query(cs.getEm()).where(Membership._organisationId, organisationId)
                 .andWhere(Membership._userId, userId).execute();
-        if (m == null || m.getStatus() == Membership.Status.REMOVED) return;
+        if (m == null) return;
+        // the staff details identify the person: they go with the account
+        m.setStaffNumber(null);
+        m.setJobTitle(null);
         m.setStatus(Membership.Status.REMOVED);
         cs.save(m);
         cs.flush();
@@ -552,7 +560,7 @@ public class MemberService {
                 new BranchRef((UUID) r.get("home_branch_id"), r.getString("home_name"), homeStatus),
                 extras.getOrDefault(id, List.of()).stream().map(refs::get).filter(Objects::nonNull).toList(),
                 issue != null, issue, r.getOffsetDateTime("joined_at"), r.longValue("version"), r.getString("sector_scope"),
-                List.copyOf(sectors.getOrDefault(id, List.of())));
+                List.copyOf(sectors.getOrDefault(id, List.of())), r.getString("staff_number"), r.getString("job_title"));
     }
 
     private static ApiError cannotChangeSelf() {

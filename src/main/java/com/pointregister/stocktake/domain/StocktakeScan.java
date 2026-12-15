@@ -123,4 +123,16 @@ public class StocktakeScan extends OrganisationRecord {
     public static QueryBuilder<StocktakeScan> query(EntityManager em) {
         return new QueryBuilder<>(em, StocktakeScan.class);
     }
+
+    public static final String _condition = "condition";
+    @Column(name = "condition")
+    private String condition;
+
+    public String getCondition() {
+        return condition;
+    }
+
+    public void setCondition(String condition) {
+        this.condition = condition;
+    }
 }

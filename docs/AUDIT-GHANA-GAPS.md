@@ -107,6 +107,34 @@ the sources a rule comes from.
 18. **Statement of assets.** Act 921 s.80 (P) requires a statement of assets signed by the Principal Spending Officer.
     The PFM register PDF has no signature block.
 
+## What was done (V101)
+
+| # | Fix |
+|---|-----|
+| 1 | The stock-take report names who counted each line, who settled it and who closed the count. It has a signature line for each counter and for the supervisor. |
+| 2 | Someone other than the member who wrote off or ignored a difference closes the count: 409 `SEPARATE_CLOSER_REQUIRED`. When nobody else can close it, the closer may close it alone, and the count is flagged `selfClosed`. |
+| 3 | A board has at least 3 people (400 `BOARD_TOO_SMALL`). It names a technically qualified member, who must be on the board. It may name a member from the department surveyed. Every member signs the report. |
+| 4 | Each survey line has a cause (fair wear and tear, accident, theft or loss, negligence, obsolescence or other) and an estimated value. The report is laid out like Form SMM10: serviceable, fair wear and tear, and other causes, with location, acquired, cost, book value and estimated value. An auction's estimates set the reserve price of the disposal created when the board is approved. |
+| 5 | The general audit pack adds the finance schedules (schedule, NBV register, depreciation, additions and disposals, capital allowances, revaluations) for a member with `FINANCE_VIEW`. Otherwise the README says why they were left out. |
+| 6 | A public-sector write-off needs a `MINISTER` step, or `PARLIAMENT` when an asset is missing. The step's reference is the approval letter. |
+| 7 | `EmbossingHold`: while the PFM register is on, a Public Sector asset in store with no embossed number can't be handed to a person (`ASSET_HELD`, kind `EMBOSSING`). It can still move between stores. |
+| 8 | The PFM register adds serial number, status, condition, usage (pool or assigned) and the person's staff number and job title, which are new on members. It also adds a land and buildings table. |
+| 9 | The PFM register uses CAGD words: In use, Not in use, Undergoing service, Work in progress; Good, Needs repairs, Unserviceable, Not sighted. |
+| 10 | A scan may carry the condition seen. Closing the count records it on the asset (a `CONDITION_CHANGED` event). |
+| 11 | Every unknown code is settled before the count closes (`POST /stocktakes/{id}/unknown-codes`): taken on charge with the asset registered for it, or left off the register with a note. |
+| 12 | A `FULL_YEAR` convention: a full year in the financial year of acquisition and none in the year of disposal. The charges that year's runs posted are written back when the asset is disposed of. A Public Sector asset with no life gets the default for its PFM class (MOH 2024, the low end of each range). |
+| 13 | A `TENDER` method. Disposals take a reserve price, which a public-sector auction or tender needs; proceeds below it get 409 `BELOW_RESERVE_PRICE`. They also take the auctioneer and witnesses. The certificate is a certificate of sale (SMM11) or of destruction (SMM12), with witness lines. |
+| 14 | A tax year takes the days of its basis period (A × rate × days ÷ 365); its own days are the default. |
+| 15 | The vehicle cost cap applies only to a tax book marked `nonCommercialVehicle`. Business use (`businessUsePercent`) scales the cost and the tax proceeds. Repairs above 5% of the pool join the pool. A pool under GHS 500 is allowed in full (`SMALL_POOL`), and so is a pool whose assets have all left (`POOL_EMPTIED`). The limits are in `gra_rule`, by date. |
+| 16 | Not changed: a tax adviser should confirm the seeded rates. |
+| 17 | Checked: no job deletes or purges asset, asset event, finance book, journal, disposal, tax pool, stock-take or audit rows. Records are soft-deleted and kept. Erasing an account removes the person's sign-in data and staff details, but not the register records they appear in. |
+| 18 | The PFM register PDF has signature lines for the Fixed Asset Coordinating Unit, the head of finance and the Principal Spending Officer. |
+
+Existing tax books keep the vehicle cap they had (V101 marks them non-commercial). Unmark trucks, buses and plant to
+lift the cap. New books are not capped until marked. A capped car's tax proceeds are cut by the same ratio (cap ÷ cost).
+A board's write-off of assets it found missing asks for Parliament. A tax year with no basis period sent counts as a
+whole year, even a leap year.
+
 ## Not verified
 
 - The text of L.I. 2378.

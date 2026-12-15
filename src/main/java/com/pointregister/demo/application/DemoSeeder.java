@@ -542,8 +542,12 @@ class DemoSeeder {
         for (AssetService.AssetView a : d.created) {
             if (!a.branchId().equals(d.branch.get("takoradi")) || a.name().equals("Split air conditioner 2")) continue;
             UUID where = a.name().equals("Office laptop 2") ? d.room.get("tkd.front") : a.locationId();
-            scans.add(new StocktakeService.ScanIn("tkd-" + (++n), StocktakeScan.Method.SCAN, a.code(), null, where, null));
+            // the counters note the state they find each asset in; the reception desk is worn
+            Asset.Condition seen = a.name().startsWith("Reception desk") ? Asset.Condition.FAIR : null;
+            scans.add(new StocktakeService.ScanIn("tkd-" + (++n), StocktakeScan.Method.SCAN, a.code(), null, where, null, seen));
         }
+        // an old tag the register does not know: a stool from the previous owner, left off the register
+        scans.add(new StocktakeService.ScanIn("tkd-x", StocktakeScan.Method.SCAN, "OLD-TAG-0042", null, null, null));
         stocktakes.scan(t.id(), new StocktakeService.ScanBatch(scans));
         t = stocktakes.get(t.id());
         t = stocktakes.finishCount(t.id(), new StocktakeService.Step(t.version()));
@@ -558,8 +562,10 @@ class DemoSeeder {
                     ? "Away for repair at the time of the count" : null));
         }
         if (!resolutions.isEmpty()) stocktakes.reconcile(t.id(), new StocktakeService.Resolutions(resolutions));
-        t = stocktakes.get(t.id());
-        stocktakes.close(t.id(), new StocktakeService.Step(t.version()));
+        stocktakes.settleUnknown(t.id(), new StocktakeService.ExtraIn("OLD-TAG-0042", null, "A broken stool from the previous tenant, thrown away"));
+        // the counter's differences are approved by someone else: the admin closes the count
+        UUID closing = t.id();
+        d.as(d.other("admin", "owner"), () -> stocktakes.close(closing, new StocktakeService.Step(stocktakes.get(closing).version())));
 
         // open: the Annex is being counted now (its assets are held), part scanned, one unknown code
         StocktakeService.StocktakeView open = stocktakes.create(new StocktakeService.NewStocktake("Annex term-end count",

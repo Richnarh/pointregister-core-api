@@ -18,6 +18,7 @@ import com.pointregister.organisation.application.OrgCounters;
 import com.pointregister.organisation.domain.Branch;
 import com.pointregister.records.PagedResult;
 import com.pointregister.stocktake.domain.Stocktake;
+import com.pointregister.stocktake.domain.StocktakeExtra;
 import com.pointregister.stocktake.domain.StocktakeLine;
 import com.pointregister.stocktake.domain.StocktakeScan;
 import com.pointregister.stocktake.domain.StocktakeScope;
@@ -96,8 +97,12 @@ public class StocktakeService {
     public record Step(Long version) {
     }
 
+    /** {@code condition}: the condition seen, optional (the count updates the register's when it closes). */
     public record ScanIn(String clientId, StocktakeScan.Method method, String code, UUID assetId, UUID locationId,
-                         OffsetDateTime scannedAt) {
+                         OffsetDateTime scannedAt, Asset.Condition condition) {
+        public ScanIn(String clientId, StocktakeScan.Method method, String code, UUID assetId, UUID locationId, OffsetDateTime scannedAt) {
+            this(clientId, method, code, assetId, locationId, scannedAt, null);
+        }
     }
 
     public record ScanBatch(List<ScanIn> scans) {
@@ -116,22 +121,30 @@ public class StocktakeService {
     public record Resolutions(List<Resolution> lines) {
     }
 
+    /** A code scanned that matched no asset: {@code assetId} the asset registered for it since (taken on charge), or none with a reason. */
+    public record ExtraIn(String code, UUID assetId, String note) {
+    }
+
+    public record ExtraView(String code, StocktakeExtra.Resolution resolution, UUID assetId, String assetCode, String note, OffsetDateTime resolvedAt) {
+    }
+
     public record StocktakeView(UUID id, String number, String name, UUID branchId, String branchName, List<UUID> locationIds,
                                 Stocktake.Status status, String note, OffsetDateTime startedAt, OffsetDateTime countedAt,
                                 OffsetDateTime closedAt, Map<StocktakeLine.Result, Long> counts, long toReconcile,
-                                OffsetDateTime createdAt, String createdBy, long version) {
+                                OffsetDateTime createdAt, String createdBy, long version, long unknownToSettle, boolean selfClosed) {
     }
 
     public record LineView(UUID id, UUID assetId, String assetCode, String assetName, String categoryName, boolean expected,
                            UUID expectedLocationId, UUID foundLocationId, String expectedStatus, StocktakeLine.Result result,
                            boolean needsReconciling, Set<StocktakeLine.Resolution> allowed, OffsetDateTime firstScannedAt,
-                           StocktakeLine.Resolution resolution, String resolutionNote, OffsetDateTime resolvedAt, long version) {
+                           StocktakeLine.Resolution resolution, String resolutionNote, OffsetDateTime resolvedAt, long version,
+                           Asset.Condition conditionSeen, String countedBy, String resolvedBy) {
     }
 
     /** The variance report: per result, how many assets and their cost per currency; and the unknown codes scanned. */
     public record Variance(UUID stocktakeId, String number, Stocktake.Status status, long expected,
                            Map<StocktakeLine.Result, Long> counts, Map<StocktakeLine.Result, Map<String, BigDecimal>> cost,
-                           List<String> unknownCodes, Map<String, Long> resolutions) {
+                           List<String> unknownCodes, Map<String, Long> resolutions, List<ExtraView> unknown) {
     }
 
     // ---- drafting
@@ -282,6 +295,7 @@ public class StocktakeService {
             scan.setLocationId(x.locationId());
             scan.setScannedAt(x.scannedAt() != null && !x.scannedAt().isAfter(now) ? x.scannedAt() : now);
             scan.setScannedByMembershipId(CurrentUser.membershipId());
+            scan.setCondition(x.condition() == null ? null : x.condition().name());
             if (assetId == null) {
                 scan.setOutcome(StocktakeScan.Outcome.UNKNOWN_CODE);
             } else {
@@ -304,8 +318,10 @@ public class StocktakeService {
                     line.setResult(StocktakeRules.resultOf(outcome, line.getResult()));
                     line.setFoundLocationId(x.locationId());
                     line.setFirstScannedAt(scan.getScannedAt());
-                    cs.save(line);
                 }
+                // the condition seen: the latest scan that gives one
+                if (x.condition() != null) line.setConditionSeen(x.condition().name());
+                if (outcome != StocktakeScan.Outcome.REPEAT || x.condition() != null) cs.save(line);
             }
             cs.save(scan);
             cs.flush();
@@ -421,9 +437,27 @@ public class StocktakeService {
         List<StocktakeLine> lines = StocktakeLine.query(cs.getEm()).where(StocktakeLine._stocktakeId, s.getId()).list();
         long open = lines.stream().filter(l -> l.getResolution() == null
                 && StocktakeRules.needsReconciling(l.getResult(), "MISSING".equals(l.getExpectedStatus()))).count();
-        if (open > 0) {
-            throw new ApiError(HttpStatus.CONFLICT, open + " differences are not reconciled yet.", "STOCKTAKE_UNRECONCILED",
-                    Map.of("toReconcile", open));
+        long unknown = unknownToSettle(s.getId());
+        if (open > 0 || unknown > 0) {
+            String what = open > 0 && unknown > 0 ? open + " differences and " + unknown + " unknown codes are"
+                    : open > 0 ? open + " differences are" : unknown + " unknown codes are";
+            throw new ApiError(HttpStatus.CONFLICT, what + " not settled yet.", "STOCKTAKE_UNRECONCILED",
+                    Map.of("toReconcile", open, "unknownCodes", unknown));
+        }
+        s.setSelfClosed(requireSeparateCloser(s, lines));
+        for (StocktakeLine l : lines) {
+            // the condition seen at the count becomes the register's
+            boolean counted = l.getResult() == StocktakeLine.Result.FOUND || l.getResult() == StocktakeLine.Result.WRONG_LOCATION;
+            if (l.getConditionSeen() != null && counted && l.getResolution() != StocktakeLine.Resolution.IGNORE) {
+                AssetLedger.AssetRef c = ledger.find(l.getAssetId());
+                Asset.Condition seen = Asset.Condition.valueOf(l.getConditionSeen());
+                if (!com.pointregister.asset.application.AssetRules.gone(c.status()) && seen != c.currentCondition()) {
+                    Map<String, Object> data = new LinkedHashMap<>();
+                    data.put("stocktakeId", s.getId().toString());
+                    data.put("number", s.getNumber());
+                    ledger.apply(c.id(), AssetEventType.CONDITION_CHANGED, AssetLedger.Change.none().withCondition(seen), data);
+                }
+            }
         }
         for (StocktakeLine l : lines) {
             if (l.getResult() == StocktakeLine.Result.MISSING || l.getResult() == StocktakeLine.Result.PENDING) continue;
@@ -474,6 +508,126 @@ public class StocktakeService {
                         SELECT DISTINCT a.sector_code FROM stocktake_variance v JOIN asset a ON a.id = v.asset_id
                         WHERE v.stocktake_id = :s LIMIT 2""").param("s", s.getId()).list(r -> (String) r.get(0));
         webhooks.publish(s.getOrganisationId(), type, s.getBranchId(), sectors.size() == 1 ? sectors.getFirst() : null, data);
+    }
+
+    /**
+     * Segregation of duties: a count whose differences were written off (marked missing) or ignored is closed by someone
+     * other than who settled them. When nobody else could close it (no other active member with STOCKTAKE_MANAGE reaching
+     * the branch), the same person may, and the count says so (true is returned). 409 {@code SEPARATE_CLOSER_REQUIRED}.
+     */
+    private boolean requireSeparateCloser(Stocktake s, List<StocktakeLine> lines) {
+        Set<UUID> settlers = new HashSet<>();
+        lines.stream().filter(l -> l.getResolution() == StocktakeLine.Resolution.MARK_MISSING || l.getResolution() == StocktakeLine.Resolution.IGNORE)
+                .map(StocktakeLine::getResolvedByMembershipId).filter(Objects::nonNull).forEach(settlers::add);
+        StocktakeExtra.query(cs.getEm()).where(StocktakeExtra._stocktakeId, s.getId()).andWhere(StocktakeExtra._resolution, StocktakeExtra.Resolution.IGNORE)
+                .list().stream().map(StocktakeExtra::getResolvedByMembershipId).filter(Objects::nonNull).forEach(settlers::add);
+        UUID me = CurrentUser.membershipId();
+        if (me == null || !settlers.contains(me)) return false;
+        boolean someoneElse = access.recipients(s.getOrganisationId(), "STOCKTAKE_MANAGE", List.of(s.getBranchId()), null, null).stream()
+                .anyMatch(r -> !settlers.contains(r.membershipId()));
+        if (someoneElse) {
+            throw new ApiError(HttpStatus.CONFLICT, "Differences you wrote off or ignored are approved by someone else: ask another stock-take manager to close this count.",
+                    "SEPARATE_CLOSER_REQUIRED");
+        }
+        return true;
+    }
+
+    /** The distinct codes scanned that matched no asset and are not settled yet. */
+    private long unknownToSettle(UUID stocktakeId) {
+        Long n = cs.sql("""
+                        SELECT count(DISTINCT sc.code) FROM stocktake_scan sc
+                        WHERE sc.stocktake_id = :st AND sc.outcome = 'UNKNOWN_CODE' AND sc.code IS NOT NULL
+                          AND NOT EXISTS (SELECT 1 FROM stocktake_extra e WHERE e.stocktake_id = sc.stocktake_id AND e.code = sc.code)""")
+                .param("st", stocktakeId).scalar(Long.class);
+        return n == null ? 0 : n;
+    }
+
+    /**
+     * {@code POST /stocktakes/{id}/unknown-codes}: settles a code scanned that matched no asset (the Stores Regulations'
+     * excess): taken on charge with the asset registered for it since (its code or tag is the code scanned), or left off
+     * the register with a reason. 404 {@code STOCKTAKE_NOT_FOUND}, {@code CODE_NOT_FOUND}, {@code ASSET_NOT_FOUND}; 400
+     * {@code NOTE_REQUIRED}, {@code NOTE_TOO_LONG}, {@code CODE_MISMATCH}; 409 {@code STOCKTAKE_WRONG_STATUS},
+     * {@code CODE_SETTLED}.
+     */
+    @Transactional
+    public ExtraView settleUnknown(UUID id, ExtraIn in) {
+        requireAllSectors();
+        Stocktake s = stocktake(id);
+        // one settlement of a code at a time: the second waits, then finds it settled (409 CODE_SETTLED)
+        cs.getEm().refresh(s, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        String code = in == null || in.code() == null ? null : in.code().trim();
+        Long scanned = code == null || code.isEmpty() ? Long.valueOf(0) : cs.sql("""
+                        SELECT count(*) FROM stocktake_scan WHERE stocktake_id = :st AND outcome = 'UNKNOWN_CODE' AND code = :code""")
+                .param("st", s.getId()).param("code", code).scalar(Long.class);
+        if (scanned == null || scanned == 0) throw new ApiError(HttpStatus.NOT_FOUND, "This code was not scanned as unknown here.", "CODE_NOT_FOUND");
+        StocktakeRules.requireStatus(s.getStatus(), Stocktake.Status.RECONCILING);
+        if (StocktakeExtra.query(cs.getEm()).where(StocktakeExtra._stocktakeId, s.getId()).andWhere(StocktakeExtra._code, code).execute() != null) {
+            throw new ApiError(HttpStatus.CONFLICT, "This code is settled already.", "CODE_SETTLED");
+        }
+        String note = StocktakeRules.note(in.note());
+        StocktakeExtra e = new StocktakeExtra();
+        e.setId(JavaUtils.genId());
+        e.setOrganisationId(s.getOrganisationId());
+        e.setStocktakeId(s.getId());
+        e.setCode(code);
+        e.setNote(note);
+        if (in.assetId() != null) {
+            AssetLedger.AssetRef a;
+            try {
+                a = ledger.reachable(in.assetId());
+            } catch (ApiError x) {
+                throw new ApiError(HttpStatus.NOT_FOUND, "Asset not found", "ASSET_NOT_FOUND");
+            }
+            Asset asset = cs.findById(Asset.class, a.id()).orElseThrow();
+            if (!StocktakeRules.codeMatches(code, asset.getCode(), asset.getTagCode())) {
+                throw new ApiError(HttpStatus.BAD_REQUEST, "The asset's code or tag is not the code scanned: register it with that tag first.", "CODE_MISMATCH");
+            }
+            e.setResolution(StocktakeExtra.Resolution.TAKEN_ON_CHARGE);
+            e.setAssetId(a.id());
+        } else {
+            if (note == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Say why this item is left off the register.", "NOTE_REQUIRED");
+            e.setResolution(StocktakeExtra.Resolution.IGNORE);
+        }
+        e.setResolvedByMembershipId(CurrentUser.membershipId());
+        e.setResolvedAt(AppTime.now());
+        cs.save(e);
+        cs.flush();
+        return extraViews(s.getId()).stream().filter(x -> x.code().equals(code)).findFirst().orElseThrow();
+    }
+
+    private List<ExtraView> extraViews(UUID stocktakeId) {
+        List<StocktakeExtra> rows = StocktakeExtra.query(cs.getEm()).where(StocktakeExtra._stocktakeId, stocktakeId).list();
+        Map<UUID, String> codes = new HashMap<>();
+        List<UUID> ids = rows.stream().map(StocktakeExtra::getAssetId).filter(Objects::nonNull).toList();
+        if (!ids.isEmpty()) Asset.query(cs.getEm()).whereIn(Asset._id, ids).list().forEach(a -> codes.put(a.getId(), a.getCode()));
+        return rows.stream().sorted(Comparator.comparing(StocktakeExtra::getCode))
+                .map(e -> new ExtraView(e.getCode(), e.getResolution(), e.getAssetId(), e.getAssetId() == null ? null : codes.get(e.getAssetId()),
+                        e.getNote(), e.getResolvedAt())).toList();
+    }
+
+    /** Who counted, reconciled and closed the count: the names for the report's signature lines. */
+    public record People(List<String> counters, List<String> reconcilers, String closedBy, boolean selfClosed) {
+    }
+
+    /** The people of a stock-take (for its report). 404 {@code STOCKTAKE_NOT_FOUND}. */
+    public People people(UUID id) {
+        Stocktake s = stocktake(id);
+        List<UUID> counterIds = cs.sql("""
+                        SELECT scanned_by_membership_id FROM stocktake_scan WHERE stocktake_id = :st AND scanned_by_membership_id IS NOT NULL
+                        GROUP BY scanned_by_membership_id ORDER BY min(scanned_at)""")
+                .param("st", s.getId()).list(r -> (UUID) r.get(0));
+        List<UUID> reconcilerIds = cs.sql("""
+                        SELECT resolved_by_membership_id FROM stocktake_variance WHERE stocktake_id = :st AND resolved_by_membership_id IS NOT NULL
+                        UNION SELECT resolved_by_membership_id FROM stocktake_extra WHERE stocktake_id = :st AND resolved_by_membership_id IS NOT NULL""")
+                .param("st", s.getId()).list(r -> (UUID) r.get(0));
+        Set<UUID> all = new LinkedHashSet<>(counterIds);
+        all.addAll(reconcilerIds);
+        if (s.getClosedByMembershipId() != null) all.add(s.getClosedByMembershipId());
+        Map<UUID, String> names = access.memberNamesIn(s.getOrganisationId(), all);
+        return new People(counterIds.stream().map(i -> names.getOrDefault(i, "")).toList(),
+                reconcilerIds.stream().map(i -> names.getOrDefault(i, "")).sorted().toList(),
+                s.getStatus() == Stocktake.Status.CLOSED && s.getClosedByMembershipId() != null ? names.get(s.getClosedByMembershipId()) : null,
+                s.isSelfClosed());
     }
 
     /**
@@ -631,7 +785,7 @@ public class StocktakeService {
                 .params(p)
                 .scalar(Long.class);
         long expected = expectedCount == null ? 0 : expectedCount;
-        return new Variance(s.getId(), s.getNumber(), s.getStatus(), expected, counts, cost, unknown, resolutions);
+        return new Variance(s.getId(), s.getNumber(), s.getStatus(), expected, counts, cost, unknown, resolutions, extraViews(s.getId()));
     }
 
     // ---- helpers
@@ -800,7 +954,8 @@ public class StocktakeService {
                 .map(StocktakeScope::getLocationId).toList();
         return new StocktakeView(s.getId(), s.getNumber(), s.getName(), s.getBranchId(), branch == null ? null : branch.getName(),
                 scope, s.getStatus(), s.getNote(), s.getStartedAt(), s.getCountedAt(), s.getClosedAt(), counts, toReconcile,
-                s.getCreatedAt(), s.getCreatedBy(), s.getVersion());
+                s.getCreatedAt(), s.getCreatedBy(), s.getVersion(),
+                s.getStatus() == Stocktake.Status.RECONCILING ? unknownToSettle(s.getId()) : 0, s.isSelfClosed());
     }
 
     private List<LineView> lineViews(List<StocktakeLine> lines) {
@@ -811,6 +966,20 @@ public class StocktakeService {
         Map<UUID, String> categories = new HashMap<>();
         assets.views(new ArrayList<>(byAsset.values())).forEach(v -> categories.put(v.id(), v.categoryName()));
         Map<UUID, UUID> stocktakeBranch = new HashMap<>();
+        // who first counted each line's asset, and who settled it
+        Map<String, UUID> firstCounter = new HashMap<>();
+        for (UUID st : lines.stream().map(StocktakeLine::getStocktakeId).distinct().toList()) {
+            cs.sql("""
+                            SELECT DISTINCT ON (asset_id) asset_id, scanned_by_membership_id FROM stocktake_scan
+                            WHERE stocktake_id = :st AND asset_id IN (:assets) AND scanned_by_membership_id IS NOT NULL
+                            ORDER BY asset_id, scanned_at""")
+                    .param("st", st).param("assets", assetIds)
+                    .list(r -> new Object[]{r.get(0), r.get(1)})
+                    .forEach(r -> firstCounter.put(st + ":" + r[0], (UUID) r[1]));
+        }
+        Set<UUID> people = new HashSet<>(firstCounter.values());
+        lines.stream().map(StocktakeLine::getResolvedByMembershipId).filter(Objects::nonNull).forEach(people::add);
+        Map<UUID, String> names = people.isEmpty() ? Map.of() : access.memberNamesIn(lines.getFirst().getOrganisationId(), people);
         return lines.stream().map(l -> {
             Asset a = byAsset.get(l.getAssetId());
             UUID branch = stocktakeBranch.computeIfAbsent(l.getStocktakeId(), k -> cs.findById(Stocktake.class, k)
@@ -822,7 +991,10 @@ public class StocktakeService {
                     categories.get(l.getAssetId()), l.isExpected(), l.getExpectedLocationId(), l.getFoundLocationId(),
                     l.getExpectedStatus(), l.getResult(), needs && l.getResolution() == null,
                     l.getResolution() == null && needs ? StocktakeRules.allowed(l.getResult(), wasMissing, sameBranch) : Set.of(),
-                    l.getFirstScannedAt(), l.getResolution(), l.getResolutionNote(), l.getResolvedAt(), l.getVersion());
+                    l.getFirstScannedAt(), l.getResolution(), l.getResolutionNote(), l.getResolvedAt(), l.getVersion(),
+                    l.getConditionSeen() == null ? null : Asset.Condition.valueOf(l.getConditionSeen()),
+                    names.get(firstCounter.get(l.getStocktakeId() + ":" + l.getAssetId())),
+                    l.getResolvedByMembershipId() == null ? null : names.get(l.getResolvedByMembershipId()));
         }).toList();
     }
 }

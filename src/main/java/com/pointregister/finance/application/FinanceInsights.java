@@ -203,7 +203,7 @@ public class FinanceInsights {
         else if (ab.getMethod() == AssetBook.Method.UNITS_OF_PRODUCTION) note = "Units of production: the charge follows the meter readings.";
         else if (ab.getStatus() == AssetBook.Status.FULLY_DEPRECIATED) note = "Fully depreciated.";
         else months = project(DepreciationRunService.state(ab), ab.getAccumulated().add(ab.getImpairment()), ab.getResidual(),
-                    settings.current(org).getConvention());
+                    settings.current(org).getConvention(), settings.current(org).getFyStartMonth());
         Map<Integer, BigDecimal> byYear = new TreeMap<>();
         Map<Integer, BigDecimal> nbvEnd = new TreeMap<>();
         for (ScheduleLine l : months) {
@@ -220,14 +220,20 @@ public class FinanceInsights {
      * {@link #MAX_MONTHS}). Each line: the month, its charge, the accumulated depreciation and the value after it.
      */
     static List<ScheduleLine> project(DepreciationRules.State start, BigDecimal accumulated, BigDecimal residual, FinanceSettings.Convention convention) {
+        return project(start, accumulated, residual, convention, 1);
+    }
+
+    /** As above, for a financial year starting in {@code fyStartMonth}. */
+    static List<ScheduleLine> project(DepreciationRules.State start, BigDecimal accumulated, BigDecimal residual, FinanceSettings.Convention convention,
+                                      int fyStartMonth) {
         List<ScheduleLine> out = new ArrayList<>();
         DepreciationRules.State s = start;
         BigDecimal acc = accumulated;
-        YearMonth month = s.depreciatedTo() == null ? (s.inService() == null ? null : DepreciationRules.firstMonth(s.inService(), convention))
+        YearMonth month = s.depreciatedTo() == null ? (s.inService() == null ? null : DepreciationRules.firstMonth(s.inService(), convention, fyStartMonth))
                 : s.depreciatedTo().plusMonths(1);
         if (month == null) return out;
         for (int i = 0; i < MAX_MONTHS; i++, month = month.plusMonths(1)) {
-            DepreciationRules.Charge ch = DepreciationRules.chargeTo(s, month, convention, null, null);
+            DepreciationRules.Charge ch = DepreciationRules.chargeTo(s, month, convention, null, null, fyStartMonth);
             if (ch.none()) {
                 if (s.nbv().compareTo(residual == null ? BigDecimal.ZERO : residual) <= 0) break;
                 continue;

@@ -6,6 +6,7 @@ import org.springframework.http.HttpStatus;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Map;
 
 /**
  * Finance decisions that need no database: the yearly capital allowance of a pool, and how revaluations and
@@ -16,11 +17,45 @@ public final class FinanceRules {
     private FinanceRules() {
     }
 
+    // ---- public sector useful lives
+
+    /**
+     * The useful life a public-sector asset gets by its PFM class when neither the asset nor its category gives one
+     * (MOH Financial Instructions 2024, straight line; the lower end where a range is given). Land: none (not
+     * depreciated). Infrastructure: none given, so none here.
+     */
+    static final Map<String, Integer> PFM_LIVES = Map.of(
+            "Buildings", 600,
+            "Transport equipment", 60,
+            "Plant and machinery", 36,
+            "ICT equipment", 84,
+            "Office equipment", 60,
+            "Furniture and fittings", 84);
+
+    /** The default life in months of a PFM class; null when there is none. */
+    public static Integer pfmLifeMonths(String pfmClass) {
+        return pfmClass == null ? null : PFM_LIVES.get(pfmClass.strip());
+    }
+
     // ---- GRA capital allowances
 
-    /** A pool's year: opening written-down value + additions − disposal proceeds, the allowance, a balancing charge, the closing value. */
+    /**
+     * A pool's year: opening written-down value + additions − disposal proceeds (+ repairs above the limit), the
+     * allowance, a balancing charge, the closing value; the repairs deductible and those added to the pool, and why the
+     * pool was allowed in full ({@code SMALL_POOL}, {@code POOL_EMPTIED}; null otherwise).
+     */
     public record PoolYear(BigDecimal opening, BigDecimal additions, BigDecimal proceeds, BigDecimal allowance, BigDecimal balancingCharge,
-                           BigDecimal closing) {
+                           BigDecimal closing, BigDecimal repairsDeductible, BigDecimal repairsAdded, String note) {
+    }
+
+    /**
+     * What else the year needs (Act 896, Third Schedule; secondary sources, a tax adviser confirms): the days of the basis
+     * period (the allowance is A × B × C ÷ 365), the repairs and improvements of the year with the % of the pool deductible
+     * (the excess joins the pool), the amount below which a pool is allowed in full, and whether every asset of the
+     * pool has left it by the year's end (what is left is then allowed). Limits null: not applied.
+     */
+    public record PoolExtras(int basisDays, BigDecimal repairs, BigDecimal repairsLimitPercent, BigDecimal smallPoolLimit, boolean poolEmptied) {
+        public static final PoolExtras NONE = new PoolExtras(365, BigDecimal.ZERO, null, null, false);
     }
 
     /**
@@ -30,6 +65,12 @@ public final class FinanceRules {
      */
     public static PoolYear poolYear(GraClassRate.Method method, BigDecimal ratePercent, BigDecimal opening, BigDecimal additions,
                                     BigDecimal proceeds, BigDecimal straightLineAllowance) {
+        return poolYear(method, ratePercent, opening, additions, proceeds, straightLineAllowance, PoolExtras.NONE);
+    }
+
+    /** As above, with the basis period's days, the repairs, and the small and emptied pool (see {@link PoolExtras}). */
+    public static PoolYear poolYear(GraClassRate.Method method, BigDecimal ratePercent, BigDecimal opening, BigDecimal additions,
+                                    BigDecimal proceeds, BigDecimal straightLineAllowance, PoolExtras x) {
         BigDecimal o = nz(opening);
         BigDecimal a = nz(additions);
         BigDecimal p = nz(proceeds);
@@ -39,11 +80,53 @@ public final class FinanceRules {
             charge = base.negate();
             base = BigDecimal.ZERO;
         }
+        // repairs: deductible up to the limit of the pool's value; the excess joins the pool
+        BigDecimal repairs = nz(x.repairs());
+        BigDecimal deductible = repairs;
+        if (x.repairsLimitPercent() != null) {
+            deductible = repairs.min(round(base.multiply(x.repairsLimitPercent()).divide(BigDecimal.valueOf(100), 10, RoundingMode.HALF_UP)));
+        }
+        BigDecimal added = repairs.subtract(deductible);
+        base = base.add(added);
+        // the basis period: A × B × C ÷ 365
+        BigDecimal days = BigDecimal.valueOf(x.basisDays()).divide(BigDecimal.valueOf(365), 10, RoundingMode.HALF_UP);
         BigDecimal allowance = switch (method) {
-            case REDUCING_BALANCE -> round(base.multiply(nz(ratePercent)).divide(BigDecimal.valueOf(100), 10, RoundingMode.HALF_UP));
-            case STRAIGHT_LINE, USEFUL_LIFE -> round(nz(straightLineAllowance)).min(base);
+            case REDUCING_BALANCE -> round(base.multiply(nz(ratePercent)).divide(BigDecimal.valueOf(100), 10, RoundingMode.HALF_UP).multiply(days));
+            case STRAIGHT_LINE, USEFUL_LIFE -> round(nz(straightLineAllowance).multiply(days)).min(base);
         };
-        return new PoolYear(round(o), round(a), round(p), allowance, round(charge), round(base.subtract(allowance)));
+        String note = null;
+        if (method == GraClassRate.Method.REDUCING_BALANCE && base.signum() > 0) {
+            if (x.poolEmptied()) {
+                allowance = base;
+                note = "POOL_EMPTIED";
+            } else if (x.smallPoolLimit() != null && base.compareTo(x.smallPoolLimit()) < 0) {
+                allowance = base;
+                note = "SMALL_POOL";
+            }
+        }
+        allowance = allowance.min(base);
+        return new PoolYear(round(o), round(a), round(p), round(allowance), round(charge), round(base.subtract(allowance)), round(deductible),
+                round(added), note);
+    }
+
+    /** 400 {@code BASIS_DAYS_INVALID}: a basis period is 1 to 731 days. */
+    public static int basisDays(int days) {
+        if (days < 1 || days > 731) throw new ApiError(HttpStatus.BAD_REQUEST, "A basis period is 1 to 731 days.", "BASIS_DAYS_INVALID");
+        return days;
+    }
+
+    /** 400 {@code PERCENT_INVALID}: a business-use share is more than 0 and at most 100. */
+    public static BigDecimal businessUsePercent(BigDecimal p) {
+        if (p.signum() <= 0 || p.compareTo(BigDecimal.valueOf(100)) > 0) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "Business use is more than 0 % and at most 100 %.", "PERCENT_INVALID");
+        }
+        return p.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /** The part of a cost (or proceeds) that is the business's: the share of business use (100 % when not set). */
+    public static BigDecimal businessShare(BigDecimal amount, BigDecimal businessUsePercent) {
+        if (amount == null || businessUsePercent == null || businessUsePercent.compareTo(BigDecimal.valueOf(100)) >= 0) return amount;
+        return round(amount.multiply(businessUsePercent).divide(BigDecimal.valueOf(100), 10, RoundingMode.HALF_UP));
     }
 
     // ---- revaluation and impairment

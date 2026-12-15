@@ -155,4 +155,28 @@ public class BoardSurvey extends OrganisationRecord {
     public static QueryBuilder<BoardSurvey> query(EntityManager em) {
         return new QueryBuilder<>(em, BoardSurvey.class);
     }
+
+    public static final String _technicalMember = "technicalMember";
+    @Column(name = "technical_member")
+    private String technicalMember;
+
+    public static final String _departmentMember = "departmentMember";
+    @Column(name = "department_member")
+    private String departmentMember;
+
+    public String getTechnicalMember() {
+        return technicalMember;
+    }
+
+    public void setTechnicalMember(String technicalMember) {
+        this.technicalMember = technicalMember;
+    }
+
+    public String getDepartmentMember() {
+        return departmentMember;
+    }
+
+    public void setDepartmentMember(String departmentMember) {
+        this.departmentMember = departmentMember;
+    }
 }

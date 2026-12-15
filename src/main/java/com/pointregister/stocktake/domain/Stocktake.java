@@ -130,4 +130,16 @@ public class Stocktake extends OrganisationRecord {
     public static QueryBuilder<Stocktake> query(EntityManager em) {
         return new QueryBuilder<>(em, Stocktake.class);
     }
+
+    public static final String _selfClosed = "selfClosed";
+    @Column(name = "self_closed")
+    private boolean selfClosed;
+
+    public boolean isSelfClosed() {
+        return selfClosed;
+    }
+
+    public void setSelfClosed(boolean selfClosed) {
+        this.selfClosed = selfClosed;
+    }
 }

@@ -5,18 +5,54 @@
 		</conditionalStyle>
 	</style>
 	<parameter name="H0" class="java.lang.String"/>
+	<parameter name="H1" class="java.lang.String"/>
+	<parameter name="H2" class="java.lang.String"/>
+	<parameter name="H3" class="java.lang.String"/>
 	<parameter name="NOTE" class="java.lang.String"/>
 	<field name="c0" class="java.lang.String"/>
+	<field name="c1" class="java.lang.String"/>
+	<field name="c2" class="java.lang.String"/>
+	<field name="c3" class="java.lang.String"/>
 	<columnHeader height="18">
-		<element kind="textField" uuid="b033076f-8799-3924-8d5b-d67d530db13e" mode="Opaque" x="0" y="0" width="786" height="18" forecolor="#FFFFFF" backcolor="#1F3A5F" fontName="DejaVu Sans" fontSize="7.0" blankWhenNull="true" bold="true" hTextAlign="Left" vTextAlign="Middle">
+		<element kind="textField" uuid="b033076f-8799-3924-8d5b-d67d530db13e" mode="Opaque" x="0" y="0" width="173" height="18" forecolor="#FFFFFF" backcolor="#1F3A5F" fontName="DejaVu Sans" fontSize="7.0" blankWhenNull="true" bold="true" hTextAlign="Left" vTextAlign="Middle">
 			<expression><![CDATA[$P{H0}]]></expression>
+			<box leftPadding="3" rightPadding="3"/>
+		</element>
+		<element kind="textField" uuid="10d63933-a3b4-3034-a2c1-7a1b1a0b614c" mode="Opaque" x="173" y="0" width="141" height="18" forecolor="#FFFFFF" backcolor="#1F3A5F" fontName="DejaVu Sans" fontSize="7.0" blankWhenNull="true" bold="true" hTextAlign="Left" vTextAlign="Middle">
+			<expression><![CDATA[$P{H1}]]></expression>
+			<box leftPadding="3" rightPadding="3"/>
+		</element>
+		<element kind="textField" uuid="c2d4c063-c68d-3779-b87d-ee173d6955b5" mode="Opaque" x="314" y="0" width="126" height="18" forecolor="#FFFFFF" backcolor="#1F3A5F" fontName="DejaVu Sans" fontSize="7.0" blankWhenNull="true" bold="true" hTextAlign="Left" vTextAlign="Middle">
+			<expression><![CDATA[$P{H2}]]></expression>
+			<box leftPadding="3" rightPadding="3"/>
+		</element>
+		<element kind="textField" uuid="cc3bc17c-347f-3e9b-994d-48e8e28da44f" mode="Opaque" x="440" y="0" width="346" height="18" forecolor="#FFFFFF" backcolor="#1F3A5F" fontName="DejaVu Sans" fontSize="7.0" blankWhenNull="true" bold="true" hTextAlign="Left" vTextAlign="Middle">
+			<expression><![CDATA[$P{H3}]]></expression>
 			<box leftPadding="3" rightPadding="3"/>
 		</element>
 	</columnHeader>
 	<detail>
 		<band height="15">
-			<element kind="textField" uuid="069f7c70-301f-3710-9a55-5ee30a303899" stretchType="ContainerHeight" x="0" y="0" width="786" height="15" forecolor="#222B36" fontName="DejaVu Sans" fontSize="7.5" textAdjust="StretchHeight" blankWhenNull="true" bold="false" hTextAlign="Left" vTextAlign="Middle" style="row">
+			<element kind="textField" uuid="069f7c70-301f-3710-9a55-5ee30a303899" stretchType="ContainerHeight" x="0" y="0" width="173" height="15" forecolor="#222B36" fontName="DejaVu Sans" fontSize="7.5" textAdjust="StretchHeight" blankWhenNull="true" bold="false" hTextAlign="Left" vTextAlign="Middle" style="row">
 				<expression><![CDATA[$F{c0}]]></expression>
+				<box leftPadding="3" rightPadding="3" style="row">
+					<bottomPen lineWidth="0.25" lineColor="#D9E0E8"/>
+				</box>
+			</element>
+			<element kind="textField" uuid="b88c9116-6d56-3ed1-9871-ea4214d65bef" stretchType="ContainerHeight" x="173" y="0" width="141" height="15" forecolor="#222B36" fontName="DejaVu Sans" fontSize="7.5" textAdjust="StretchHeight" blankWhenNull="true" bold="false" hTextAlign="Left" vTextAlign="Middle" style="row">
+				<expression><![CDATA[$F{c1}]]></expression>
+				<box leftPadding="3" rightPadding="3" style="row">
+					<bottomPen lineWidth="0.25" lineColor="#D9E0E8"/>
+				</box>
+			</element>
+			<element kind="textField" uuid="24b3ad55-30c7-38fb-afe2-86f4e20d753b" stretchType="ContainerHeight" x="314" y="0" width="126" height="15" forecolor="#222B36" fontName="DejaVu Sans" fontSize="7.5" textAdjust="StretchHeight" blankWhenNull="true" bold="false" hTextAlign="Left" vTextAlign="Middle" style="row">
+				<expression><![CDATA[$F{c2}]]></expression>
+				<box leftPadding="3" rightPadding="3" style="row">
+					<bottomPen lineWidth="0.25" lineColor="#D9E0E8"/>
+				</box>
+			</element>
+			<element kind="textField" uuid="93459c4b-d311-3bdd-b96b-9c653da759b8" stretchType="ContainerHeight" x="440" y="0" width="346" height="15" forecolor="#222B36" fontName="DejaVu Sans" fontSize="7.5" textAdjust="StretchHeight" blankWhenNull="true" bold="false" hTextAlign="Left" vTextAlign="Middle" style="row">
+				<expression><![CDATA[$F{c3}]]></expression>
 				<box leftPadding="3" rightPadding="3" style="row">
 					<bottomPen lineWidth="0.25" lineColor="#D9E0E8"/>
 				</box>
@@ -24,13 +60,13 @@
 		</band>
 	</detail>
 	<summary height="16">
-		<element kind="textField" uuid="10d63933-a3b4-3034-a2c1-7a1b1a0b614c" x="0" y="3" width="786" height="13" forecolor="#5F6B7A" fontName="DejaVu Sans" fontSize="7.0" blankWhenNull="true" italic="true" bold="false" vTextAlign="Middle">
+		<element kind="textField" uuid="c578fd34-869b-3d45-8fca-7b20b534e463" x="0" y="3" width="786" height="13" forecolor="#5F6B7A" fontName="DejaVu Sans" fontSize="7.0" blankWhenNull="true" bold="false" italic="true" vTextAlign="Middle">
 			<printWhenExpression><![CDATA[$P{NOTE} != null]]></printWhenExpression>
 			<expression><![CDATA[$P{NOTE}]]></expression>
 		</element>
 	</summary>
 	<noData height="18">
-		<element kind="staticText" uuid="b88c9116-6d56-3ed1-9871-ea4214d65bef" x="0" y="2" width="786" height="14" forecolor="#5F6B7A" fontName="DejaVu Sans" fontSize="8.0" italic="true" bold="false" vTextAlign="Middle">
+		<element kind="staticText" uuid="219efeb2-030b-3f54-810c-270506900bbc" x="0" y="2" width="786" height="14" forecolor="#5F6B7A" fontName="DejaVu Sans" fontSize="8.0" bold="false" italic="true" vTextAlign="Middle">
 			<text><![CDATA[Nothing to show.]]></text>
 		</element>
 	</noData>

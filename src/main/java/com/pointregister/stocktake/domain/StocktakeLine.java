@@ -167,4 +167,16 @@ public class StocktakeLine extends OrganisationRecord {
     public static QueryBuilder<StocktakeLine> query(EntityManager em) {
         return new QueryBuilder<>(em, StocktakeLine.class);
     }
+
+    public static final String _conditionSeen = "conditionSeen";
+    @Column(name = "condition_seen")
+    private String conditionSeen;
+
+    public String getConditionSeen() {
+        return conditionSeen;
+    }
+
+    public void setConditionSeen(String conditionSeen) {
+        this.conditionSeen = conditionSeen;
+    }
 }

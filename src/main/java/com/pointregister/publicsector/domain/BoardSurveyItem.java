@@ -18,6 +18,8 @@ import java.util.UUID;
 public class BoardSurveyItem extends OrganisationRecord {
     public enum Finding { SERVICEABLE, REPAIRABLE, UNSERVICEABLE, OBSOLETE, MISSING }
 
+    public enum Cause { FAIR_WEAR_AND_TEAR, ACCIDENT, THEFT_OR_LOSS, NEGLIGENCE, OBSOLESCENCE, OTHER }
+
     public enum Recommendation { KEEP, REPAIR, DISPOSE_AUCTION, DISPOSE_SCRAP, TRANSFER, WRITE_OFF }
 
     public static final String _surveyId = "surveyId";
@@ -108,5 +110,30 @@ public class BoardSurveyItem extends OrganisationRecord {
 
     public static QueryBuilder<BoardSurveyItem> query(EntityManager em) {
         return new QueryBuilder<>(em, BoardSurveyItem.class);
+    }
+
+    public static final String _cause = "cause";
+    @Enumerated(EnumType.STRING)
+    @Column(name = "cause")
+    private Cause cause;
+
+    public static final String _estimatedValue = "estimatedValue";
+    @Column(name = "estimated_value")
+    private java.math.BigDecimal estimatedValue;
+
+    public Cause getCause() {
+        return cause;
+    }
+
+    public void setCause(Cause cause) {
+        this.cause = cause;
+    }
+
+    public java.math.BigDecimal getEstimatedValue() {
+        return estimatedValue;
+    }
+
+    public void setEstimatedValue(java.math.BigDecimal estimatedValue) {
+        this.estimatedValue = estimatedValue;
     }
 }

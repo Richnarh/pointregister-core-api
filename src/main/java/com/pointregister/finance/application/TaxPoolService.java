@@ -39,9 +39,15 @@ public class TaxPoolService {
         this.settings = settings;
     }
 
+    /**
+     * {@code basisDays}: the days of the basis period the allowance was worked on; {@code repairs}: the year's repairs and
+     * improvements, {@code repairsAdded} the part above the limit that joined the pool; {@code allowanceNote}: SMALL_POOL
+     * or POOL_EMPTIED when the pool was allowed in full.
+     */
     public record YearView(UUID id, int year, BigDecimal openingWdv, BigDecimal additions, BigDecimal disposalProceeds, BigDecimal allowance,
                            BigDecimal balancingCharge, BigDecimal closingWdv, boolean openingImported, TaxPoolYear.Status status,
-                           OffsetDateTime computedAt, OffsetDateTime finalisedAt, long version) {
+                           OffsetDateTime computedAt, OffsetDateTime finalisedAt, long version, Integer basisDays, BigDecimal repairs,
+                           BigDecimal repairsAdded, String allowanceNote) {
     }
 
     public record PoolView(UUID id, AssetBook.GraClass graClass, String operation, String name, BigDecimal rate, String method, long assets,
@@ -51,7 +57,15 @@ public class TaxPoolService {
     public record NewPool(AssetBook.GraClass graClass, String operation) {
     }
 
-    public record Compute(Boolean finalise, Long version) {
+    /**
+     * {@code basisDays}: the days of the basis period when it is not the financial year (a first or a change-over year;
+     * 1 to 731, the year's own days when not sent); {@code repairs}: the year's repairs and improvements on the pool's
+     * assets (kept when not sent).
+     */
+    public record Compute(Boolean finalise, Long version, Integer basisDays, BigDecimal repairs) {
+        public Compute(Boolean finalise, Long version) {
+            this(finalise, version, null, null);
+        }
     }
 
     /** {@code GET /tax/pools}: every pool, with its rate today, the assets in it and its years (newest first). */
@@ -115,28 +129,40 @@ public class TaxPoolService {
             throw new ApiError(HttpStatus.CONFLICT, "Finalise " + (year - 1) + " first.", "PREVIOUS_YEAR_DRAFT");
         }
         BigDecimal opening = y.isOpeningImported() ? y.getOpeningWdv() : previous != null ? previous.getClosingWdv() : BigDecimal.ZERO;
+        // the cost cap is for cars not used commercially (class 2), not for trucks, buses or plant
         BigDecimal cap = p.getGraClass() == AssetBook.GraClass.CLASS_2 ? fs.getVehicleCostCap() : null;
+        // a normal year of assessment counts as a whole year (365 ÷ 365), leap or not; another basis period is sent
+        int basisDays = in != null && in.basisDays() != null ? FinanceRules.basisDays(in.basisDays()) : 365;
+        BigDecimal repairs = in != null && in.repairs() != null ? FinanceRules.money(in.repairs()) : y.getRepairs();
+        if (repairs != null && repairs.signum() < 0) throw new ApiError(HttpStatus.BAD_REQUEST, "Repairs are 0 or more.", "AMOUNT_INVALID");
 
         // the pool's assets: cost of those placed in service in the year, additions to older ones, the straight-line base
         BigDecimal additions = BigDecimal.ZERO;
         BigDecimal slAllowance = BigDecimal.ZERO;
         List<Object[]> assets = cs.sql("""
-                        SELECT t.id, t.asset_id, t.cost, t.in_service_date, t.status, t.disposed_on, acc.life_months, t.accumulated
+                        SELECT t.id, t.asset_id, t.cost, t.in_service_date, t.status, t.disposed_on, acc.life_months, t.accumulated,
+                               t.business_use_percent, t.non_commercial_vehicle
                         FROM asset_book t
                         JOIN book tb ON tb.id = t.book_id AND tb.type = 'TAX'
                         LEFT JOIN asset_book acc ON acc.asset_id = t.asset_id AND acc.id <> t.id AND acc.deleted_at IS NULL
                         WHERE t.pool_id = :pool AND t.deleted_at IS NULL AND t.capitalised""")
                 .param("pool", p.getId())
-                .list(r -> new Object[]{r.get(0), r.get(1), r.get(2), r.get(3), r.get(4), r.get(5), r.get(6), r.get(7)});
+                .list(r -> new Object[]{r.get(0), r.get(1), r.get(2), r.get(3), r.get(4), r.get(5), r.get(6), r.get(7), r.get(8), r.get(9)});
         Map<UUID, BigDecimal> perAsset = new HashMap<>();
         boolean older = false;
+        int remaining = 0;
+        int inYear = 0;
         for (Object[] a : assets) {
             BigDecimal cost = (BigDecimal) a[2];
             LocalDate inService = a[3] == null ? null : LocalDate.parse(a[3].toString());
             LocalDate disposedOn = a[5] == null ? null : LocalDate.parse(a[5].toString());
             if (inService == null || !inService.isBefore(end)) continue;
             if (disposedOn != null && disposedOn.isBefore(start)) continue;
-            if (cap != null && cost.compareTo(cap) > 0) cost = cap;
+            inYear++;
+            if (disposedOn == null || !disposedOn.isBefore(end)) remaining++;
+            if (cap != null && Boolean.TRUE.equals(a[9]) && cost.compareTo(cap) > 0) cost = cap;
+            // only the share used in the business joins the pool
+            cost = FinanceRules.businessShare(cost, (BigDecimal) a[8]);
             if (!inService.isBefore(start)) {
                 additions = additions.add(cost);
             } else {
@@ -176,13 +202,19 @@ public class TaxPoolService {
                           AND d.disposal_date >= :start AND d.disposal_date < :end""")
                 .param("pool", p.getId()).param("start", start).param("end", end).scalar(BigDecimal.class);
 
-        FinanceRules.PoolYear py = FinanceRules.poolYear(rate.getMethod(), rate.getRate(), opening, additions, proceeds, slAllowance);
+        FinanceRules.PoolYear py = FinanceRules.poolYear(rate.getMethod(), rate.getRate(), opening, additions, proceeds, slAllowance,
+                new FinanceRules.PoolExtras(basisDays, repairs, graRule("REPAIRS_LIMIT_PERCENT", start), graRule("SMALL_POOL_LIMIT", start),
+                        rate.isPooled() && inYear > 0 && remaining == 0));
         y.setOpeningWdv(py.opening());
         y.setAdditions(py.additions());
         y.setDisposalProceeds(py.proceeds());
         y.setAllowance(py.allowance());
         y.setBalancingCharge(py.balancingCharge());
         y.setClosingWdv(py.closing());
+        y.setBasisDays(basisDays);
+        y.setRepairs(repairs == null ? BigDecimal.ZERO : repairs);
+        y.setRepairsAdded(py.repairsAdded());
+        y.setAllowanceNote(py.note());
         y.setComputedAt(AppTime.now());
         if (finalise) {
             // the allowance of straight-line classes is kept per asset, so a fully allowed asset gets nothing more
@@ -219,6 +251,14 @@ public class TaxPoolService {
         cs.flush();
     }
 
+    /** An amount of the Third Schedule valid on a day (gra_rule, versioned); null when none is set. */
+    BigDecimal graRule(String code, LocalDate on) {
+        return cs.sql("""
+                        SELECT amount FROM gra_rule WHERE code = :code AND valid_from <= :on AND (valid_to IS NULL OR valid_to >= :on)
+                        ORDER BY valid_from DESC LIMIT 1""")
+                .param("code", code).param("on", on).scalar(BigDecimal.class);
+    }
+
     /** The rate of a class valid on a day (the latest that started by then). */
     GraClassRate rate(AssetBook.GraClass graClass, LocalDate on) {
         return GraClassRate.query(cs.getEm()).where(GraClassRate._graClass, graClass).andWhere(GraClassRate._validFrom, "<=", on)
@@ -238,6 +278,7 @@ public class TaxPoolService {
 
     static YearView view(TaxPoolYear y) {
         return new YearView(y.getId(), y.getYear(), y.getOpeningWdv(), y.getAdditions(), y.getDisposalProceeds(), y.getAllowance(),
-                y.getBalancingCharge(), y.getClosingWdv(), y.isOpeningImported(), y.getStatus(), y.getComputedAt(), y.getFinalisedAt(), y.getVersion());
+                y.getBalancingCharge(), y.getClosingWdv(), y.isOpeningImported(), y.getStatus(), y.getComputedAt(), y.getFinalisedAt(), y.getVersion(),
+                y.getBasisDays(), y.getRepairs(), y.getRepairsAdded(), y.getAllowanceNote());
     }
 }

@@ -325,7 +325,7 @@ public class FinanceReports {
             books.sort(Comparator.comparing(b -> String.valueOf(labels.getOrDefault(b.getAssetId(), new String[]{""})[0])));
             for (AssetBook ab : books) {
                 List<FinanceInsights.ScheduleLine> lines = FinanceInsights.project(DepreciationRunService.state(ab),
-                        ab.getAccumulated().add(ab.getImpairment()), ab.getResidual(), fs.getConvention());
+                        ab.getAccumulated().add(ab.getImpairment()), ab.getResidual(), fs.getConvention(), fs.getFyStartMonth());
                 Map<Integer, BigDecimal> charge = new TreeMap<>();
                 Map<Integer, BigDecimal> nbv = new TreeMap<>();
                 for (FinanceInsights.ScheduleLine l : lines) {
@@ -413,12 +413,15 @@ public class FinanceReports {
         int year = period.to().getYear();
         TableBuilder t = new TableBuilder("Year of assessment " + year, ReportLayouts.FIN_CAPITAL_ALLOWANCE);
         BigDecimal[] allowance = {BigDecimal.ZERO};
-        cs.sql("SELECT p.gra_class, p.name, y.opening_wdv, y.additions, y.disposal_proceeds, y.allowance, y.balancing_charge, y.closing_wdv, y.status"
+        cs.sql("SELECT p.gra_class, p.name, y.opening_wdv, y.additions, y.disposal_proceeds, y.allowance, y.balancing_charge, y.closing_wdv, y.status,"
+                        + " y.repairs_added, y.basis_days, y.allowance_note"
                         + " FROM tax_pool_year y JOIN tax_pool p ON p.id = y.pool_id WHERE y.year = :year AND y.deleted_at IS NULL AND p.deleted_at IS NULL"
                         + " ORDER BY p.gra_class, p.name")
                 .param("year", year).list(r -> {
                     allowance[0] = allowance[0].add((BigDecimal) r.get(5));
-                    t.row(label(r.getString(0)), r.get(1), r.get(2), r.get(3), r.get(4), r.get(5), r.get(6), r.get(7), label(r.getString(8)));
+                    String note = "SMALL_POOL".equals(r.getString(11)) ? "Small pool, in full" : "POOL_EMPTIED".equals(r.getString(11)) ? "Pool emptied, in full" : null;
+                    t.row(label(r.getString(0)), r.get(1), r.get(2), r.get(3), r.get(4), r.get(9), r.get(10) == null ? null : String.valueOf(r.get(10)),
+                            r.get(5), r.get(6), r.get(7), note, label(r.getString(8)));
                     return null;
                 });
         return doc(title, List.of(new Fact("Year of assessment", String.valueOf(year)), new Fact("Capital allowance", money(allowance[0]))), t);

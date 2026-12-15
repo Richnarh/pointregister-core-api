@@ -704,8 +704,9 @@ class DemoVolume {
             resolutions.add(new StocktakeService.Resolution(l.id(), r, r == StocktakeLine.Resolution.IGNORE ? "Out for repair during the count" : null));
         }
         if (!resolutions.isEmpty()) stocktakes.reconcile(t.id(), new StocktakeService.Resolutions(resolutions));
-        t = stocktakes.get(t.id());
-        stocktakes.close(t.id(), new StocktakeService.Step(t.version()));
+        // segregation of duties: someone other than the reconciler closes the count
+        UUID closing = t.id();
+        d.as(d.other("owner", "admin", "manager"), () -> stocktakes.close(closing, new StocktakeService.Step(stocktakes.get(closing).version())));
     }
 
     private void openStocktake(DemoContext d, String branchKey) {

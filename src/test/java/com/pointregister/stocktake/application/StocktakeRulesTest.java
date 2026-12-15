@@ -103,4 +103,12 @@ class StocktakeRulesTest {
         Map<StocktakeLine.Result, Long> c = StocktakeRules.counts(List.of(FOUND, FOUND, MISSING));
         assertThat(c).containsEntry(FOUND, 2L).containsEntry(MISSING, 1L).containsEntry(UNEXPECTED, 0L).hasSize(5);
     }
+
+    @Test
+    void anUnknownCodeIsTakenOnChargeByTheAssetOfThatCodeOrTag() {
+        assertThat(StocktakeRules.codeMatches(" old-tag-0042 ", "TKD-00031", "OLD-TAG-0042")).isTrue();
+        assertThat(StocktakeRules.codeMatches("TKD-00031", "tkd-00031", null)).isTrue();
+        assertThat(StocktakeRules.codeMatches("OLD-TAG-0042", "TKD-00031", null)).isFalse();
+        assertThat(StocktakeRules.codeMatches(null, "TKD-00031", null)).isFalse();
+    }
 }
