@@ -45,6 +45,12 @@ public class Mailer {
                 .send());
     }
 
+    /** A plain-text email (an enquiry's receipt, the sales copy, a manual invoice), sent after the transaction commits. */
+    public void sendPlain(String to, String subject, String text) {
+        if (to == null || to.isBlank()) return;
+        afterCommit(() -> emailService.builder().to(to).subject(subject).textContent(text).send());
+    }
+
     /** A password reset code and link, valid 1 hour. */
     public void sendPasswordReset(String to, String fullName, String code, String linkToken) {
         String link = appUrl + "/reset?token=" + linkToken;

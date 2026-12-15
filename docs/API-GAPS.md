@@ -163,3 +163,34 @@ Spec: https://claude.ai/artifact/184YNjyfy7tZ5AdFiWF3zX
 - **Embossing holds only the hand-over to a person** (custody). Moves between stores, transfers and bookings stay free.
 - **Minister or Parliament is chosen by status.** A public-sector write-off with a missing asset needs PARLIAMENT;
   otherwise it needs MINISTER. A loss found some other way may be given the PARLIAMENT step by hand.
+
+## Pricing changes (Enterprise quotes, setup fees, founding offer, custom work)
+
+Spec: https://claude.ai/artifact/Hrtvcn7c3wxpVjTLDoDB1b (V102)
+
+- **Public prices** are `GET /prices` (the endpoint that already served the pricing page), not a new
+  `GET /billing/public-prices`. Each tier gains `quoted` and `fromAmount` (its lowest monthly GHS price across sectors;
+  null when none is set).
+- **Enquiry attachments** (up to 3 × 10 MB) are not built: uploads go through `storage.Uploads`, which writes under an
+  organisation's prefix, and the public form has no organisation. The form asks for a message instead; sales asks for
+  files by email. Also kept: `organisation_name`, `contact_time` and `source` (LANDING, BILLING, HELP).
+- **A signed-in enquiry** is `POST /billing/enquiries` (BILLING_VIEW), the same form linked to the organisation; the
+  public one is `POST /enquiries`. Both share the 5-an-hour limit per network (`ENQUIRY_RATE_LIMITED`, 429).
+- **FOUNDING30 is platform-only** (`coupon.platform_only`): typing it in Billing answers 409 `COUPON_INVALID`. A
+  repeating coupon's cycles count months for every coupon: a yearly plan takes one cycle per started twelve
+  (FOUNDING30: 1 yearly cycle), not only for FOUNDING30. The cycles left are converted when the interval changes (12 monthly = 1 yearly, a
+  part year counting whole), and switching to yearly mid-coupon spends one on the new year's invoice.
+- **A quoted tier** (`plan_tier.quoted`, Enterprise) is refused to the owner's tier change and quote (409
+  `ENTERPRISE_BY_QUOTE`) unless the line is on it already; the platform moves a sector to it with
+  `POST /platform/organisations/{id}/items/{sector}/tier {version, tier}` (not named in the spec).
+- **Agreed prices** apply from a line's first day: a cycle that starts on or before `ends_on` is billed at the agreed
+  price, a cycle starting after it at the list price. The multi-sector discount ranks still use list prices. Ending an
+  agreement early sets `ends_on` to yesterday, so a replacement can start today (one starting today or later is
+  withdrawn). An agreement is in the subscription's currency (400 `CURRENCY_MISMATCH` otherwise). The day after an agreement ends is audited
+  in the organisation's log (`PRICE_AGREEMENT_ENDED`, by the renewal job); creating and ending one are in the platform
+  audit log.
+- **Manual invoices**: the draft's number is `DRAFT-<id>` until it is sent (the PR-INV number is given then, so drafts
+  leave no gaps); the owner never sees drafts (404). A sent manual invoice is never charged to a saved card by the
+  renewal job; the owner pays it from Billing. No credit balance is used on it. Reminders
+  (`BILLING_INVOICE_OVERDUE`) 7 and 14 days after its due date; it never moves a sector into grace.
+- **Asset grace** notifies once per line and tier (`ASSET_LIMIT_GRACE`), on the asset that first passes the limit.

@@ -236,6 +236,8 @@ public:
       - /landing-texts
       # the price list, on the public pricing page
       - /prices
+      # the sales and custom-work form (rate-limited in its controller, with a honeypot)
+      - /enquiries
       # the developer docs through a share link (the token is the permission; the docs only, no organisation data)
       - /developer/shared/*
       - /developer/shared/*/openapi.json

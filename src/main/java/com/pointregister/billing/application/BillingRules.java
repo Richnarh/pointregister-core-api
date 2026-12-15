@@ -140,10 +140,19 @@ public final class BillingRules {
 
     /**
      * A line to price. {@code fullPrice}: the price of the whole period; {@code credit}: a credit for unused days (its
-     * amount goes negative, and the coupon is not applied to it).
+     * amount goes negative, and the coupon is not applied to it); {@code noCoupon}: an agreed price that takes no
+     * coupon (its discount percent is already zero unless the agreement allows discounts).
      */
     public record LineDraft(UUID itemId, String sectorCode, String tierCode, String description, LocalDate from, LocalDate to,
-                            BigDecimal fullPrice, int days, int periodDays, BigDecimal discountPercent, boolean credit) {
+                            BigDecimal fullPrice, int days, int periodDays, BigDecimal discountPercent, boolean credit, boolean noCoupon) {
+        public LineDraft(UUID itemId, String sectorCode, String tierCode, String description, LocalDate from, LocalDate to,
+                         BigDecimal fullPrice, int days, int periodDays, BigDecimal discountPercent, boolean credit) {
+            this(itemId, sectorCode, tierCode, description, from, to, fullPrice, days, periodDays, discountPercent, credit, false);
+        }
+
+        boolean couponApplies(CouponTerms coupon) {
+            return !credit && !noCoupon && coupon != null && coupon.covers(sectorCode);
+        }
     }
 
     public record PricedLine(LineDraft draft, BigDecimal listAmount, BigDecimal prorated, BigDecimal discount, BigDecimal couponDiscount,
@@ -168,7 +177,7 @@ public final class BillingRules {
             BigDecimal discount = percentOf(prorated, d.discountPercent());
             BigDecimal net = prorated.subtract(discount);
             BigDecimal couponOff = BigDecimal.ZERO.setScale(2);
-            if (!d.credit() && coupon != null && coupon.percentOff() != null && coupon.covers(d.sectorCode())) {
+            if (d.couponApplies(coupon) && coupon.percentOff() != null) {
                 couponOff = percentOf(net, coupon.percentOff());
             }
             BigDecimal amount = net.subtract(couponOff);
@@ -186,7 +195,7 @@ public final class BillingRules {
         // an amount off comes off the lines of the coupon's sectors only
         BigDecimal covered = BigDecimal.ZERO;
         if (coupon != null && coupon.amountOff() != null) {
-            for (PricedLine l : lines) if (!l.draft().credit() && coupon.covers(l.draft().sectorCode())) covered = covered.add(l.amount());
+            for (PricedLine l : lines) if (l.draft().couponApplies(coupon)) covered = covered.add(l.amount());
         }
         BigDecimal reach = covered.min(afterLines);
         if (coupon != null && coupon.amountOff() != null && reach.signum() > 0) {
@@ -209,6 +218,99 @@ public final class BillingRules {
         return new Priced(List.copyOf(lines), money(subtotal), money(discounts), money(coupons), List.copyOf(taxLines), money(taxTotal), total,
                 applied, money(due));
     }
+
+    // ---- one-off charges (manual invoices)
+
+    /**
+     * A one-off line: {@code quantity} x {@code unitPrice}, less {@code lineDiscount}; taxed only when {@code taxable}.
+     * No coupon and no multi-sector discount.
+     */
+    public record ManualLine(String chargeCode, String description, BigDecimal quantity, BigDecimal unitPrice, BigDecimal lineDiscount,
+                             boolean taxable) {
+        public BigDecimal gross() {
+            return money(quantity.multiply(unitPrice));
+        }
+
+        public BigDecimal amount() {
+            return money(gross().subtract(lineDiscount == null ? BigDecimal.ZERO : lineDiscount));
+        }
+    }
+
+    public record PricedManual(List<ManualLine> lines, BigDecimal subtotal, BigDecimal discountTotal, List<TaxLine> taxes, BigDecimal taxTotal,
+                               BigDecimal total) {
+    }
+
+    /** Prices a manual invoice: each line's amount, then the taxes on the taxable lines only. */
+    public static PricedManual priceManual(List<ManualLine> lines, List<Tax> taxes) {
+        BigDecimal subtotal = BigDecimal.ZERO.setScale(2);
+        BigDecimal discounts = BigDecimal.ZERO.setScale(2);
+        BigDecimal taxable = BigDecimal.ZERO.setScale(2);
+        for (ManualLine l : lines) {
+            if (l.lineDiscount() != null && l.lineDiscount().compareTo(l.gross()) > 0) {
+                throw new IllegalArgumentException("A line's discount is more than the line");
+            }
+            subtotal = subtotal.add(l.gross());
+            discounts = discounts.add(money(l.lineDiscount() == null ? BigDecimal.ZERO : l.lineDiscount()));
+            if (l.taxable()) taxable = taxable.add(l.amount());
+        }
+        List<TaxLine> taxLines = new ArrayList<>();
+        BigDecimal taxTotal = BigDecimal.ZERO.setScale(2);
+        for (Tax t : taxes == null ? List.<Tax>of() : taxes) {
+            BigDecimal a = percentOf(taxable, t.rate());
+            taxLines.add(new TaxLine(t.name(), t.rate(), a));
+            taxTotal = taxTotal.add(a);
+        }
+        return new PricedManual(List.copyOf(lines), money(subtotal), money(discounts), List.copyOf(taxLines), money(taxTotal),
+                money(subtotal.subtract(discounts).add(taxTotal)));
+    }
+
+    /** Days after an unpaid manual invoice's due date when the owner is reminded; it never makes a sector read only. */
+    public static final List<Integer> MANUAL_REMINDER_DAYS = List.of(7, 14);
+
+    // ---- asset limit grace, coupons, agreements
+
+    /** The most assets a sector may hold: the tier's limit plus the grace share, rounded down (500 at 10%: 550). */
+    public static long assetCeiling(int limit, int gracePercent) {
+        return BigDecimal.valueOf(limit).multiply(BigDecimal.valueOf(100L + Math.max(0, gracePercent)))
+                .divide(BigDecimal.valueOf(100), 0, RoundingMode.FLOOR).longValueExact();
+    }
+
+    /**
+     * The cycles a REPEATING coupon lasts on the interval: its cycles are months, so a yearly plan takes a cycle for
+     * each started twelve (12 months: 1 yearly cycle).
+     */
+    public static Integer couponCycles(Integer durationCycles, Subscription.Interval interval) {
+        if (durationCycles == null) return null;
+        return interval == Subscription.Interval.YEARLY ? Math.max(1, (durationCycles + 11) / 12) : durationCycles;
+    }
+
+    /**
+     * How the coupon reads on an invoice: its description (or code) and what it takes off, with the cycle it is in for
+     * a repeating one ("Founding customer, 30% off (month 3 of 12)"). {@code cyclesLeft}: before this invoice spends one.
+     */
+    public static String couponLabel(String code, String description, BigDecimal percentOff, BigDecimal amountOff, String currency,
+                                     String duration, Integer totalCycles, Integer cyclesLeft, Subscription.Interval interval) {
+        String name = description == null || description.isBlank() ? code : description.split("[:(]")[0].strip();
+        String off = percentOff != null ? percentOff.stripTrailingZeros().toPlainString() + "% off"
+                : currency + " " + money(amountOff).toPlainString() + " off";
+        String label = name + ", " + off;
+        if ("REPEATING".equals(duration) && totalCycles != null && cyclesLeft != null && totalCycles > 0) {
+            int n = Math.min(totalCycles, Math.max(1, totalCycles - cyclesLeft + 1));
+            label += " (" + (interval == Subscription.Interval.YEARLY ? "year " : "month ") + n + " of " + totalCycles + ")";
+        }
+        return label.length() > 200 ? label.substring(0, 200) : label;
+    }
+
+    /** Whether two date ranges (an end of null: open) share a day. */
+    public static boolean overlaps(LocalDate aStart, LocalDate aEnd, LocalDate bStart, LocalDate bEnd) {
+        return (aEnd == null || !aEnd.isBefore(bStart)) && (bEnd == null || !bEnd.isBefore(aStart));
+    }
+
+    /** The days before an agreed price ends when the owner is told. */
+    public static final List<Integer> AGREEMENT_ENDING_DAYS = List.of(30, 7);
+
+    /** The days before a repeating coupon's last discounted renewal when the owner is told. */
+    public static final int COUPON_ENDING_DAYS = 30;
 
     /**
      * The day of the next charge after {@code attemptsSoFar} attempts, made {@code today}: the retry day after the due

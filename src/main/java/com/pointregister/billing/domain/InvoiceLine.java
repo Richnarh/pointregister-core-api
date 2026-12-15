@@ -13,6 +13,26 @@ import java.util.UUID;
 @Entity
 @Table(name = "invoice_line")
 public class InvoiceLine extends OrganisationRecord {
+    public static final String _oneOffChargeCode = "oneOffChargeCode";
+    @Column(name = "one_off_charge_code")
+    private String oneOffChargeCode;
+
+    public static final String _quantity = "quantity";
+    @Column(name = "quantity", nullable = false)
+    private BigDecimal quantity = BigDecimal.ONE;
+
+    public static final String _unitPrice = "unitPrice";
+    @Column(name = "unit_price")
+    private BigDecimal unitPrice;
+
+    public static final String _lineDiscount = "lineDiscount";
+    @Column(name = "line_discount", nullable = false)
+    private BigDecimal lineDiscount = BigDecimal.ZERO;
+
+    public static final String _taxable = "taxable";
+    @Column(name = "taxable", nullable = false)
+    private boolean taxable = true;
+
     public static final String _invoiceId = "invoiceId";
     @Column(name = "invoice_id", nullable = false)
     private UUID invoiceId;
@@ -191,6 +211,46 @@ public class InvoiceLine extends OrganisationRecord {
 
     public void setSortOrder(int sortOrder) {
         this.sortOrder = sortOrder;
+    }
+
+    public String getOneOffChargeCode() {
+        return oneOffChargeCode;
+    }
+
+    public void setOneOffChargeCode(String oneOffChargeCode) {
+        this.oneOffChargeCode = oneOffChargeCode;
+    }
+
+    public BigDecimal getQuantity() {
+        return quantity;
+    }
+
+    public void setQuantity(BigDecimal quantity) {
+        this.quantity = quantity;
+    }
+
+    public BigDecimal getUnitPrice() {
+        return unitPrice;
+    }
+
+    public void setUnitPrice(BigDecimal unitPrice) {
+        this.unitPrice = unitPrice;
+    }
+
+    public BigDecimal getLineDiscount() {
+        return lineDiscount;
+    }
+
+    public void setLineDiscount(BigDecimal lineDiscount) {
+        this.lineDiscount = lineDiscount;
+    }
+
+    public boolean isTaxable() {
+        return taxable;
+    }
+
+    public void setTaxable(boolean taxable) {
+        this.taxable = taxable;
     }
 
     public static QueryBuilder<InvoiceLine> query(EntityManager em) {

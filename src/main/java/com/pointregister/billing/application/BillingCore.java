@@ -150,9 +150,26 @@ class BillingCore {
         return book.tier(code).orElseThrow(() -> new IllegalStateException("Tier " + code + " is missing"));
     }
 
-    /** A line's price for a whole cycle at its tier (zero when free). */
+    /** A line's price for a whole cycle at its tier today (zero when free; the agreed price while one is in force). */
     BigDecimal cyclePrice(Subscription s, String sector, String tierCode, Subscription.Interval interval) {
-        return book.requirePrice(sector, tier(tierCode), interval, s.getCurrency());
+        PriceAgreement a = agreement(s.getOrganisationId(), sector, tierCode, interval, s.getCurrency(), AppTime.today());
+        return a != null ? BillingRules.money(a.getAmount()) : book.requirePrice(sector, tier(tierCode), interval, s.getCurrency());
+    }
+
+    /**
+     * The organisation's agreed price for the sector on the tier and interval on {@code day}, or null: one for the sector
+     * comes before one for every sector. An agreement in another currency than the subscription's never applies.
+     */
+    PriceAgreement agreement(UUID org, String sector, String tierCode, Subscription.Interval interval, String currency, LocalDate day) {
+        if (org == null) return null;
+        List<PriceAgreement> found = cs.getEm().createQuery("""
+                        SELECT a FROM PriceAgreement a WHERE a.organisationId = :org AND a.tierCode = :tier AND a.billingInterval = :interval
+                          AND a.currency = :currency AND (a.sectorCode = :sector OR a.sectorCode IS NULL) AND a.startsOn <= :day
+                          AND (a.endsOn IS NULL OR a.endsOn >= :day) AND a.deletedAt IS NULL
+                        ORDER BY CASE WHEN a.sectorCode IS NULL THEN 1 ELSE 0 END, a.startsOn DESC""", PriceAgreement.class)
+                .setParameter("org", org).setParameter("tier", tierCode).setParameter("interval", interval).setParameter("currency", currency)
+                .setParameter("sector", sector).setParameter("day", day).setMaxResults(1).getResultList();
+        return found.isEmpty() ? null : found.getFirst();
     }
 
     /**
@@ -180,12 +197,16 @@ class BillingCore {
     BillingRules.LineDraft draft(Subscription s, SubscriptionItem i, String tierCode, Subscription.Interval interval, LocalDate from,
                                  LocalDate to, LocalDate cycleStart, LocalDate cycleEnd, BigDecimal discountPercent, boolean credit) {
         PriceBook.Tier tier = tier(tierCode);
-        BigDecimal full = cyclePrice(s, i.getSectorCode(), tierCode, interval);
+        // the price agreed for the line on its first day comes before the price list
+        PriceAgreement agreed = agreement(s.getOrganisationId(), i.getSectorCode(), tierCode, interval, s.getCurrency(), from);
+        BigDecimal full = agreed != null ? BillingRules.money(agreed.getAmount()) : book.requirePrice(i.getSectorCode(), tier, interval, s.getCurrency());
         String what = sectorName(i.getSectorCode()) + ", " + tier.name() + " (" + (interval == Subscription.Interval.YEARLY ? "yearly" : "monthly") + ")";
+        if (agreed != null) what = what + ", agreed price" + (agreed.getReference() == null ? "" : ", ref " + agreed.getReference());
         if (credit) what = "Unused time on " + what;
         else if (!from.equals(cycleStart) || !to.equals(cycleEnd)) what = what + ", part of the cycle";
+        boolean noDiscounts = agreed != null && !agreed.isAllowDiscounts();
         return new BillingRules.LineDraft(i.getId(), i.getSectorCode(), tierCode, what, from, to, full, BillingRules.days(from, to),
-                BillingRules.days(cycleStart, cycleEnd), discountPercent, credit);
+                BillingRules.days(cycleStart, cycleEnd), noDiscounts ? BigDecimal.ZERO : discountPercent, credit, noDiscounts);
     }
 
     String sectorName(String code) {
@@ -203,6 +224,42 @@ class BillingCore {
         if ("REPEATING".equals(c.duration()) && s.getCouponCyclesLeft() != null && s.getCouponCyclesLeft() <= 0) return null;
         if (c.amountOff() != null && !Objects.equals(c.currency(), s.getCurrency())) return null;
         return c;
+    }
+
+    /**
+     * The first day of the full price after a repeating coupon: the renewals not issued yet that its cycles left still
+     * cover, from the next one. Null when no repeating coupon is in force or no cycle runs.
+     */
+    LocalDate couponFullPriceFrom(UUID org, Subscription s) {
+        // the coupon as applied, its cycles spent or not (coupon(s) hides it once the last one is spent)
+        PriceBook.Coupon c = s.getCouponId() == null ? null : book.coupon(s.getCouponId()).orElse(null);
+        if (c == null || !"REPEATING".equals(c.duration()) || s.getCouponCyclesLeft() == null || s.getPeriodEnd() == null) return null;
+        Subscription.Interval interval = s.getNextInterval() != null ? s.getNextInterval() : s.getBillingInterval();
+        LocalDate next = s.getPeriodEnd();
+        // the next renewal may be issued ahead already, its cycle spent
+        Invoice ahead = Invoice.query(cs.getEm()).where(Invoice._organisationId, org).andWhere(Invoice._kind, Invoice.Kind.RENEWAL)
+                .andWhere(Invoice._periodStart, next).andWhere(Invoice._status, "<>", Invoice.Status.VOID).andWhereIsNull(Invoice._deletedAt)
+                .execute();
+        if (s.getCouponCyclesLeft() <= 0) {
+            // every cycle spent: the full price follows the last renewal that took it, or it has begun already
+            Invoice last = ahead != null ? ahead : Invoice.query(cs.getEm()).where(Invoice._organisationId, org)
+                    .andWhere(Invoice._kind, Invoice.Kind.RENEWAL).andWhere(Invoice._periodStart, s.getPeriodStart())
+                    .andWhere(Invoice._status, "<>", Invoice.Status.VOID).andWhereIsNull(Invoice._deletedAt).execute();
+            if (last == null || !c.code().equals(last.getCouponCode())) return null;
+        }
+        if (ahead != null) next = BillingRules.periodEnd(next, interval);
+        for (int k = 0; k < s.getCouponCyclesLeft(); k++) next = BillingRules.periodEnd(next, interval);
+        return next;
+    }
+
+    /**
+     * A repeating coupon's cycles follow the billing interval: twelve monthly cycles left are one yearly one (a part
+     * year counts whole), one yearly cycle left is twelve monthly ones. Call before the interval changes.
+     */
+    void convertCouponCycles(Subscription s, Subscription.Interval from, Subscription.Interval to) {
+        if (from == to || s.getCouponId() == null || s.getCouponCyclesLeft() == null) return;
+        int left = s.getCouponCyclesLeft();
+        s.setCouponCyclesLeft(to == Subscription.Interval.YEARLY ? (left + 11) / 12 : left * 12);
     }
 
     // ---- invoices
@@ -252,6 +309,10 @@ class BillingCore {
         inv.setTaxes(JSON.writeValueAsString(taxes));
         inv.setBilledTo(JSON.writeValueAsString(billedTo(org, s)));
         inv.setCouponCode(c != null && p.couponTotal().signum() > 0 ? c.code() : null);
+        if (inv.getCouponCode() != null) {
+            inv.setCouponLabel(BillingRules.couponLabel(c.code(), c.description(), c.percentOff(), c.amountOff(), c.currency(), c.duration(),
+                    BillingRules.couponCycles(c.durationCycles(), interval), kind == Invoice.Kind.RENEWAL ? s.getCouponCyclesLeft() : null, interval));
+        }
         inv.setIssuedOn(today);
         inv.setDueOn(dueOn);
         inv.setAttempts(0);
@@ -301,7 +362,7 @@ class BillingCore {
         return inv;
     }
 
-    private Map<String, Object> billedTo(UUID org, Subscription s) {
+    Map<String, Object> billedTo(UUID org, Subscription s) {
         Map<String, Object> m = new LinkedHashMap<>();
         String orgName = cs.sql("SELECT name FROM organisation WHERE id = :id").param("id", org).scalar(String.class);
         m.put("organisationName", orgName);

@@ -2,6 +2,7 @@ package com.pointregister.demo.application;
 
 import com.pointregister.billing.application.BillingLedger;
 import com.pointregister.billing.application.BillingRules;
+import com.pointregister.billing.application.PlatformPricingService;
 import com.pointregister.billing.application.RenewalJob;
 import com.pointregister.billing.application.SubscriptionService;
 import com.pointregister.billing.domain.Subscription;
@@ -51,9 +52,11 @@ class DemoBilling {
     private final BillingLedger ledger;
     private final SubscriptionService subscriptions;
     private final SectorService sectors;
+    private final PlatformPricingService pricing;
 
     DemoBilling(PlatformDb platform, DemoOrganisations orgs, DemoSectorPacks packs, CrudService cs, RenewalJob job, BillingLedger ledger,
-                SubscriptionService subscriptions, SectorService sectors) {
+                SubscriptionService subscriptions, SectorService sectors, PlatformPricingService pricing) {
+        this.pricing = pricing;
         this.platform = platform;
         this.orgs = orgs;
         this.packs = packs;
@@ -80,8 +83,88 @@ class DemoBilling {
                 Subscription.Interval.MONTHLY, Subscription.Method.PAYSTACK, today.minusDays(20).minusMonths(2), today.minusDays(20), -1, null));
         DemoSeeder.part("Savannah Water Trust by bank transfer", () -> scenario("NGO", Map.of("NGO", "STARTER"),
                 Subscription.Interval.MONTHLY, Subscription.Method.BANK_TRANSFER, today.minusDays(2).minusMonths(2), today.minusDays(2), -1, null));
+        DemoSeeder.part("Ho Municipal Assembly's agreed Enterprise price", this::agreement);
         DemoSeeder.part("Ho Municipal Assembly yearly with a coupon", () -> scenario("PUBLIC_SECTOR", Map.of("PUBLIC_SECTOR", "ENTERPRISE"),
                 Subscription.Interval.YEARLY, Subscription.Method.PAYSTACK, today.minusDays(40).minusYears(1), today.plusDays(1), -1, "PUBLIC15"));
+        DemoSeeder.part("Lakeside Academy's founding offer and one-off invoices", this::founding);
+        DemoSeeder.part("sales enquiries", this::enquiries);
+    }
+
+    /**
+     * Ho Municipal Assembly: Enterprise by quote at an agreed yearly price for every sector (discounts allowed, so its
+     * PUBLIC15 coupon applies), ending in 25 days (the 30-day notice is out).
+     */
+    private void agreement() {
+        DemoContext d = packs.pilotOf("PUBLIC_SECTOR");
+        if (d == null || orgs.has(d, "price_agreement")) return;
+        LocalDate today = AppTime.today();
+        orgs.inOrganisation(d, () -> cs.sql("""
+                        INSERT INTO price_agreement (id, organisation_id, sector_code, tier_code, billing_interval, amount, currency, starts_on,
+                                                     ends_on, allow_discounts, reference, note, created_by)
+                        VALUES (:id, :org, NULL, 'ENTERPRISE', 'YEARLY', 11000.00, 'GHS', :starts, :ends, true, 'ORD-2025-007',
+                                'Two-year order form signed by the Coordinating Director', 'platform:sales@pointregister.com')""")
+                .param("id", JavaUtils.genId()).param("org", d.org).param("starts", today.minusDays(40).minusYears(1))
+                .param("ends", today.plusDays(25)).update());
+    }
+
+    /**
+     * Lakeside Academy: the FOUNDING30 offer (the platform applies it; the renewal made ahead is issued again with it), a
+     * sent invoice for its setup and QR labels, and a draft for custom work.
+     */
+    private void founding() {
+        DemoContext d = packs.pilotOf("EDUCATION");
+        if (d == null || orgs.has(d, "coupon_redemption")) return;
+        orgs.inOrganisation(d, () -> subscriptions.applyCouponForPlatform(d.org, new SubscriptionService.CouponIn("FOUNDING30")));
+        job.runFor(d.org, AppTime.today());
+        var sent = pricing.draftManualInvoice(d.org, new PlatformPricingService.ManualInvoiceIn(List.of(
+                new PlatformPricingService.ManualLineIn("SETUP_IMPORT", "Import of 1,240 assets from the bursar's spreadsheet, branches and categories",
+                        null, new BigDecimal("1200.00"), null),
+                new PlatformPricingService.ManualLineIn("QR_LABELS", null, new BigDecimal("250"), new BigDecimal("6.50"), new BigDecimal("125.00")))));
+        pricing.issueManualInvoice(sent.id());
+        pricing.draftManualInvoice(d.org, new PlatformPricingService.ManualInvoiceIn(List.of(
+                new PlatformPricingService.ManualLineIn("CUSTOM_WORK", "Ghana Education Service asset return layout, as quoted",
+                        null, new BigDecimal("4500.00"), null))));
+    }
+
+    /** Four enquiries, one in each state the console filters by. */
+    private void enquiries() {
+        Integer have = platform.inTransaction(jdbc -> jdbc.queryForObject("SELECT count(*) FROM enquiry", Integer.class));
+        DemoContext d = packs.pilotOf("EDUCATION");
+        if (d == null || have == null || have > 0) return;
+        LocalDate today = AppTime.today();
+        int year = today.getYear();
+        Object[][] rows = {
+                {"ENTERPRISE", null, "Abena Owusu", "abena.owusu@example.com", "+233 24 555 0101", "Tema Port Logistics", "{FLEET,MANUFACTURING}",
+                        8200, 14, "We run 14 depots and about 8,000 assets. We need SSO and a custom contract.", "LANDING", "NEW", null, null, 2},
+                {"CUSTOM_WORK", d.org, "Kwame Mensah", d.email("owner"), null, null, "{EDUCATION}", null, null,
+                        "Can you build the GES asset return as a report?", "BILLING", "QUOTED", "sales@pointregister.com",
+                        "Quoted GHS 4,500 (draft invoice made). Waiting on the head's approval.", 6},
+                {"ENTERPRISE", null, "Yaw Darko", "yaw.darko@example.com", null, "Volta Regional Hospital", "{HEALTH}", 3100, 6,
+                        "A hospital group: biomedical equipment and estates.", "LANDING", "CONTACTED", "sales@pointregister.com",
+                        "Demo booked for next week.", 3},
+                {"OTHER", null, "Efua Asante", "efua.asante@example.com", null, null, "{}", null, null, "Do you offer a discount for NGOs?",
+                        "HELP", "LOST", null, "Answered: the founding offer has ended for them.", 20},
+        };
+        orgs.inOrganisation(d, () -> {
+            for (Object[] r : rows) {
+                Long n = cs.sql("""
+                                INSERT INTO billing_counter (kind, year, last_value) VALUES ('ENQUIRY', :year, 1)
+                                ON CONFLICT (kind, year) DO UPDATE SET last_value = billing_counter.last_value + 1 RETURNING last_value""")
+                        .param("year", year).scalar(Long.class);
+                OffsetDateTime created = today.minusDays((Integer) r[14]).atTime(10, 30).atZone(AppTime.ZONE).toOffsetDateTime();
+                cs.sql("""
+                                INSERT INTO enquiry (id, reference, type, organisation_id, name, email, phone, organisation_name, sectors, asset_count,
+                                                     branch_count, message, source, status, owner, notes, created_at, closed_at)
+                                VALUES (:id, :ref, :type, :org, :name, :email, :phone, :orgName, CAST(:sectors AS text[]), :assets, :branches, :message,
+                                        :source, :status, :owner, :notes, :created, :closed)""")
+                        .param("id", JavaUtils.genId()).param("ref", String.format("ENQ-%d-%04d", year, n)).param("type", r[0]).param("org", r[1])
+                        .param("name", r[2]).param("email", r[3]).param("phone", r[4]).param("orgName", r[5]).param("sectors", r[6])
+                        .param("assets", r[7]).param("branches", r[8]).param("message", r[9]).param("source", r[10]).param("status", r[11])
+                        .param("owner", r[12]).param("notes", r[13]).param("created", created)
+                        .param("closed", "LOST".equals(r[11]) ? created.plusDays(1) : null).update();
+            }
+            return null;
+        });
     }
 
     /** Every sector on the three paid tiers, monthly and yearly (only where no price is in force), and the coupons. */

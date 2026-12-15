@@ -35,18 +35,26 @@ public class SubscriptionService {
 
     // ---- views
 
+    /**
+     * {@code cyclesLeft} of {@code totalCycles} (a repeating coupon; months, or years on a yearly plan);
+     * {@code fullPriceFrom}: the first renewal at the full price after it.
+     */
     public record CouponView(String code, String description, BigDecimal percentOff, BigDecimal amountOff, String currency, String duration,
-                             Integer cyclesLeft) {
+                             Integer cyclesLeft, Integer totalCycles, LocalDate fullPriceFrom) {
     }
 
     /**
      * A sector's line. {@code cyclePrice}: its price for a whole cycle at the current interval (null when no price is
      * set); {@code discountPercent}: its multi-sector discount now; the limits are the trial's while on trial.
+     * {@code assetGraceLimit}: the most assets the sector may hold (the limit plus the grace, 550 on Starter); past
+     * {@code assetLimit} the owner sees "over your limit, X of Y; upgrade to keep adding after {@code assetGraceLimit}".
+     * {@code agreement}: the agreed price in force, or null.
      */
     public record LineView(String sectorCode, String sectorName, String tierCode, String tierName, SubscriptionItem.Status status,
                            OffsetDateTime trialEndsAt, Long trialDaysLeft, LocalDate graceEndsOn, boolean cancelAtPeriodEnd, String nextTierCode,
                            LocalDate billedFrom, BigDecimal cyclePrice, BigDecimal discountPercent, long assets, Integer assetLimit,
-                           long storageBytes, Long storageLimitBytes, boolean nearLimit, boolean atAssetLimit, boolean atStorageLimit, long version) {
+                           long storageBytes, Long storageLimitBytes, boolean nearLimit, boolean atAssetLimit, boolean atStorageLimit, long version,
+                           AgreementView agreement, Long assetGraceLimit) {
     }
 
     public record PricedLineView(String sectorCode, String tierCode, String description, LocalDate periodStart, LocalDate periodEnd,
@@ -73,8 +81,17 @@ public class SubscriptionService {
                               int openInvoices, BigDecimal amountOverdue, long version, UUID invoiceId) {
     }
 
+    /**
+     * {@code quoted}: sold by quote (Enterprise), shown as "From {@code fromAmount} a month" with Talk to sales;
+     * {@code fromAmount}: its lowest monthly price in GHS (null when none is set or the tier is not quoted).
+     */
     public record TierView(String code, String name, Integer assetLimit, long storageMb, List<String> sectorCodes, boolean free,
-                           int apiKeyLimit, int webhookEndpointLimit, int apiRateLimit) {
+                           int apiKeyLimit, int webhookEndpointLimit, int apiRateLimit, boolean quoted, BigDecimal fromAmount) {
+    }
+
+    /** The organisation's agreed price for a line: shown as "Agreed price, ref ORD-..., until ..." ({@code endsOn} null: open). */
+    public record AgreementView(UUID id, BigDecimal amount, String currency, Subscription.Interval interval, String reference, LocalDate startsOn,
+                                LocalDate endsOn, boolean allowDiscounts) {
     }
 
     public record PriceView(String sectorCode, String sectorName, String tierCode, Subscription.Interval interval, BigDecimal amount, String currency) {
@@ -91,7 +108,7 @@ public class SubscriptionService {
         cs.sql("SELECT code, name FROM sector").list(r -> names.put(r.getString(0), r.getString(1)));
         List<TierView> tiers = book.tiers().stream().filter(PriceBook.Tier::active)
                 .map(t -> new TierView(t.code(), t.name(), t.assetLimit(), t.storageMb(), t.sectorCodes(), t.free(), t.apiKeyLimit(),
-                        t.webhookEndpointLimit(), t.apiRateLimit())).toList();
+                        t.webhookEndpointLimit(), t.apiRateLimit(), t.quoted(), t.quoted() ? book.fromAmount(t.code(), "GHS") : null)).toList();
         List<PriceView> prices = book.prices().stream()
                 .map(p -> new PriceView(p.sectorCode(), names.getOrDefault(p.sectorCode(), p.sectorCode()), p.tierCode(), p.interval(), p.amount(),
                         p.currency())).toList();
@@ -121,13 +138,18 @@ public class SubscriptionService {
         UUID invoiceId = made == null ? null : made.getId();
         Map<String, BillingCore.Usage> usage = core.usage(org);
         Map<String, Integer> ranks = core.ranks(s, items, Set.of(), Map.of(), s.getBillingInterval());
+        int graceShare = book.assetGracePercent();
         List<LineView> lines = new ArrayList<>();
         for (SubscriptionItem i : items) {
             PriceBook.Tier tier = core.tier(i.getTierCode());
             PriceBook.Tier limits = core.limitsOf(i);
             BillingCore.Usage u = usage.getOrDefault(i.getSectorCode(), new BillingCore.Usage(i.getSectorCode(), 0, 0));
-            BigDecimal price = tier.free() ? BigDecimal.ZERO.setScale(2)
+            com.pointregister.billing.domain.PriceAgreement agreed = core.agreement(org, i.getSectorCode(), tier.code(), s.getBillingInterval(),
+                    s.getCurrency(), AppTime.today());
+            BigDecimal price = tier.free() ? BigDecimal.ZERO.setScale(2) : agreed != null ? BillingRules.money(agreed.getAmount())
                     : book.price(i.getSectorCode(), tier.code(), s.getBillingInterval(), s.getCurrency()).map(PriceBook.Price::amount).orElse(null);
+            AgreementView av = agreed == null ? null : new AgreementView(agreed.getId(), BillingRules.money(agreed.getAmount()), agreed.getCurrency(),
+                    agreed.getBillingInterval(), agreed.getReference(), agreed.getStartsOn(), agreed.getEndsOn(), agreed.isAllowDiscounts());
             Long limitAssets = limits.assetLimit() == null ? null : (long) limits.assetLimit();
             Long trialLeft = i.getStatus() == SubscriptionItem.Status.TRIAL && i.getTrialEndsAt() != null
                     ? Math.max(0, ChronoUnit.DAYS.between(AppTime.today(), i.getTrialEndsAt().atZoneSameInstant(AppTime.ZONE).toLocalDate())) : null;
@@ -135,7 +157,8 @@ public class SubscriptionService {
                     trialLeft, i.getGraceEndsOn(), i.isCancelAtPeriodEnd(), i.getNextTierCode(), i.getBilledFrom(), price,
                     core.discountFor(ranks, i.getSectorCode()), u.assets(), limits.assetLimit(), u.storageBytes(), limits.storageBytes(),
                     BillingRules.nearLimit(u.assets(), limitAssets) || BillingRules.nearLimit(u.storageBytes(), limits.storageBytes()),
-                    BillingRules.atLimit(u.assets(), limitAssets), BillingRules.atLimit(u.storageBytes(), limits.storageBytes()), i.getVersion()));
+                    BillingRules.atLimit(u.assets(), limitAssets), BillingRules.atLimit(u.storageBytes(), limits.storageBytes()), i.getVersion(), av,
+                    limits.assetLimit() == null ? null : BillingRules.assetCeiling(limits.assetLimit(), graceShare)));
         }
         Preview next = null;
         if (s.getPeriodEnd() != null) {
@@ -157,7 +180,8 @@ public class SubscriptionService {
         }
         PriceBook.Coupon c = core.coupon(s);
         CouponView cv = c == null ? null : new CouponView(c.code(), c.description(), c.percentOff(), c.amountOff(), c.currency(), c.duration(),
-                s.getCouponCyclesLeft());
+                s.getCouponCyclesLeft(), BillingRules.couponCycles(c.durationCycles(), s.getBillingInterval()),
+                s.getId() == null ? null : core.couponFullPriceFrom(org, s));
         return new BillingView(s.getId(), s.getBillingInterval(), s.getNextInterval(), s.getCurrency(), s.getPeriodStart(), s.getPeriodEnd(),
                 s.getPaymentMethod(), s.getBillingName(), s.getBillingAddress(), s.getTin(), s.getBillingEmail(), s.getCreditBalance(), cv, lines,
                 next, open, overdue, s.getVersion(), invoiceId);
@@ -203,7 +227,7 @@ public class SubscriptionService {
         if (s == null) throw new ApiError(HttpStatus.NOT_FOUND, "This organisation has no such sector.", "SECTOR_NOT_FOUND");
         SubscriptionItem i = core.items(org).stream().filter(x -> x.getSectorCode().equalsIgnoreCase(sector == null ? "" : sector.strip()))
                 .findFirst().orElseThrow(() -> new ApiError(HttpStatus.NOT_FOUND, "This organisation has no such sector.", "SECTOR_NOT_FOUND"));
-        PriceBook.Tier to = openTier(i.getSectorCode(), tierCode);
+        PriceBook.Tier to = ownerTier(i.getSectorCode(), tierCode, i.getTierCode());
         core.cyclePrice(s, i.getSectorCode(), to.code(), s.getBillingInterval());
         Plan plan = plan(org, s, core.items(org), i, to);
         Invoice.Kind kind = plan.now() && s.getPeriodEnd() != null ? Invoice.Kind.PRORATION : Invoice.Kind.RENEWAL;
@@ -253,6 +277,15 @@ public class SubscriptionService {
         return new Plan(true, true, drafts);
     }
 
+    /** As {@link #openTier(String, String)}; a quoted tier (Enterprise) is only set by the platform: 409 {@code ENTERPRISE_BY_QUOTE}. */
+    private PriceBook.Tier ownerTier(String sector, String tierCode, String current) {
+        PriceBook.Tier to = openTier(sector, tierCode);
+        if (to.quoted() && !to.code().equals(current)) {
+            throw new ApiError(HttpStatus.CONFLICT, "The " + to.name() + " tier is sold by quote. Talk to sales to move to it.", "ENTERPRISE_BY_QUOTE");
+        }
+        return to;
+    }
+
     private PriceBook.Tier openTier(String sector, String tierCode) {
         PriceBook.Tier to = book.requireTier(tierCode);
         if (!to.openTo(sector)) {
@@ -269,10 +302,24 @@ public class SubscriptionService {
      */
     @Transactional(noRollbackFor = ApiError.class)
     public BillingView changeTier(UUID org, String sector, TierChange in) {
+        return changeTier(org, sector, in, false);
+    }
+
+    /**
+     * The platform moves a sector to a tier, a quoted one (Enterprise) too; otherwise as the owner's change. Called by
+     * the platform, as the system with the organisation bound.
+     */
+    @Transactional(noRollbackFor = ApiError.class)
+    public BillingView changeTierForPlatform(UUID org, String sector, TierChange in) {
+        return changeTier(org, sector, in, true);
+    }
+
+    private BillingView changeTier(UUID org, String sector, TierChange in, boolean platform) {
         Subscription s = core.lock(org);
         List<SubscriptionItem> items = core.syncedItems(org, s);
         SubscriptionItem i = core.item(org, s, sector);
-        PriceBook.Tier to = openTier(i.getSectorCode(), in == null ? null : in.tier());
+        String wanted = in == null ? null : in.tier();
+        PriceBook.Tier to = platform ? openTier(i.getSectorCode(), wanted) : ownerTier(i.getSectorCode(), wanted, i.getTierCode());
         BillingCore.requireVersion(i, in.version());
         if (i.getStatus() == SubscriptionItem.Status.READ_ONLY || i.getStatus() == SubscriptionItem.Status.CANCELLED) {
             throw new ApiError(HttpStatus.CONFLICT, "Pay what is due (or resume the sector) before changing its tier.", "LINE_CLOSED");
@@ -464,6 +511,7 @@ public class SubscriptionService {
         Invoice made = null;
         if (intervalChange) {
             if (s.getPeriodEnd() == null) {
+                core.convertCouponCycles(s, s.getBillingInterval(), in.interval());
                 s.setBillingInterval(in.interval());
                 s.setNextInterval(null);
             } else if (in.interval() == Subscription.Interval.YEARLY) {
@@ -512,11 +560,16 @@ public class SubscriptionService {
                 cs.save(i);
             }
         }
+        core.convertCouponCycles(s, s.getBillingInterval(), Subscription.Interval.YEARLY);
         s.setBillingInterval(Subscription.Interval.YEARLY);
         s.setNextInterval(null);
         s.setPeriodStart(today);
         s.setPeriodEnd(end);
         Invoice inv = core.issue(org, s, Invoice.Kind.PRORATION, today, end, Subscription.Interval.YEARLY, drafts, BillingCore.dueOn(s, today));
+        // the new year is a cycle of its own: a repeating coupon it took spends one
+        if (inv != null && inv.getCouponCode() != null && s.getCouponCyclesLeft() != null) {
+            s.setCouponCyclesLeft(Math.max(0, s.getCouponCyclesLeft() - 1));
+        }
         if (inv != null) core.collect(org, s, inv);
         return inv;
     }
@@ -540,8 +593,22 @@ public class SubscriptionService {
      */
     @Transactional(noRollbackFor = ApiError.class)
     public BillingView applyCoupon(UUID org, CouponIn in) {
+        return redeem(org, in, false);
+    }
+
+    /**
+     * The platform applies a coupon to the organisation (FOUNDING30 and the other platform-only coupons), with the same
+     * checks. Called by the platform, as the system with the organisation bound.
+     */
+    @Transactional(noRollbackFor = ApiError.class)
+    public BillingView applyCouponForPlatform(UUID org, CouponIn in) {
+        return redeem(org, in, true);
+    }
+
+    private BillingView redeem(UUID org, CouponIn in, boolean platform) {
         Subscription s = core.lock(org);
         PriceBook.Coupon c = book.couponByCode(in == null ? null : in.code()).filter(PriceBook.Coupon::active)
+                .filter(x -> platform || !x.platformOnly())
                 .orElseThrow(() -> new ApiError(HttpStatus.CONFLICT, "This coupon is not valid.", "COUPON_INVALID"));
         if (c.redeemBy() != null && c.redeemBy().isBefore(AppTime.today())) {
             throw new ApiError(HttpStatus.CONFLICT, "This coupon has expired.", "COUPON_INVALID");
@@ -553,6 +620,8 @@ public class SubscriptionService {
                 .andWhereIsNull(CouponRedemption._deletedAt).execute() != null) {
             throw new ApiError(HttpStatus.CONFLICT, "This organisation has used this coupon already.", "COUPON_INVALID");
         }
+        // the maximum is platform-wide: one redemption of the coupon at a time is counted against it
+        cs.sql("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0)) IS NOT NULL").param("k", "coupon:" + c.id()).scalar(Boolean.class);
         if (c.maxRedemptions() != null && book.redemptions(c.id()) >= c.maxRedemptions()) {
             throw new ApiError(HttpStatus.CONFLICT, "This coupon has been used up.", "COUPON_USED_UP");
         }
@@ -565,7 +634,8 @@ public class SubscriptionService {
         r.setRedeemedAt(AppTime.now());
         cs.save(r);
         s.setCouponId(c.id());
-        s.setCouponCyclesLeft("REPEATING".equals(c.duration()) ? c.durationCycles() : null);
+        // a repeating coupon's cycles are months: a yearly plan takes one cycle for each twelve
+        s.setCouponCyclesLeft("REPEATING".equals(c.duration()) ? BillingRules.couponCycles(c.durationCycles(), s.getBillingInterval()) : null);
         cs.save(s);
         return view(org, s, core.syncedItems(org, s));
     }

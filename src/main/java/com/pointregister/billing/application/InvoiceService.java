@@ -36,9 +36,13 @@ public class InvoiceService {
         this.core = core;
     }
 
+    /**
+     * A one-off line (a manual invoice's) has its {@code quantity}, {@code unitPrice} and {@code lineDiscount}, and its
+     * {@code chargeCode} unless it is free text.
+     */
     public record LineView(UUID id, String sectorCode, String tierCode, String description, LocalDate periodStart, LocalDate periodEnd,
                            BigDecimal listAmount, int days, int periodDays, BigDecimal discountPercent, BigDecimal discount, BigDecimal couponDiscount,
-                           BigDecimal amount) {
+                           BigDecimal amount, String chargeCode, BigDecimal quantity, BigDecimal unitPrice, BigDecimal lineDiscount, boolean taxable) {
     }
 
     public record CreditNoteView(UUID id, String number, UUID invoiceId, BigDecimal amount, String currency, String reason, OffsetDateTime createdAt) {
@@ -47,7 +51,8 @@ public class InvoiceService {
     /**
      * {@code overdue}: open past its due date. {@code billedTo}: who was billed, as it stood. {@code periodEnd} (of the
      * invoice and its lines) is exclusive, the next cycle's first day: a monthly cycle from 1 March ends on 1 April, so
-     * show 31 March (as the PDF does).
+     * show 31 March (as the PDF does). {@code kind} MANUAL: one-off charges (setup, labels, training, custom work).
+     * {@code couponLabel}: the coupon as it reads on the invoice ("Founding customer, 30% off (month 3 of 12)").
      */
     public record InvoiceView(UUID id, String number, Invoice.Kind kind, Invoice.Status status, boolean overdue,
                               com.pointregister.billing.domain.Subscription.Interval interval, LocalDate periodStart, LocalDate periodEnd,
@@ -55,7 +60,7 @@ public class InvoiceService {
                               BigDecimal total, BigDecimal creditApplied, BigDecimal amountDue, List<SubscriptionService.TaxView> taxes,
                               Map<String, Object> billedTo, String couponCode, LocalDate issuedOn, LocalDate dueOn, OffsetDateTime paidAt,
                               OffsetDateTime voidedAt, String voidReason, int attempts, LocalDate nextAttemptOn, long version, List<LineView> lines,
-                              List<CreditNoteView> creditNotes) {
+                              List<CreditNoteView> creditNotes, String couponLabel) {
     }
 
     public record Invoices(int count, Map<Invoice.Status, Integer> byStatus, Map<String, BigDecimal> dueByCurrency, List<InvoiceView> list) {
@@ -66,7 +71,9 @@ public class InvoiceService {
 
     /** {@code GET /billing/invoices?status=}: newest first, without their lines. */
     public Invoices list(UUID org, Invoice.Status status) {
-        var q = Invoice.query(cs.getEm()).where(Invoice._organisationId, org).andWhereIsNull(Invoice._deletedAt);
+        // a manual invoice is the platform's draft until it is sent
+        var q = Invoice.query(cs.getEm()).where(Invoice._organisationId, org).andWhere(Invoice._status, "<>", Invoice.Status.DRAFT)
+                .andWhereIsNull(Invoice._deletedAt);
         List<Invoice> all = q.orderByDesc(Invoice._issuedOn).thenByDesc(Invoice._number).list();
         Map<Invoice.Status, Integer> by = new EnumMap<>(Invoice.Status.class);
         Map<String, BigDecimal> due = new TreeMap<>();
@@ -81,6 +88,13 @@ public class InvoiceService {
 
     /** {@code GET /billing/invoices/{id}}: with its lines and credit notes. 404 {@code INVOICE_NOT_FOUND}. */
     public InvoiceView get(UUID org, UUID id) {
+        Invoice inv = invoice(org, id);
+        if (inv.getStatus() == Invoice.Status.DRAFT) throw new ApiError(HttpStatus.NOT_FOUND, "Invoice not found", "INVOICE_NOT_FOUND");
+        return view(inv, true);
+    }
+
+    /** The platform's view: a draft too. */
+    InvoiceView getAny(UUID org, UUID id) {
         return view(invoice(org, id), true);
     }
 
@@ -98,7 +112,8 @@ public class InvoiceService {
                     .orderByAsc(InvoiceLine._sortOrder).list().stream()
                     .map(l -> new LineView(l.getId(), l.getSectorCode(), l.getTierCode(), l.getDescription(), l.getPeriodStart(), l.getPeriodEnd(),
                             l.getListAmount(), l.getDays(), l.getPeriodDays(), l.getDiscountPercent(), l.getDiscount(), l.getCouponDiscount(),
-                            l.getAmount())).toList();
+                            l.getAmount(), l.getOneOffChargeCode(), l.getUnitPrice() == null ? null : l.getQuantity(), l.getUnitPrice(),
+                            l.getLineDiscount(), l.isTaxable())).toList();
             notes = CreditNote.query(cs.getEm()).where(CreditNote._invoiceId, i.getId()).andWhereIsNull(CreditNote._deletedAt).list().stream()
                     .map(n -> new CreditNoteView(n.getId(), n.getNumber(), n.getInvoiceId(), n.getAmount(), n.getCurrency(), n.getReason(),
                             n.getCreatedAt())).toList();
@@ -114,7 +129,7 @@ public class InvoiceService {
         return new InvoiceView(i.getId(), i.getNumber(), i.getKind(), i.getStatus(), overdue, i.getBillingInterval(), i.getPeriodStart(),
                 i.getPeriodEnd(), i.getCurrency(), i.getSubtotal(), i.getDiscountTotal(), i.getCouponTotal(), i.getTaxTotal(), i.getTotal(),
                 i.getCreditApplied(), i.getAmountDue(), taxes, billedTo, i.getCouponCode(), i.getIssuedOn(), i.getDueOn(), i.getPaidAt(),
-                i.getVoidedAt(), i.getVoidReason(), i.getAttempts(), i.getNextAttemptOn(), i.getVersion(), lines, notes);
+                i.getVoidedAt(), i.getVoidReason(), i.getAttempts(), i.getNextAttemptOn(), i.getVersion(), lines, notes, i.getCouponLabel());
     }
 
     /** {@code GET /billing/invoices/{id}/pdf}: the invoice (a receipt once paid is the payments side's). */
@@ -122,7 +137,9 @@ public class InvoiceService {
         InvoiceView v = get(org, id);
         ReportDocument.TableBuilder lines = new ReportDocument.TableBuilder("Lines", ReportLayouts.BILLING_INVOICE_LINES);
         for (LineView l : v.lines()) {
-            String period = DAY.format(l.periodStart()) + " – " + DAY.format(l.periodEnd().minusDays(1));
+            // a one-off charge has no period: its quantity and unit price instead
+            String period = l.quantity() != null ? l.quantity().stripTrailingZeros().toPlainString() + " x " + l.unitPrice().toPlainString()
+                    : DAY.format(l.periodStart()) + " – " + DAY.format(l.periodEnd().minusDays(1));
             String discount = l.discount().signum() == 0 && l.couponDiscount().signum() == 0 ? ""
                     : l.discount().add(l.couponDiscount()).abs().toPlainString();
             lines.row(l.description(), period, discount, l.amount().toPlainString());
@@ -130,7 +147,7 @@ public class InvoiceService {
         ReportDocument.TableBuilder totals = new ReportDocument.TableBuilder("Totals", ReportLayouts.BILLING_TOTALS);
         totals.row("Subtotal", v.subtotal().toPlainString());
         if (v.discountTotal().signum() != 0) totals.row("Multi-sector discount", "-" + v.discountTotal().abs().toPlainString());
-        if (v.couponTotal().signum() != 0) totals.row("Coupon" + (v.couponCode() == null ? "" : " " + v.couponCode()), "-" + v.couponTotal().toPlainString());
+        if (v.couponTotal().signum() != 0) totals.row(v.couponLabel() != null ? v.couponLabel() : "Coupon" + (v.couponCode() == null ? "" : " " + v.couponCode()), "-" + v.couponTotal().toPlainString());
         for (SubscriptionService.TaxView t : v.taxes()) totals.row(t.name() + " (" + t.rate().stripTrailingZeros().toPlainString() + "%)", t.amount().toPlainString());
         totals.row("Total (" + v.currency() + ")", v.total().toPlainString());
         if (v.creditApplied().signum() != 0) totals.row("Credit applied", "-" + v.creditApplied().toPlainString());
@@ -142,7 +159,9 @@ public class InvoiceService {
         facts.add(new ReportDocument.Fact("Issued", DAY.format(v.issuedOn())));
         facts.add(new ReportDocument.Fact("Due", DAY.format(v.dueOn())));
         if (v.paidAt() != null) facts.add(new ReportDocument.Fact("Paid", DAY.format(v.paidAt().atZoneSameInstant(AppTime.ZONE).toLocalDate())));
-        facts.add(new ReportDocument.Fact("Period", DAY.format(v.periodStart()) + " – " + DAY.format(v.periodEnd().minusDays(1))));
+        if (v.kind() != Invoice.Kind.MANUAL) {
+            facts.add(new ReportDocument.Fact("Period", DAY.format(v.periodStart()) + " – " + DAY.format(v.periodEnd().minusDays(1))));
+        }
         String to = String.valueOf(v.billedTo().getOrDefault("billingName", v.billedTo().getOrDefault("organisationName", "")));
         facts.add(new ReportDocument.Fact("Billed to", to));
         if (v.billedTo().get("address") != null) facts.add(new ReportDocument.Fact("Address", String.valueOf(v.billedTo().get("address"))));

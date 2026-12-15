@@ -11,6 +11,12 @@ public class RateLimited extends ApiError {
         this.retryAfterSeconds = Math.max(1, retryAfterSeconds);
     }
 
+    /** With its own stable code (e.g. {@code ENQUIRY_RATE_LIMITED}). */
+    public RateLimited(String message, long retryAfterSeconds, String code) {
+        super(HttpStatus.TOO_MANY_REQUESTS, message, code);
+        this.retryAfterSeconds = Math.max(1, retryAfterSeconds);
+    }
+
     public long getRetryAfterSeconds() {
         return retryAfterSeconds;
     }

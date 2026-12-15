@@ -537,3 +537,15 @@ delivery keeps failing when the worker tries it. Secrets are random: rotate one 
   - Its journal export FAILED (502) five days ago, then a bulk resend delivered it yesterday (`redeliveryOf` set, same
     event id).
   - Lakeside "Parent portal" was turned off as GONE after a 410.
+
+## Pricing changes (V102)
+
+- **Ho Municipal Assembly** (Public Sector, Enterprise, yearly): an agreed price of GHS 11,000 a year for every sector,
+  ref ORD-2025-007, discounts allowed (its PUBLIC15 coupon still applies), ending in 25 days: its renewals read
+  "agreed price, ref ORD-2025-007" and the 30-day `PRICE_AGREEMENT_ENDING` notice is out.
+- **Lakeside Academy**: FOUNDING30 applied by the platform (its next renewal reads "Founding customer, 30% off (month 1
+  of 12)"); a sent manual invoice (setup and import GHS 1,200, 250 QR labels at GHS 6.50 less GHS 125) and a draft for
+  custom work (GHS 4,500) only the console sees.
+- **Enquiries**: four, one NEW (Tema Port Logistics, Enterprise), one CONTACTED, one QUOTED (Lakeside, signed in) and
+  one LOST.
+- The one-off charge catalogue keeps its seed with no prices: the demo invoices send their unit prices.

@@ -55,11 +55,12 @@ public class PlatformBillingService {
 
     /** {@code apiKeyLimit}, {@code webhookEndpointLimit} (0 to 1000; 0: none) and {@code apiRateLimit} (0 to 600 a minute per key). */
     public record TierIn(String code, String name, Integer assetLimit, Boolean noAssetLimit, Long storageMb, List<String> sectorCodes, Boolean free,
-                         Integer sortOrder, Boolean active, Long version, Integer apiKeyLimit, Integer webhookEndpointLimit, Integer apiRateLimit) {
+                         Integer sortOrder, Boolean active, Long version, Integer apiKeyLimit, Integer webhookEndpointLimit, Integer apiRateLimit,
+                         Boolean quoted) {
     }
 
     public record TierRow(String code, String name, Integer assetLimit, long storageMb, List<String> sectorCodes, boolean free, int sortOrder,
-                          boolean active, long version, int apiKeyLimit, int webhookEndpointLimit, int apiRateLimit) {
+                          boolean active, long version, int apiKeyLimit, int webhookEndpointLimit, int apiRateLimit, boolean quoted) {
     }
 
     public List<TierRow> tiers() {
@@ -68,9 +69,10 @@ public class PlatformBillingService {
 
     private List<TierRow> tiers(JdbcTemplate jdbc) {
         return jdbc.query("SELECT code, name, asset_limit, storage_mb, sector_codes, is_free, sort_order, is_active, version, api_key_limit, "
-                        + "webhook_endpoint_limit, api_rate_limit FROM plan_tier ORDER BY sort_order, code",
+                        + "webhook_endpoint_limit, api_rate_limit, quoted FROM plan_tier ORDER BY sort_order, code",
                 (rs, n) -> new TierRow(rs.getString(1), rs.getString(2), (Integer) rs.getObject(3), rs.getLong(4), strings(rs.getArray(5)),
-                        rs.getBoolean(6), rs.getInt(7), rs.getBoolean(8), rs.getLong(9), rs.getInt(10), rs.getInt(11), rs.getInt(12)));
+                        rs.getBoolean(6), rs.getInt(7), rs.getBoolean(8), rs.getLong(9), rs.getInt(10), rs.getInt(11), rs.getInt(12),
+                        rs.getBoolean(13)));
     }
 
     /**
@@ -97,12 +99,13 @@ public class PlatformBillingService {
                 }
                 jdbc.update("""
                                 INSERT INTO plan_tier (code, name, asset_limit, storage_mb, sector_codes, is_free, sort_order, is_active, created_by,
-                                                       api_key_limit, webhook_endpoint_limit, api_rate_limit)
-                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                                       api_key_limit, webhook_endpoint_limit, api_rate_limit, quoted)
+                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                         code, name, Boolean.TRUE.equals(in.noAssetLimit()) ? null : in.assetLimit(), in.storageMb(), array(jdbc, sectors),
                         Boolean.TRUE.equals(in.free()), in.sortOrder() == null ? 100 : in.sortOrder(), in.active() == null || in.active(),
                         "platform:" + admin.email(), in.apiKeyLimit() == null ? 0 : in.apiKeyLimit(),
-                        in.webhookEndpointLimit() == null ? 0 : in.webhookEndpointLimit(), in.apiRateLimit() == null ? 0 : in.apiRateLimit());
+                        in.webhookEndpointLimit() == null ? 0 : in.webhookEndpointLimit(), in.apiRateLimit() == null ? 0 : in.apiRateLimit(),
+                        Boolean.TRUE.equals(in.quoted()));
             } else {
                 if (in.version() == null || in.version() != before.version()) {
                     throw new ApiError(HttpStatus.CONFLICT, "Changed by someone else. Reload it.", "VERSION_CONFLICT");
@@ -111,13 +114,14 @@ public class PlatformBillingService {
                 jdbc.update("""
                                 UPDATE plan_tier SET name = ?, asset_limit = ?, storage_mb = ?, sector_codes = ?, is_free = ?, sort_order = ?,
                                        is_active = ?, version = version + 1, updated_at = now(), updated_by = ?, api_key_limit = ?,
-                                       webhook_endpoint_limit = ?, api_rate_limit = ? WHERE code = ?""",
+                                       webhook_endpoint_limit = ?, api_rate_limit = ?, quoted = ? WHERE code = ?""",
                         name == null ? before.name() : name, limit, in.storageMb() == null ? before.storageMb() : in.storageMb(),
                         array(jdbc, in.sectorCodes() == null ? before.sectorCodes() : sectors), in.free() == null ? before.free() : in.free(),
                         in.sortOrder() == null ? before.sortOrder() : in.sortOrder(), in.active() == null ? before.active() : in.active(),
                         "platform:" + admin.email(), in.apiKeyLimit() == null ? before.apiKeyLimit() : in.apiKeyLimit(),
                         in.webhookEndpointLimit() == null ? before.webhookEndpointLimit() : in.webhookEndpointLimit(),
-                        in.apiRateLimit() == null ? before.apiRateLimit() : in.apiRateLimit(), code);
+                        in.apiRateLimit() == null ? before.apiRateLimit() : in.apiRateLimit(),
+                        in.quoted() == null ? before.quoted() : in.quoted(), code);
             }
             audit.write(jdbc, admin.id(), "BILLING_TIER_SAVED", null, Map.of("code", code), http);
             return tiers(jdbc);
@@ -200,12 +204,12 @@ public class PlatformBillingService {
 
     public record CouponIn(String code, String description, BigDecimal percentOff, BigDecimal amountOff, String currency, String duration,
                            Integer durationCycles, List<String> sectorCodes, Integer maxRedemptions, LocalDate redeemBy, Boolean active,
-                           Long version) {
+                           Long version, Boolean platformOnly) {
     }
 
     public record CouponRow(UUID id, String code, String description, BigDecimal percentOff, BigDecimal amountOff, String currency, String duration,
                             Integer durationCycles, List<String> sectorCodes, Integer maxRedemptions, LocalDate redeemBy, boolean active,
-                            long redemptions, long version) {
+                            long redemptions, long version, boolean platformOnly) {
     }
 
     public List<CouponRow> coupons() {
@@ -216,11 +220,11 @@ public class PlatformBillingService {
         return jdbc.query("""
                         SELECT c.id, c.code, c.description, c.percent_off, c.amount_off, c.currency, c.duration, c.duration_cycles, c.sector_codes,
                                c.max_redemptions, c.redeem_by, c.is_active,
-                               (SELECT count(*) FROM coupon_redemption r WHERE r.coupon_id = c.id AND r.deleted_at IS NULL), c.version
+                               (SELECT count(*) FROM coupon_redemption r WHERE r.coupon_id = c.id AND r.deleted_at IS NULL), c.version, c.platform_only
                         FROM coupon c ORDER BY c.created_at DESC""",
                 (rs, n) -> new CouponRow(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getBigDecimal(4), rs.getBigDecimal(5),
                         rs.getString(6), rs.getString(7), (Integer) rs.getObject(8), strings(rs.getArray(9)), (Integer) rs.getObject(10),
-                        rs.getObject(11, LocalDate.class), rs.getBoolean(12), rs.getLong(13), rs.getLong(14)));
+                        rs.getObject(11, LocalDate.class), rs.getBoolean(12), rs.getLong(13), rs.getLong(14), rs.getBoolean(15)));
     }
 
     /**
@@ -259,11 +263,12 @@ public class PlatformBillingService {
                 if (taken != null && taken > 0) throw new ApiError(HttpStatus.CONFLICT, "A coupon with this code exists.", "COUPON_EXISTS");
                 jdbc.update("""
                                 INSERT INTO coupon (id, code, description, percent_off, amount_off, currency, duration, duration_cycles, sector_codes,
-                                                    max_redemptions, redeem_by, is_active, created_by)
-                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                                    max_redemptions, redeem_by, is_active, created_by, platform_only)
+                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                         JavaUtils.genId(), code, description, in.percentOff(), in.amountOff(),
                         percent ? null : in.currency().strip().toUpperCase(Locale.ROOT), duration, in.durationCycles(), array(jdbc, sectors),
-                        in.maxRedemptions(), in.redeemBy(), in.active() == null || in.active(), "platform:" + admin.email());
+                        in.maxRedemptions(), in.redeemBy(), in.active() == null || in.active(), "platform:" + admin.email(),
+                        Boolean.TRUE.equals(in.platformOnly()));
                 audit.write(jdbc, admin.id(), "BILLING_COUPON_CREATED", null, Map.of("code", code), http);
             } else {
                 CouponRow before = coupons(jdbc).stream().filter(c -> c.id().equals(id)).findFirst()
@@ -272,11 +277,12 @@ public class PlatformBillingService {
                     throw new ApiError(HttpStatus.CONFLICT, "Changed by someone else. Reload it.", "VERSION_CONFLICT");
                 }
                 jdbc.update("""
-                                UPDATE coupon SET description = ?, sector_codes = ?, max_redemptions = ?, redeem_by = ?, is_active = ?,
+                                UPDATE coupon SET description = ?, sector_codes = ?, max_redemptions = ?, redeem_by = ?, is_active = ?, platform_only = ?,
                                        version = version + 1, updated_at = now(), updated_by = ? WHERE id = ?""",
                         description != null ? description : before.description(), array(jdbc, in.sectorCodes() == null ? before.sectorCodes() : sectors),
                         in.maxRedemptions() != null ? in.maxRedemptions() : before.maxRedemptions(),
                         in.redeemBy() != null ? in.redeemBy() : before.redeemBy(), in.active() == null ? before.active() : in.active(),
+                        in.platformOnly() == null ? before.platformOnly() : in.platformOnly(),
                         "platform:" + admin.email(), id);
                 audit.write(jdbc, admin.id(), "BILLING_COUPON_CHANGED", null, Map.of("code", before.code()), http);
             }
@@ -286,13 +292,15 @@ public class PlatformBillingService {
 
     // ---- settings
 
-    public record SettingsIn(String discountSteps, Integer graceDays, Boolean vatEnabled, List<TaxIn> taxes, String bankDetails, String tin) {
+    public record SettingsIn(String discountSteps, Integer graceDays, Boolean vatEnabled, List<TaxIn> taxes, String bankDetails, String tin,
+                             Integer assetGracePercent) {
     }
 
     public record TaxIn(String name, BigDecimal rate) {
     }
 
-    public record Settings(List<BigDecimal> discountSteps, int graceDays, boolean vatEnabled, List<TaxIn> taxes, String bankDetails, String tin) {
+    public record Settings(List<BigDecimal> discountSteps, int graceDays, boolean vatEnabled, List<TaxIn> taxes, String bankDetails, String tin,
+                           int assetGracePercent) {
     }
 
     public Settings settings() {
@@ -312,7 +320,15 @@ public class PlatformBillingService {
             grace = PriceBook.DEFAULT_GRACE_DAYS;
         }
         return new Settings(BillingRules.steps(s.get(PriceBook.DISCOUNT_STEPS)), grace, "true".equalsIgnoreCase(s.get(PriceBook.VAT_ENABLED)), taxes,
-                s.get(PriceBook.BANK_DETAILS), s.get(PriceBook.TIN));
+                s.get(PriceBook.BANK_DETAILS), s.get(PriceBook.TIN), assetGrace(s.get(PriceBook.ASSET_GRACE_PERCENT)));
+    }
+
+    private static int assetGrace(String v) {
+        try {
+            return v == null ? 10 : Integer.parseInt(v.strip());
+        } catch (NumberFormatException e) {
+            return 10;
+        }
     }
 
     /**
@@ -328,6 +344,12 @@ public class PlatformBillingService {
         if (in.graceDays() != null) {
             if (in.graceDays() < 0 || in.graceDays() > 90) throw new ApiError(HttpStatus.BAD_REQUEST, "Grace is 0-90 days.", "GRACE_DAYS_INVALID");
             put.put(PriceBook.GRACE_DAYS, String.valueOf(in.graceDays()));
+        }
+        if (in.assetGracePercent() != null) {
+            if (in.assetGracePercent() < 0 || in.assetGracePercent() > 100) {
+                throw new ApiError(HttpStatus.BAD_REQUEST, "The asset grace is 0-100%.", "ASSET_GRACE_INVALID");
+            }
+            put.put(PriceBook.ASSET_GRACE_PERCENT, String.valueOf(in.assetGracePercent()));
         }
         if (in.vatEnabled() != null) put.put(PriceBook.VAT_ENABLED, String.valueOf(in.vatEnabled()));
         if (in.taxes() != null) {
@@ -404,7 +426,7 @@ public class PlatformBillingService {
     }
 
     public InvoiceService.InvoiceView invoice(UUID id) {
-        return inOrganisationOf(id, org -> invoices.get(org, id));
+        return inOrganisationOf(id, org -> invoices.getAny(org, id));
     }
 
     public InvoiceService.InvoiceView voidInvoice(PlatformAdmin admin, UUID id, String reason, HttpServletRequest http) {

@@ -23,8 +23,10 @@ public class BillingGuard implements SectorEnabled {
     private final CrudService cs;
     private final BillingCore core;
     private final PriceBook book;
+    private final BillingNotices notices;
 
-    BillingGuard(CrudService cs, BillingCore core, PriceBook book) {
+    BillingGuard(CrudService cs, BillingCore core, PriceBook book, BillingNotices notices) {
+        this.notices = notices;
         this.cs = cs;
         this.core = core;
         this.book = book;
@@ -57,7 +59,11 @@ public class BillingGuard implements SectorEnabled {
         }
     }
 
-    /** 402 {@code ASSET_LIMIT_REACHED} when {@code adding} more assets would pass the sector's limit; read only as above. */
+    /**
+     * 402 {@code ASSET_LIMIT_REACHED} when {@code adding} more assets would pass the sector's limit plus its grace
+     * ({@code billing.asset_grace_percent}, 10%: Starter's 500 takes up to 550); read only as above. Going over the limit
+     * itself, within the grace, tells the billing managers once ({@code ASSET_LIMIT_GRACE}).
+     */
     public void requireRoomForAssets(UUID org, String sector, int adding) {
         requireWritable(org, sector);
         SubscriptionItem i = line(org, sector);
@@ -69,9 +75,17 @@ public class BillingGuard implements SectorEnabled {
                           AND status NOT IN ('DISPOSED', 'TRANSFERRED_OUT')""")
                 .param("org", org).param("sector", sector).scalar(Long.class);
         long have = n == null ? 0 : n;
-        if (have + adding > t.assetLimit()) {
+        long ceiling = BillingRules.assetCeiling(t.assetLimit(), book.assetGracePercent());
+        if (have + adding > ceiling) {
             throw new ApiError(HttpStatus.PAYMENT_REQUIRED, "This sector has reached its " + t.name() + " limit of " + t.assetLimit()
-                    + " assets. Move to a higher tier in Billing to add more.", "ASSET_LIMIT_REACHED");
+                    + " assets" + (ceiling > t.assetLimit() ? " (and its grace of " + (ceiling - t.assetLimit()) + ")" : "")
+                    + ". Move to a higher tier in Billing to add more.", "ASSET_LIMIT_REACHED");
+        }
+        if (have + adding > t.assetLimit()) {
+            notices.tell(org, "ASSET_LIMIT_GRACE", core.sectorName(sector) + " is over its " + t.name() + " limit",
+                    "The sector holds more than the " + t.assetLimit() + " assets of the " + t.name() + " tier. Up to " + ceiling
+                            + " can be added while you move to a higher tier in Billing; after that new assets are refused.",
+                    "ASSET_LIMIT_GRACE:" + i.getId() + ":" + t.code());
         }
     }
 

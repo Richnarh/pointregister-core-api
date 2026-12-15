@@ -40,9 +40,11 @@ public class RenewalJob {
     private final AccessService access;
     private final NotificationService notices;
     private final TransactionTemplate tx;
+    private final com.pointregister.audit.application.AuditService audit;
 
     RenewalJob(CrudService cs, BillingCore core, SubscriptionService subscriptions, PriceBook book, AccessService access,
-               NotificationService notices, PlatformTransactionManager transactions) {
+               NotificationService notices, PlatformTransactionManager transactions, com.pointregister.audit.application.AuditService audit) {
+        this.audit = audit;
         this.cs = cs;
         this.core = core;
         this.subscriptions = subscriptions;
@@ -121,6 +123,8 @@ public class RenewalJob {
         // collect what is due today and the retries
         for (Invoice inv : Invoice.query(cs.getEm()).where(Invoice._organisationId, org).andWhere(Invoice._status, Invoice.Status.OPEN)
                 .andWhereIsNull(Invoice._deletedAt).list()) {
+            // a manual invoice (one-off charges) is paid from Billing, never charged to a saved card
+            if (inv.getKind() == Invoice.Kind.MANUAL) continue;
             boolean firstTry = inv.getAttempts() == 0 && !inv.getDueOn().isAfter(today);
             boolean retry = inv.getNextAttemptOn() != null && !inv.getNextAttemptOn().isAfter(today) && inv.getAttempts() > 0;
             if (firstTry || retry) core.collect(org, s, inv);
@@ -156,8 +160,62 @@ public class RenewalJob {
                                 + "use it again.", "BILLING_READ_ONLY:" + i.getId() + ":" + today);
             }
         }
+        manualReminders(org, today);
+        agreements(org, today);
+        couponEnding(org, s, today);
         cs.save(s);
         usage(org, items, today);
+    }
+
+    /**
+     * An unpaid manual invoice is never a reason for read only: its owner is reminded
+     * {@link BillingRules#MANUAL_REMINDER_DAYS} days after its due date.
+     */
+    private void manualReminders(UUID org, LocalDate today) {
+        for (Invoice inv : Invoice.query(cs.getEm()).where(Invoice._organisationId, org).andWhere(Invoice._status, Invoice.Status.OPEN)
+                .andWhere(Invoice._kind, Invoice.Kind.MANUAL).andWhereIsNull(Invoice._deletedAt).list()) {
+            long late = ChronoUnit.DAYS.between(inv.getDueOn(), today);
+            Integer step = BillingRules.MANUAL_REMINDER_DAYS.stream().filter(d -> late >= d).max(Integer::compare).orElse(null);
+            if (step == null) continue;
+            tell(org, "BILLING_INVOICE_OVERDUE", "Invoice " + inv.getNumber() + " is overdue",
+                    "Invoice " + inv.getNumber() + " (" + inv.getCurrency() + " " + inv.getAmountDue().toPlainString() + ") was due on "
+                            + DATE.format(inv.getDueOn()) + ". Pay it in Billing, or contact us if something is wrong with it.",
+                    "BILLING_INVOICE_OVERDUE:" + inv.getId() + ":" + step);
+        }
+    }
+
+    /** Agreed prices: the owner is told 30 and 7 days before one ends; the day after it ends is audited. */
+    private void agreements(UUID org, LocalDate today) {
+        for (PriceAgreement a : PriceAgreement.query(cs.getEm()).where(PriceAgreement._organisationId, org).andWhereIsNotNull(PriceAgreement._endsOn)
+                .andWhereIsNull(PriceAgreement._deletedAt).list()) {
+            long left = ChronoUnit.DAYS.between(today, a.getEndsOn());
+            if (left == -1) {
+                // one ended early was audited by the platform when it was ended
+                if (a.getEndedEarlyAt() == null) audit.record(org, null, "PRICE_AGREEMENT_ENDED", "price_agreement", a.getId(),
+                        Map.of("endsOn", a.getEndsOn().toString(), "tier", a.getTierCode()));
+                continue;
+            }
+            if (left < 0 || a.getEndedEarlyAt() != null) continue;
+            Integer step = BillingRules.AGREEMENT_ENDING_DAYS.stream().filter(d -> left <= d).min(Integer::compare).orElse(null);
+            if (step == null) continue;
+            String what = core.tier(a.getTierCode()).name() + (a.getSectorCode() == null ? "" : " for " + core.sectorName(a.getSectorCode()));
+            tell(org, "PRICE_AGREEMENT_ENDING", "Your agreed price ends " + (left == 0 ? "today" : "in " + left + " days"),
+                    "The agreed price for " + what + (a.getReference() == null ? "" : " (ref " + a.getReference() + ")") + " ends on "
+                            + DATE.format(a.getEndsOn()) + ". After it the list price applies from the next renewal. Talk to sales to renew it.",
+                    "PRICE_AGREEMENT_ENDING:" + a.getId() + ":" + step);
+        }
+    }
+
+    /** A repeating coupon: the owner is told {@value BillingRules#COUPON_ENDING_DAYS} days before the full price applies. */
+    private void couponEnding(UUID org, Subscription s, LocalDate today) {
+        PriceBook.Coupon c = s.getCouponId() == null ? null : book.coupon(s.getCouponId()).orElse(null);
+        LocalDate fullFrom = core.couponFullPriceFrom(org, s);
+        if (c == null || fullFrom == null) return;
+        long left = ChronoUnit.DAYS.between(today, fullFrom);
+        if (left < 0 || left > BillingRules.COUPON_ENDING_DAYS) return;
+        tell(org, "COUPON_ENDING", "Your " + c.code() + " discount ends soon",
+                "The " + (c.description() == null ? c.code() : c.description()) + " discount covers the renewals up to " + DATE.format(fullFrom)
+                        + ". From then the full price applies.", "COUPON_ENDING:" + c.id() + ":" + fullFrom);
     }
 
     /** Bills a line from today; a sector with no price set yet stays as it is (tried again tomorrow). */
@@ -209,6 +267,7 @@ public class RenewalJob {
                 cs.save(i);
             }
         }
+        core.convertCouponCycles(s, s.getBillingInterval(), interval);
         s.setBillingInterval(interval);
         s.setNextInterval(null);
         boolean anyPaid = items.stream().anyMatch(i -> BillingCore.billed(i) && !core.tier(i.getTierCode()).free());

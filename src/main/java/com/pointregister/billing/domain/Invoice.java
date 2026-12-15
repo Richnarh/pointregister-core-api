@@ -90,6 +90,10 @@ public class Invoice extends OrganisationRecord {
     @ColumnTransformer(write = "?::jsonb")
     private String billedTo;
 
+    public static final String _couponLabel = "couponLabel";
+    @Column(name = "coupon_label")
+    private String couponLabel;
+
     public static final String _couponCode = "couponCode";
     @Column(name = "coupon_code")
     private String couponCode;
@@ -320,6 +324,14 @@ public class Invoice extends OrganisationRecord {
 
     public void setNextAttemptOn(LocalDate nextAttemptOn) {
         this.nextAttemptOn = nextAttemptOn;
+    }
+
+    public String getCouponLabel() {
+        return couponLabel;
+    }
+
+    public void setCouponLabel(String couponLabel) {
+        this.couponLabel = couponLabel;
     }
 
     public static QueryBuilder<Invoice> query(EntityManager em) {
