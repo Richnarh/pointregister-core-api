@@ -59,8 +59,8 @@ public class TaxPoolService {
 
     /**
      * {@code basisDays}: the days of the basis period when it is not the financial year (a first or a change-over year;
-     * 1 to 731, the year's own days when not sent); {@code repairs}: the year's repairs and improvements on the pool's
-     * assets (kept when not sent).
+     * 1 to 731; kept when not sent, a whole year at first); {@code repairs}: the year's repairs and improvements on the
+     * pool's assets (kept when not sent).
      */
     public record Compute(Boolean finalise, Long version, Integer basisDays, BigDecimal repairs) {
         public Compute(Boolean finalise, Long version) {
@@ -131,8 +131,9 @@ public class TaxPoolService {
         BigDecimal opening = y.isOpeningImported() ? y.getOpeningWdv() : previous != null ? previous.getClosingWdv() : BigDecimal.ZERO;
         // the cost cap is for cars not used commercially (class 2), not for trucks, buses or plant
         BigDecimal cap = p.getGraClass() == AssetBook.GraClass.CLASS_2 ? fs.getVehicleCostCap() : null;
-        // a normal year of assessment counts as a whole year (365 ÷ 365), leap or not; another basis period is sent
-        int basisDays = in != null && in.basisDays() != null ? FinanceRules.basisDays(in.basisDays()) : 365;
+        // the basis period sent, else the one computed before, else a whole year (365 ÷ 365, leap or not)
+        int basisDays = in != null && in.basisDays() != null ? FinanceRules.basisDays(in.basisDays())
+                : y.getBasisDays() != null ? y.getBasisDays() : 365;
         BigDecimal repairs = in != null && in.repairs() != null ? FinanceRules.money(in.repairs()) : y.getRepairs();
         if (repairs != null && repairs.signum() < 0) throw new ApiError(HttpStatus.BAD_REQUEST, "Repairs are 0 or more.", "AMOUNT_INVALID");
 
