@@ -4,9 +4,10 @@ One Ubuntu 24.04 LTS server per environment (staging, production): the API as a 
 of it, TLS from Let's Encrypt, and PostgreSQL 16 that is never reachable from the internet. No Docker.
 
 ```
-internet ──443──> Nginx ─┬─ <domain>      the web app's files (its landing page at /); /api/v1/* proxied to the API
-                         ├─ www.<domain>  301 to <domain> (optional, WWW_DOMAIN)
-                         └─ api.<domain>  /api/v1/* proxied to the API
+browser ──> Cloudflare Workers: <domain> (the owner app, its landing page at /) and console.<domain> (the platform
+            console). Both call https://api.<domain>/api/v1 directly, cross-origin: nothing proxies /api/v1 for them.
+
+internet ──443──> Nginx ─── api.<domain>  /api/v1/* proxied to the API
                                  │
                           127.0.0.1:8080  asset-api.service (user assetapi)
                                  │
@@ -29,10 +30,16 @@ internet ──443──> Nginx ─┬─ <domain>      the web app's files (its
 
 ## Setting up a server
 
-1. A server with Ubuntu 24.04 LTS, and DNS records for `<domain>`, `www.<domain>` and `api.<domain>` pointing at it
-   (production: `pointregister.com`, `www.pointregister.com`, `api.pointregister.com`; staging: e.g.
-   `staging.<domain>` and `api.staging.<domain>`, with no www). There is no `app.<domain>` and no separate landing
-   site: the landing page is the web app's prerendered `/`.
+1. A server with Ubuntu 24.04 LTS, and a DNS record for `api.<domain>` pointing at it (production:
+   `api.pointregister.com`; staging: e.g. `api.staging.<domain>`). The owner app (`<domain>`, with its landing page at
+   `/`) and the console (`console.<domain>`) run on Cloudflare Workers, deployed from their own repositories.
+   - Set `CLIENT_URL` in the env file to both apps' origins (`https://pointregister.com,https://console.pointregister.com`).
+     A missing origin shows in the browser as a CORS error.
+   - The owner app's refresh cookie keeps working cross-origin because `<domain>` and `api.<domain>` are the same
+     site. Keep the apps on subdomains of the API's domain: on another domain, `SameSite=Strict` would stop the cookie.
+   - `setup-server.sh` still asks for `APP_DOMAIN` and serves the web app from this server (`asset-app`,
+     `asset-www`). That set-up is only for self-hosting the web app; with the apps on Cloudflare, `<domain>` does not
+     point here.
 2. A deploy account for CI, signing in with a key only:
    `adduser --disabled-password deploy`, then CI's public key in `/home/deploy/.ssh/authorized_keys`.
    Turn off password sign-in for SSH (`PasswordAuthentication no` in `/etc/ssh/sshd_config.d/`). SSH on a port other
@@ -88,7 +95,7 @@ Then it does the following:
   Migrations are written to allow that: add first, remove a release later.
 - To roll back by hand: `cd /opt/asset-api && cp asset-api.jar.prev asset-api.jar && sudo systemctl restart asset-api`.
 
-**The web app:**
+**The web app (self-hosted only; on Cloudflare Workers, its repository deploys it):**
 - Each build goes into `/var/www/asset-app/releases/<id>/` (`ng build`'s output, with its `browser/` folder).
 - Release it by pointing the link at it: `ln -sfn releases/<id> /var/www/asset-app/current`. Roll back by pointing
   the link back.

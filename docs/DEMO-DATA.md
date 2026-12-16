@@ -69,7 +69,7 @@ separate demo database). Set the others when your machine differs:
 | `DB_MIGRATION_PASSWORD` | `asset_owner_local` | its password |
 | `PLATFORM_DB_USERNAME` / `PLATFORM_DB_PASSWORD` | `asset_platform` / `asset_platform_local` | the platform console's connection (same URL) |
 | `PORT` | `8080` | the API's port |
-| `CLIENT_URL`, `APP_WEB_URL` | `http://localhost:4200` | the web app's address (CORS, links in emails) |
+| `CLIENT_URL`, `APP_WEB_URL` | `http://localhost:4200,http://localhost:4330` / `http://localhost:4200` | the web app's address (CORS, links in emails) |
 | `STORAGE_PROVIDER` | `local` | uploaded files on local disk (`storage.local.dir`) |
 | `MAIL_HOST`, `MAIL_PORT` | `localhost`, `1025` | Mailpit, optional: codes are also logged with the local profile |
 
