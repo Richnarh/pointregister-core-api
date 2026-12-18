@@ -11,6 +11,8 @@ server {
     listen 443 ssl http2;
     listen [::]:443 ssl http2;
     server_name @APP_DOMAIN@;
+    # /api/v1 here goes to production
+    set $asset_upstream asset_api;
 
     ssl_certificate     /etc/letsencrypt/live/@APP_DOMAIN@/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/@APP_DOMAIN@/privkey.pem;

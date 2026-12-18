@@ -1,11 +1,12 @@
-# /etc/nginx/sites-available/asset-api.conf (setup-server.sh fills in @API_DOMAIN@).
-# api.<domain>: the API, proxied to 127.0.0.1:8080.
+# /etc/nginx/sites-available/@SERVICE@.conf (setup-server.sh fills in @API_DOMAIN@, @SERVICE@ and @UPSTREAM@).
+# api.<domain> (production, 127.0.0.1:8080) or api.staging.<domain> (staging, 127.0.0.1:8081): the API.
 
 server {
     # "listen ... http2": Ubuntu 24.04 has Nginx 1.24 (the "http2 on;" directive came in 1.25.1)
     listen 443 ssl http2;
     listen [::]:443 ssl http2;
     server_name @API_DOMAIN@;
+    set $asset_upstream @UPSTREAM@;
 
     ssl_certificate     /etc/letsencrypt/live/@API_DOMAIN@/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/@API_DOMAIN@/privkey.pem;
@@ -16,8 +17,8 @@ server {
     add_header Referrer-Policy "no-referrer" always;
     add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;
 
-    access_log /var/log/nginx/asset-api.access.log asset;
-    error_log  /var/log/nginx/asset-api.error.log warn;
+    access_log /var/log/nginx/@SERVICE@.access.log asset;
+    error_log  /var/log/nginx/@SERVICE@.error.log warn;
 
     include snippets/asset-api-locations.conf;
 
@@ -26,14 +27,3 @@ server {
     }
 }
 
-# TLS for any other name: refused during the handshake, so no certificate (and no domain) is shown to scanners. A
-# request whose Host names neither site after a valid handshake also lands here: closed without an answer.
-server {
-    listen 443 ssl default_server;
-    listen [::]:443 ssl default_server;
-    server_name _;
-    ssl_reject_handshake on;
-    include snippets/asset-tls.conf;
-    access_log off;
-    return 444;
-}

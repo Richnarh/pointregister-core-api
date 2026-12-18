@@ -1,37 +1,46 @@
 #!/usr/bin/env bash
 # One-time (and safe to re-run) set-up of an asset server: Ubuntu 24.04 LTS, Temurin JDK 25, Nginx, certbot (Let's
-# Encrypt), ufw (ports 22, 80 and 443 only), journald limits, the API's systemd unit and the nightly backup.
+# Encrypt), ufw (ports 22, 80 and 443 only), journald limits, one API instance's systemd unit, and (production) the
+# nightly backup.
 #
-# Run as root from a copy of this deploy/ folder on the server, with the DNS records of its names already pointing
-# at it. With the web apps on Cloudflare Workers (the usual set-up), only the API's name points here: leave
-# APP_DOMAIN, WWW_DOMAIN and STORAGE_ORIGINS out.
+# Each run sets up one instance; staging and production may share a server (run it once for each):
+#   production  asset-api.service on 127.0.0.1:8080, /opt/asset-api, /etc/asset-api/env, PostgreSQL cluster "main"
+#               (port 5432), the nightly backup
+#   staging     asset-api-staging.service on 127.0.0.1:8081, /opt/asset-api-staging, /etc/asset-api-staging/env,
+#               PostgreSQL cluster "staging" (port 5433: its own roles and passwords), no backup
 #
-#   sudo API_DOMAIN=api.staging.pointregister.com CERT_EMAIL=ops@pointregister.com DEPLOY_USER=deploy \
-#        INSTALL_POSTGRES=yes ./setup-server.sh
+# Run as root from a copy of this deploy/ folder on the server, with the DNS records of the instance's names already
+# pointing at it. With the web apps on Cloudflare Workers (the usual set-up), only the API's name points here:
+# leave APP_DOMAIN, WWW_DOMAIN and STORAGE_ORIGINS out.
 #
-# Serving the web app from this server as well (self-hosting):
+#   sudo INSTANCE=staging API_DOMAIN=api.staging.pointregister.com CERT_EMAIL=ops@pointregister.com \
+#        DEPLOY_USER=deploy-staging INSTALL_POSTGRES=yes ./setup-server.sh
+#   sudo INSTANCE=production API_DOMAIN=api.pointregister.com CERT_EMAIL=ops@pointregister.com \
+#        DEPLOY_USER=deploy INSTALL_POSTGRES=yes ./setup-server.sh
 #
-#   sudo APP_DOMAIN=staging.pointregister.com API_DOMAIN=api.staging.pointregister.com \
-#        CERT_EMAIL=ops@pointregister.com DEPLOY_USER=deploy \
-#        STORAGE_ORIGINS="https://ik.imagekit.io https://upload.imagekit.io" \
-#        INSTALL_POSTGRES=yes ./setup-server.sh
+# Serving the web app from this server as well (self-hosting; production only): add
+#   APP_DOMAIN=pointregister.com STORAGE_ORIGINS="https://ik.imagekit.io https://upload.imagekit.io"
 #
-#   API_DOMAIN              the API's name: api.pointregister.com in production
-#   APP_DOMAIN              optional: the web app's name (with its landing page), when this server serves it. Left
+#   INSTANCE                production (the default) or staging
+#   API_DOMAIN              the instance's API name: api.pointregister.com, api.staging.pointregister.com
+#   APP_DOMAIN              optional, production only: the web app's name (with its landing page), when this server
+#                           serves it. Left
 #                           out, no web app site, certificate or release folder is set up, and one set up before is
 #                           switched off (its files and certificate stay)
 #   WWW_DOMAIN              optional, with APP_DOMAIN only: a name redirected to APP_DOMAIN, on APP_DOMAIN's
 #                           certificate
 #   CERT_EMAIL              Let's Encrypt's expiry notices go here. Running this script accepts the Let's Encrypt
 #                           Subscriber Agreement (https://letsencrypt.org/repository/) for these names.
-#   DEPLOY_USER             the existing account CI signs in as (its SSH key already in ~/.ssh/authorized_keys)
+#   DEPLOY_USER             the existing account CI signs in as for this instance (its SSH key already in
+#                           ~/.ssh/authorized_keys). Give each instance its own (deploy, deploy-staging): the
+#                           staging key then cannot replace production's JAR
 #   STORAGE_ORIGINS         with APP_DOMAIN only (the web app's CSP): the ImageKit, R2 or S3 origins the browser
 #                           uploads to and loads images from (space-separated)
-#   INSTALL_POSTGRES        yes: a local PostgreSQL 16 listening on localhost only (staging). Production uses the
-#                           provider's managed PostgreSQL 16 with point-in-time recovery: leave it out.
+#   INSTALL_POSTGRES        yes: a local PostgreSQL 16 listening on localhost only, the instance's own cluster. Leave
+#                           it out for production on the provider's managed PostgreSQL 16 (point-in-time recovery).
 #
-# It does not write secrets: fill in /etc/asset-api/env, backup.env, backup.pgpass and rclone.conf afterwards
-# (deploy/README.md, "After the script").
+# It does not write secrets: fill in /etc/<service>/env and (production) backup.env, backup.pgpass and rclone.conf
+# afterwards (deploy/README.md, "After the script").
 set -Eeuo pipefail
 trap 'echo "setup-server.sh failed at line ${LINENO}" >&2' ERR
 
@@ -40,6 +49,13 @@ APP_DOMAIN="${APP_DOMAIN:-}"
 WWW_DOMAIN="${WWW_DOMAIN:-}"
 STORAGE_ORIGINS="${STORAGE_ORIGINS:-}"
 INSTALL_POSTGRES="${INSTALL_POSTGRES:-no}"
+INSTANCE="${INSTANCE:-production}"
+case "${INSTANCE}" in
+    production) SERVICE=asset-api;         PROFILE=prod;    PORT=8080; UPSTREAM=asset_api;         SUFFIX="";         PG_CLUSTER=main;    PG_PORT=5432 ;;
+    staging)    SERVICE=asset-api-staging; PROFILE=staging; PORT=8081; UPSTREAM=asset_api_staging; SUFFIX="-staging"; PG_CLUSTER=staging; PG_PORT=5433 ;;
+    *) echo "INSTANCE is production or staging, not ${INSTANCE}" >&2; exit 1 ;;
+esac
+[[ -z "${APP_DOMAIN}" || "${INSTANCE}" == "production" ]] || { echo "APP_DOMAIN: the web app is served with production only" >&2; exit 1; }
 if [[ -n "${APP_DOMAIN}" ]]; then
     [[ -n "${STORAGE_ORIGINS}" ]] || { echo "set STORAGE_ORIGINS (the ImageKit, R2 or S3 origins the web app's CSP lets the browser reach)" >&2; exit 1; }
 else
@@ -57,6 +73,16 @@ done
 for origin in ${STORAGE_ORIGINS}; do
     [[ "${origin}" =~ ^https://[A-Za-z0-9.*-]+(:[0-9]+)?$ ]] || { echo "not an https origin: ${origin}" >&2; exit 1; }
 done
+# A server set up before instances existed has production's sites with their own default_server blocks (now in
+# asset-default.conf). The production run rewrites them; a staging run first would leave Nginx unable to reload.
+OLD_LAYOUT=no
+for f in /etc/nginx/sites-enabled/asset-api.conf /etc/nginx/sites-enabled/asset-http.conf; do
+    if [[ -f "${f}" ]] && grep -q default_server "${f}"; then OLD_LAYOUT=yes; fi
+done
+if [[ "${OLD_LAYOUT}" == "yes" && "${INSTANCE}" != "production" ]]; then
+    echo "This server's Nginx sites are from an older set-up: run this script with INSTANCE=production first" >&2
+    exit 1
+fi
 
 step() { echo; echo "== $*"; }
 
@@ -67,6 +93,10 @@ render() {
         -e "s|@WWW_DOMAIN@|${WWW_DOMAIN}|g" \
         -e "s|@API_ORIGIN@|https://${API_DOMAIN}|g" \
         -e "s|@STORAGE_ORIGINS@|${STORAGE_ORIGINS}|g" \
+        -e "s|@SERVICE@|${SERVICE}|g" \
+        -e "s|@PROFILE@|${PROFILE}|g" \
+        -e "s|@PORT@|${PORT}|g" \
+        -e "s|@UPSTREAM@|${UPSTREAM}|g" \
         -e "s|@DEPLOY_USER@|${DEPLOY_USER}|g" "$1"
 }
 
@@ -90,7 +120,15 @@ if [[ "${INSTALL_POSTGRES}" == "yes" ]]; then
     # Ubuntu's default is listen_addresses = 'localhost'; make sure nobody changed it
     grep -Eq "^\s*listen_addresses\s*=\s*'(\*|0\.0\.0\.0)'" /etc/postgresql/16/main/postgresql.conf \
         && { echo "PostgreSQL listens on every address: set listen_addresses = 'localhost'" >&2; exit 1; }
-    echo "Create the roles and database once: sudo -u postgres psql -v owner_pw=... -f scripts/db/create-roles.sql"
+    # staging gets a cluster of its own: the asset roles are cluster-wide, so sharing one would give staging
+    # production's passwords
+    if ! pg_lsclusters --no-header | awk '{print $1"/"$2}' | grep -qx "16/${PG_CLUSTER}"; then
+        pg_createcluster 16 "${PG_CLUSTER}" --port "${PG_PORT}" --start
+    fi
+    systemctl enable --now "postgresql@16-${PG_CLUSTER}"
+    grep -Eq "^\s*listen_addresses\s*=\s*'(\*|0\.0\.0\.0)'" "/etc/postgresql/16/${PG_CLUSTER}/postgresql.conf" \
+        && { echo "PostgreSQL ${PG_CLUSTER} listens on every address: set listen_addresses = 'localhost'" >&2; exit 1; }
+    echo "Create the roles and database once: sudo -u postgres psql -p ${PG_PORT} -v owner_pw=... -f scripts/db/create-roles.sql"
 fi
 
 step "Firewall: 22, 80 and 443 only"
@@ -108,11 +146,11 @@ id assetapi >/dev/null 2>&1 || useradd --system --home-dir /opt/asset-api --no-c
 id assetbackup >/dev/null 2>&1 || useradd --system --home-dir /var/lib/asset-db-backup --no-create-home --shell /usr/sbin/nologin assetbackup
 # /opt/asset-api: the JAR (CI copies it as the deploy user) and the previous one for a rollback, nothing else: the
 # deploy user owns it, so nothing that runs as another account may live there
-install -d -m 0750 -o "${DEPLOY_USER}" -g assetapi /opt/asset-api
+install -d -m 0750 -o "${DEPLOY_USER}" -g assetapi "/opt/${SERVICE}"
 # the backup scripts: root's, so neither the deploy user nor assetbackup can change what the timer runs
 install -d -m 0755 -o root -g root /usr/local/lib/asset-backup
 # secrets: each file mode 600; the folder can be passed through but not listed
-install -d -m 0711 -o root -g root /etc/asset-api
+install -d -m 0711 -o root -g root "/etc/${SERVICE}"
 install -d -m 0700 -o assetbackup -g assetbackup /var/backups/asset
 # the web app's releases, when this server serves it (the deploy user switches the `current` link)
 if [[ -n "${APP_DOMAIN}" ]]; then
@@ -120,9 +158,12 @@ if [[ -n "${APP_DOMAIN}" ]]; then
 fi
 install -d -m 0755 -o root -g root /var/www/letsencrypt
 
-if [[ ! -f /etc/asset-api/env ]]; then
-    install -m 0600 -o root -g root "${HERE}/env.example" /etc/asset-api/env
-    echo "Wrote /etc/asset-api/env from env.example: fill it in before the first start"
+if [[ ! -f "/etc/${SERVICE}/env" ]]; then
+    install -m 0600 -o root -g root "${HERE}/env.example" "/etc/${SERVICE}/env"
+    # the instance's profile and database cluster (the env file's values win over the unit's)
+    sed -i -e "s|^SPRING_PROFILES_ACTIVE=.*|SPRING_PROFILES_ACTIVE=${PROFILE}|" \
+           -e "s|^DB_URL=jdbc:postgresql://127.0.0.1:5432/|DB_URL=jdbc:postgresql://127.0.0.1:${PG_PORT}/|" "/etc/${SERVICE}/env"
+    echo "Wrote /etc/${SERVICE}/env from env.example: fill it in before the first start"
 fi
 
 step "journald: persistent, 2 GB, 30 days"
@@ -131,15 +172,16 @@ install -m 0644 "${HERE}/journald/asset.conf" /etc/systemd/journald.conf.d/asset
 systemctl restart systemd-journald
 
 step "API service"
-install -m 0644 "${HERE}/asset-api.service" /etc/systemd/system/asset-api.service
+render "${HERE}/asset-api.service" > "/etc/systemd/system/${SERVICE}.service"
+chmod 0644 "/etc/systemd/system/${SERVICE}.service"
 sudoers_tmp="$(mktemp)"
 render "${HERE}/sudoers/asset-deploy" > "${sudoers_tmp}"
 visudo -cf "${sudoers_tmp}"
-install -m 0440 -o root -g root "${sudoers_tmp}" /etc/sudoers.d/asset-deploy
+install -m 0440 -o root -g root "${sudoers_tmp}" "/etc/sudoers.d/asset-deploy${SUFFIX}"
 rm -f -- "${sudoers_tmp}"
 systemctl daemon-reload
-systemctl enable asset-api
-[[ -f /opt/asset-api/asset-api.jar ]] || echo "No JAR yet: the first CI deploy (or scp) puts /opt/asset-api/asset-api.jar in place"
+systemctl enable "${SERVICE}"
+[[ -f "/opt/${SERVICE}/asset-api.jar" ]] || echo "No JAR yet: the first CI deploy (or scp) puts /opt/${SERVICE}/asset-api.jar in place"
 
 step "Nginx, port 80 first (certificates do not exist yet)"
 install -m 0644 "${HERE}/nginx/conf.d/asset-common.conf" /etc/nginx/conf.d/asset-common.conf
@@ -147,8 +189,20 @@ for f in asset-tls asset-headers asset-proxy asset-api-locations; do
     install -m 0644 "${HERE}/nginx/snippets/${f}.conf" "/etc/nginx/snippets/${f}.conf"
 done
 rm -f /etc/nginx/sites-enabled/default
-render "${HERE}/nginx/sites/asset-http.conf.template" > /etc/nginx/sites-available/asset-http.conf
-ln -sfn /etc/nginx/sites-available/asset-http.conf /etc/nginx/sites-enabled/asset-http.conf
+# production's API site from an older set-up (checked at the top) carries its own default_server block: rewritten
+# now, so the API stays served while certbot runs (its certificate exists already); without one, switched off until
+# the HTTPS step below. asset-http.conf is rewritten just after.
+if [[ "${OLD_LAYOUT}" == "yes" ]] && grep -q default_server /etc/nginx/sites-enabled/asset-api.conf 2>/dev/null; then
+    if [[ -f "/etc/letsencrypt/live/${API_DOMAIN}/fullchain.pem" ]]; then
+        render "${HERE}/nginx/sites/asset-api.conf.template" > "/etc/nginx/sites-available/${SERVICE}.conf"
+    else
+        rm -f /etc/nginx/sites-enabled/asset-api.conf
+    fi
+fi
+install -m 0644 "${HERE}/nginx/sites/asset-default.conf" /etc/nginx/sites-available/asset-default.conf
+ln -sfn /etc/nginx/sites-available/asset-default.conf /etc/nginx/sites-enabled/asset-default.conf
+render "${HERE}/nginx/sites/asset-http.conf.template" > "/etc/nginx/sites-available/asset-http${SUFFIX}.conf"
+ln -sfn "/etc/nginx/sites-available/asset-http${SUFFIX}.conf" "/etc/nginx/sites-enabled/asset-http${SUFFIX}.conf"
 nginx -t
 systemctl reload nginx || systemctl start nginx
 
@@ -168,10 +222,12 @@ systemctl enable --now certbot.timer
 certbot renew --dry-run
 
 step "Nginx, HTTPS sites"
-sites=(asset-api)
+render "${HERE}/nginx/sites/asset-api.conf.template" > "/etc/nginx/sites-available/${SERVICE}.conf"
+ln -sfn "/etc/nginx/sites-available/${SERVICE}.conf" "/etc/nginx/sites-enabled/${SERVICE}.conf"
+sites=()
 if [[ -n "${APP_DOMAIN}" ]]; then
     sites+=(asset-app)
-else
+elif [[ "${INSTANCE}" == "production" ]]; then
     # the web app is served elsewhere (Cloudflare Workers): a site enabled by an earlier run is switched off
     rm -f /etc/nginx/sites-enabled/asset-app.conf
 fi
@@ -182,13 +238,14 @@ done
 if [[ -n "${WWW_DOMAIN}" ]]; then
     render "${HERE}/nginx/sites/asset-www.conf.template" > /etc/nginx/sites-available/asset-www.conf
     ln -sfn /etc/nginx/sites-available/asset-www.conf /etc/nginx/sites-enabled/asset-www.conf
-else
+elif [[ "${INSTANCE}" == "production" ]]; then
     rm -f /etc/nginx/sites-enabled/asset-www.conf
 fi
 nginx -t
 systemctl reload nginx
 
-step "Nightly backup"
+if [[ "${INSTANCE}" == "production" ]]; then
+step "Nightly backup (production's database)"
 install -m 0755 -o root -g root "${HERE}/backup/asset-db-backup.sh" /usr/local/lib/asset-backup/asset-db-backup.sh
 install -m 0755 -o root -g root "${HERE}/backup/asset-db-restore-test.sh" /usr/local/lib/asset-backup/asset-db-restore-test.sh
 install -m 0644 "${HERE}/backup/asset-db-backup.service" /etc/systemd/system/asset-db-backup.service
@@ -202,6 +259,8 @@ for f in backup.pgpass rclone.conf; do
 done
 systemctl daemon-reload
 systemctl enable --now asset-db-backup.timer
+fi
 
 step "Done"
+echo "Set up: ${SERVICE} (${INSTANCE}) on 127.0.0.1:${PORT}, https://${API_DOMAIN}, settings in /etc/${SERVICE}/env."
 echo "Next: deploy/README.md, \"After the script\" (secrets, first start, first backup and restore test)."

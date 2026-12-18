@@ -1,26 +1,29 @@
-# /etc/systemd/system/asset-api.service
+# /etc/systemd/system/@SERVICE@.service (setup-server.sh fills in @SERVICE@, @PROFILE@ and @PORT@): asset-api for
+# production on 8080, asset-api-staging for staging on 8081. Both may run on one server.
 [Unit]
-Description=Asset API
+Description=Asset API (@SERVICE@)
 Wants=network-online.target
 After=network-online.target
 
 [Service]
 User=assetapi
 Group=assetapi
-# prod unless /etc/asset-api/env says otherwise (SPRING_PROFILES_ACTIVE=staging on the staging server):
-# the env file's values win over Environment=
-Environment=SPRING_PROFILES_ACTIVE=prod
-EnvironmentFile=/etc/asset-api/env
-ExecStart=/usr/bin/java -Xms256m -Xmx1g -jar /opt/asset-api/asset-api.jar
+# the instance's profile, port and log folder unless /etc/@SERVICE@/env says otherwise (the env file's values win
+# over Environment=)
+Environment=SPRING_PROFILES_ACTIVE=@PROFILE@
+Environment=PORT=@PORT@
+Environment=LOG_PATH=/var/log/@SERVICE@
+EnvironmentFile=/etc/@SERVICE@/env
+ExecStart=/usr/bin/java -Xms256m -Xmx1g -jar /opt/@SERVICE@/asset-api.jar
 Restart=on-failure
 RestartSec=5
 SuccessExitStatus=143
-# stdout goes to journald (journalctl -u asset-api; lines carry a <N> priority prefix, so -p warning works);
-# the rotated JSON log is /var/log/asset-api/asset-api.json, a directory systemd creates for User=assetapi
+# stdout goes to journald (journalctl -u @SERVICE@; lines carry a <N> priority prefix, so -p warning works);
+# the rotated JSON log is /var/log/@SERVICE@/asset-api.json, a directory systemd creates for User=assetapi
 StandardOutput=journal
 StandardError=journal
-SyslogIdentifier=asset-api
-LogsDirectory=asset-api
+SyslogIdentifier=@SERVICE@
+LogsDirectory=@SERVICE@
 LogsDirectoryMode=0750
 
 # The API needs no more than its JAR, its log directory and /tmp (files are in R2 or S3: staging and production

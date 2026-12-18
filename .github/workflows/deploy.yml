@@ -1,11 +1,15 @@
-# Deploys the JAR built by api.yml to one environment's server: copies it as asset-api.jar.new, keeps the running one
-# as asset-api.jar.prev, restarts the service and waits up to two minutes for /actuator/health; an unhealthy release is
-# rolled back. Called by api.yml only.
+# Deploys the JAR built by api.yml to one environment's instance: copies it as asset-api.jar.new, keeps the running
+# one as asset-api.jar.prev, restarts the service and waits up to two minutes for /actuator/health; an unhealthy
+# release is rolled back. Called by api.yml only.
+#
+# Each environment is its own instance (deploy/setup-server.sh), so both may share a server:
+#   production  asset-api.service, /opt/asset-api, 127.0.0.1:8080
+#   staging     asset-api-staging.service, /opt/asset-api-staging, 127.0.0.1:8081
 #
 # Everything it needs lives in the GitHub environment named by `environment` (Settings > Environments), so staging
 # and production have the same names with their own values:
 #   variables  DEPLOY_HOST      the server's address
-#              DEPLOY_USER      the account CI signs in as (key only; sudo for `systemctl restart asset-api` only)
+#              DEPLOY_USER      the instance's CI account (key only; sudo for restarting its own service only)
 #              DEPLOY_HOST_KEY  the server's host key line (ssh-keyscan -t ed25519 <host>), checked by hand
 #              DEPLOY_PORT      optional SSH port (22)
 #   secret     DEPLOY_SSH_KEY   the private key whose public half is in the deploy account's authorized_keys
@@ -41,6 +45,8 @@ jobs:
           LOGIN: ${{ vars.DEPLOY_USER }}
           HOST_KEY: ${{ vars.DEPLOY_HOST_KEY }}
           PORT: ${{ vars.DEPLOY_PORT || '22' }}
+          SERVICE: ${{ inputs.environment == 'production' && 'asset-api' || 'asset-api-staging' }}
+          APP_PORT: ${{ inputs.environment == 'production' && '8080' || '8081' }}
         run: |
           set -euo pipefail
           for v in SSH_KEY HOST LOGIN HOST_KEY; do
@@ -54,25 +60,26 @@ jobs:
           printf '%s\n' "$HOST_KEY" > known_hosts
           ssh_opts=(-i key -p "$PORT" -o UserKnownHostsFile=known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes)
           scp -i key -P "$PORT" -o UserKnownHostsFile=known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes \
-              asset-api.jar "$LOGIN@$HOST:/opt/asset-api/asset-api.jar.new"
-          ssh "${ssh_opts[@]}" "$LOGIN@$HOST" 'bash -s' <<'REMOTE'
+              asset-api.jar "$LOGIN@$HOST:/opt/$SERVICE/asset-api.jar.new"
+          ssh "${ssh_opts[@]}" "$LOGIN@$HOST" bash -s -- "$SERVICE" "$APP_PORT" <<'REMOTE'
           set -euo pipefail
-          cd /opt/asset-api
+          service="$1"; port="$2"
+          cd "/opt/$service"
           healthy() {
             for i in $(seq 1 60); do
-              curl -fsS -o /dev/null http://127.0.0.1:8080/api/v1/actuator/health && return 0
+              curl -fsS -o /dev/null "http://127.0.0.1:$port/api/v1/actuator/health" && return 0
               sleep 2
             done
             return 1
           }
           if [ -f asset-api.jar ]; then cp -f asset-api.jar asset-api.jar.prev; fi
           mv asset-api.jar.new asset-api.jar
-          sudo systemctl restart asset-api
-          if healthy; then echo "asset-api is up"; exit 0; fi
-          echo "asset-api did not become healthy: rolling back" >&2
+          sudo systemctl restart "$service"
+          if healthy; then echo "$service is up"; exit 0; fi
+          echo "$service did not become healthy: rolling back" >&2
           if [ -f asset-api.jar.prev ]; then
             cp -f asset-api.jar.prev asset-api.jar
-            sudo systemctl restart asset-api
+            sudo systemctl restart "$service"
             healthy && echo "rolled back to the previous JAR" >&2
           fi
           exit 1

@@ -1,3 +1,3 @@
-# /etc/sudoers.d/asset-deploy (mode 440; setup-server.sh puts the deploy user's name in place of @DEPLOY_USER@).
-# The CI deploy user may restart the API and nothing else.
-@DEPLOY_USER@ ALL=(root) NOPASSWD: /usr/bin/systemctl restart asset-api, /usr/bin/systemctl is-active asset-api
+# /etc/sudoers.d/asset-deploy (production) or asset-deploy-staging (mode 440; setup-server.sh fills in @DEPLOY_USER@
+# and @SERVICE@). The instance's CI deploy user may restart that instance and nothing else.
+@DEPLOY_USER@ ALL=(root) NOPASSWD: /usr/bin/systemctl restart @SERVICE@, /usr/bin/systemctl is-active @SERVICE@

@@ -1,7 +1,22 @@
 # Running the asset API on a server
 
-One Ubuntu 24.04 LTS server per environment (staging, production): the API as a JAR under systemd, Nginx in front
-of it, TLS from Let's Encrypt, and PostgreSQL 16 that is never reachable from the internet. No Docker.
+Ubuntu 24.04 LTS: the API as a JAR under systemd, Nginx in front of it, TLS from Let's Encrypt, and PostgreSQL 16
+that is never reachable from the internet. No Docker. Staging and production are separate instances, which may
+share one server or have one each:
+
+| | production | staging |
+|---|---|---|
+| Name | `api.<domain>` | `api.staging.<domain>` |
+| Service | `asset-api` on 127.0.0.1:8080 | `asset-api-staging` on 127.0.0.1:8081 |
+| JAR | `/opt/asset-api/` | `/opt/asset-api-staging/` |
+| Settings | `/etc/asset-api/env` | `/etc/asset-api-staging/env` |
+| Logs | `journalctl -u asset-api`, `/var/log/asset-api/` | `journalctl -u asset-api-staging`, `/var/log/asset-api-staging/` |
+| Local database | cluster `main`, port 5432 | cluster `staging`, port 5433 (its own roles and passwords) |
+| CI account | `deploy` | `deploy-staging` |
+| Nightly backup | yes | no |
+
+On a shared server staging takes memory and CPU from production (each JVM up to 1 GB of heap): give the server at
+least 4 GB.
 
 ```
 browser ──> Cloudflare Workers: <domain> (the owner app, its landing page at /) and console.<domain> (the platform
@@ -9,16 +24,18 @@ browser ──> Cloudflare Workers: <domain> (the owner app, its landing page at
 
 internet ──443──> Nginx ─── api.<domain>  /api/v1/* proxied to the API
                                  │
-                          127.0.0.1:8080  asset-api.service (user assetapi)
+                  └─ api.staging.<domain>  the same, for staging
                                  │
-                          PostgreSQL 16   local in staging, the provider's managed service in production
+                          127.0.0.1:8080  asset-api.service, 127.0.0.1:8081 asset-api-staging.service (user assetapi)
+                                 │
+                          PostgreSQL 16   local (a cluster per instance) or the provider's managed service
 ```
 
 | File | Installed as |
 |---|---|
 | `setup-server.sh` | run once (safe to re-run) |
-| `asset-api.service` | `/etc/systemd/system/asset-api.service` |
-| `env.example` | `/etc/asset-api/env` (fill in; root, mode 600) |
+| `asset-api.service` | `/etc/systemd/system/asset-api.service` or `asset-api-staging.service` (names filled in) |
+| `env.example` | `/etc/asset-api/env` or `/etc/asset-api-staging/env` (fill in; root, mode 600) |
 | `nginx/conf.d/asset-common.conf` | `/etc/nginx/conf.d/` |
 | `nginx/snippets/*.conf` | `/etc/nginx/snippets/` |
 | `nginx/sites/*.conf.template` | `/etc/nginx/sites-available/` (names filled in), linked in `sites-enabled/` |
@@ -26,7 +43,8 @@ internet ──443──> Nginx ─── api.<domain>  /api/v1/* proxied to the
 | `backup/asset-db-backup.{service,timer}` | `/etc/systemd/system/` |
 | `backup/asset-db-backup.sh`, `asset-db-restore-test.sh` | `/usr/local/lib/asset-backup/` (root's) |
 | `backup/backup.env.example` | `/etc/asset-api/backup.env` (fill in; root, mode 600) |
-| `sudoers/asset-deploy` | `/etc/sudoers.d/asset-deploy` |
+| `sudoers/asset-deploy` | `/etc/sudoers.d/asset-deploy` or `asset-deploy-staging` |
+| `nginx/sites/asset-default.conf` | `/etc/nginx/sites-available/` (closes names no site serves) |
 
 ## Setting up a server
 
@@ -40,15 +58,19 @@ internet ──443──> Nginx ─── api.<domain>  /api/v1/* proxied to the
    - Run `setup-server.sh` without `APP_DOMAIN`, `WWW_DOMAIN` and `STORAGE_ORIGINS`: it then sets up the API's site
      and certificate only. Give them only to serve the web app from this server too (self-hosting); a later run
      without them switches that site off.
-2. A deploy account for CI, signing in with a key only:
-   `adduser --disabled-password deploy`, then CI's public key in `/home/deploy/.ssh/authorized_keys`.
+2. A deploy account for CI per instance, signing in with a key only: `adduser --disabled-password deploy` (and
+   `deploy-staging`), then that environment's public key in its `~/.ssh/authorized_keys`. Separate accounts keep the
+   staging key away from production's JAR.
    Turn off password sign-in for SSH (`PasswordAuthentication no` in `/etc/ssh/sshd_config.d/`). SSH on a port other
    than 22: allow it in ufw before running the script, which allows only OpenSSH's port 22.
-3. Copy this folder to the server and run `setup-server.sh` as root. The comment at the top of the script lists
-   its settings. Running it accepts the Let's Encrypt Subscriber Agreement for the names it gets certificates for.
+3. Copy this folder to the server and run `setup-server.sh` as root, once per instance (`INSTANCE=staging` and
+   `INSTANCE=production`, in either order on a new server; on a server set up by an older version of the script,
+   production first). The comment at the top of the script lists its settings. Running it accepts the Let's
+   Encrypt Subscriber Agreement for the names it gets certificates for.
 
 The script installs Temurin JDK 25 (Adoptium's apt repository), Nginx, certbot, ufw, the PostgreSQL 16 client,
-rclone and age. With `INSTALL_POSTGRES=yes` (staging) it also installs PostgreSQL 16, which listens on localhost only.
+rclone and age. With `INSTALL_POSTGRES=yes` it also installs PostgreSQL 16 and gives the instance its own cluster,
+which listens on localhost only.
 
 Then it does the following:
 - **ufw:** allows only ports 22, 80 and 443.
@@ -59,13 +81,16 @@ Then it does the following:
 
 ## After the script
 
-1. **Database (staging, local PostgreSQL):** create the roles and the database once:
-   `sudo -u postgres psql -v owner_pw="'...'" -v app_pw="'...'" -v platform_pw="'...'" -v readonly_pw="'...'" -f scripts/db/create-roles.sql`.
+1. **Database (local PostgreSQL):** create the roles and the database once per instance, on its cluster's port
+   (5432 production, 5433 staging), with different passwords for each:
+   `sudo -u postgres psql -p 5433 -v owner_pw="'...'" -v app_pw="'...'" -v platform_pw="'...'" -v readonly_pw="'...'" -f scripts/db/create-roles.sql`.
    In production, create the same roles on the managed database. It must allow connections from this server only
    (the provider's firewall or private network).
-2. **`/etc/asset-api/env`:** every key in `env.example`. Set `SPRING_PROFILES_ACTIVE=staging` on the staging
-   server; the unit defaults to `prod`. Generate the JWT key there (`openssl genpkey ...`), never on a laptop.
-3. **Backups:**
+2. **`/etc/asset-api/env`** (and `/etc/asset-api-staging/env`): every key in `env.example`. The script already set
+   the instance's `SPRING_PROFILES_ACTIVE` and the database port in `DB_URL`. In staging's file also change
+   `APP_WEB_URL`, `CLIENT_URL` and `STORAGE_IMAGEKIT_FOLDER` to staging's, or its emails link to production. Generate each JWT key there
+   (`openssl genpkey ...`), never on a laptop, and never share one between the instances.
+3. **Backups (production):**
    - `age-keygen -o asset-backup.key` on an operator's machine, not the server. Put the public key
      (`age1...`) in `AGE_RECIPIENT`, and store the private key offline in two places (password manager and a
      sealed copy). Without it no backup can be read.
@@ -91,19 +116,19 @@ Then it does the following:
   reviewer of the `production` environment approves the run. A tag on another branch fails the build.
 - **By hand:** Actions > API > Run workflow, choosing the environment. For production, pick a tag as the ref.
 
-Each server has a GitHub environment (Settings > Environments) named `staging` or `production`, holding the same
-names with its own values:
+Each instance has a GitHub environment (Settings > Environments) named `staging` or `production`, holding the same
+names with its own values (the deploy picks the service and port from the environment's name):
 
 | Name | Kind | Value |
 |---|---|---|
 | `DEPLOY_HOST` | variable | the server's address |
-| `DEPLOY_USER` | variable | the CI account (`deploy`), key only, with `deploy/sudoers/asset-deploy` |
+| `DEPLOY_USER` | variable | the instance's CI account (`deploy`, `deploy-staging`), key only |
 | `DEPLOY_HOST_KEY` | variable | `ssh-keyscan -t ed25519 <host>`, checked against the server's own key (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server) |
 | `DEPLOY_PORT` | variable | optional, the SSH port when it is not 22 |
 | `DEPLOY_SSH_KEY` | secret | the private key made for this environment; its public half is in the CI account's `authorized_keys` |
 
 Give `production` required reviewers and limit its deployment refs to tags `v*`. Use a separate key for each
-environment. Staging and production are separate servers: each runs one `asset-api` on 127.0.0.1:8080.
+environment. On a shared server both environments have the same `DEPLOY_HOST` and `DEPLOY_HOST_KEY`.
 
 ## Releases and rollback
 
@@ -113,7 +138,8 @@ environment. Staging and production are separate servers: each runs one `asset-a
   puts the previous JAR back.
 - Flyway migrations run at start-up and only move forward, so a rollback JAR must work with the newer schema.
   Migrations are written to allow that: add first, remove a release later.
-- To roll back by hand: `cd /opt/asset-api && cp asset-api.jar.prev asset-api.jar && sudo systemctl restart asset-api`.
+- To roll back by hand: `cd /opt/asset-api && cp asset-api.jar.prev asset-api.jar && sudo systemctl restart asset-api`
+  (staging: `/opt/asset-api-staging`, `asset-api-staging`).
 
 **The web app (self-hosted only; on Cloudflare Workers, its repository deploys it):**
 - Each build goes into `/var/www/asset-app/releases/<id>/` (`ng build`'s output, with its `browser/` folder).
@@ -175,10 +201,10 @@ The web app's build must therefore have no inline `<script>` and no `onload=` at
   rotated daily and at 100 MB.
 
 **Nginx:**
-- `/var/log/nginx/asset-{api,app}.access.log`, rotated by Ubuntu's logrotate. Each line has the request id the API
+- `/var/log/nginx/asset-{api,api-staging,app}.access.log`, rotated by Ubuntu's logrotate. Each line has the request id the API
   logs as `requestId`.
 - No client address and no query string, since query strings carry signed links and invitation tokens.
-- The error logs (`asset-{api,app}.error.log`, at `warn`) do carry the client address and the request line when the
+- The error logs (`asset-{api,api-staging,app}.error.log`, at `warn`) do carry the client address and the request line when the
   API cannot be reached. Rate-limit rejections are logged at `info`, so they stay out. Keep these logs short-lived
   (Ubuntu's logrotate keeps 14 days).
 
@@ -191,7 +217,7 @@ alert when it is more than 26 hours old.
 - The provider's daily backups with point-in-time recovery (turn it on, 7 days or more).
 - Plus the nightly `pg_dump` below, so a copy exists outside the provider.
 
-**Staging and production:** `asset-db-backup.timer` runs at 01:30 UTC every night. Each run does the following:
+**Production:** `asset-db-backup.timer` runs at 01:30 UTC every night. Each run does the following:
 1. `pg_dump` as `asset_readonly`. That role reads every table and sequence, bypasses row-level security, and
    cannot write.
 2. Checks that the archive reads back.
