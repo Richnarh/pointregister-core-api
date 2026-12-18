@@ -7,7 +7,7 @@ share one server or have one each:
 | | production | staging |
 |---|---|---|
 | Name | `api.<domain>` | `api.staging.<domain>` |
-| Service | `asset-api` on 127.0.0.1:8080 | `asset-api-staging` on 127.0.0.1:8081 |
+| Service | `asset-api` on 127.0.0.1:8081 | `asset-api-staging` on 127.0.0.1:8082 |
 | JAR | `/opt/asset-api/` | `/opt/asset-api-staging/` |
 | Settings | `/etc/asset-api/env` | `/etc/asset-api-staging/env` |
 | Logs | `journalctl -u asset-api`, `/var/log/asset-api/` | `journalctl -u asset-api-staging`, `/var/log/asset-api-staging/` |
@@ -26,7 +26,7 @@ internet ──443──> Nginx ─── api.<domain>  /api/v1/* proxied to the
                                  │
                   └─ api.staging.<domain>  the same, for staging
                                  │
-                          127.0.0.1:8080  asset-api.service, 127.0.0.1:8081 asset-api-staging.service (user assetapi)
+                          127.0.0.1:8081  asset-api.service, 127.0.0.1:8082 asset-api-staging.service (user assetapi)
                                  │
                           PostgreSQL 16   DB_HOST:5432 (databases asset and asset_staging), over TLS when remote
 ```

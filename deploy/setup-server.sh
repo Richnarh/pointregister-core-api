@@ -4,9 +4,9 @@
 # nightly backup.
 #
 # Each run sets up one instance; staging and production may share a server (run it once for each):
-#   production  asset-api.service on 127.0.0.1:8080, /opt/asset-api, /etc/asset-api/env, database "asset", the
+#   production  asset-api.service on 127.0.0.1:8081, /opt/asset-api, /etc/asset-api/env, database "asset", the
 #               nightly backup
-#   staging     asset-api-staging.service on 127.0.0.1:8081, /opt/asset-api-staging, /etc/asset-api-staging/env,
+#   staging     asset-api-staging.service on 127.0.0.1:8082, /opt/asset-api-staging, /etc/asset-api-staging/env,
 #               database "asset_staging", no backup
 # Both databases are on one PostgreSQL server (DB_HOST, port 5432). The roles are the server's, so the two
 # instances share them and their passwords: only the database name keeps them apart.
@@ -54,8 +54,8 @@ STORAGE_ORIGINS="${STORAGE_ORIGINS:-}"
 INSTALL_POSTGRES="${INSTALL_POSTGRES:-no}"
 INSTANCE="${INSTANCE:-production}"
 case "${INSTANCE}" in
-    production) SERVICE=asset-api;         PROFILE=prod;    PORT=8080; UPSTREAM=asset_api;         SUFFIX="";         DB_NAME=asset ;;
-    staging)    SERVICE=asset-api-staging; PROFILE=staging; PORT=8081; UPSTREAM=asset_api_staging; SUFFIX="-staging"; DB_NAME=asset_staging ;;
+    production) SERVICE=asset-api;         PROFILE=prod;    PORT=8081; UPSTREAM=asset_api;         SUFFIX="";         DB_NAME=asset ;;
+    staging)    SERVICE=asset-api-staging; PROFILE=staging; PORT=8082; UPSTREAM=asset_api_staging; SUFFIX="-staging"; DB_NAME=asset_staging ;;
     *) echo "INSTANCE is production or staging, not ${INSTANCE}" >&2; exit 1 ;;
 esac
 DB_HOST="${DB_HOST:-127.0.0.1}"

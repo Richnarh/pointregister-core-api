@@ -3,8 +3,8 @@
 # release is rolled back. Called by api.yml only.
 #
 # Each environment is its own instance (deploy/setup-server.sh), so both may share a server:
-#   production  asset-api.service, /opt/asset-api, 127.0.0.1:8080
-#   staging     asset-api-staging.service, /opt/asset-api-staging, 127.0.0.1:8081
+#   production  asset-api.service, /opt/asset-api, 127.0.0.1:8081
+#   staging     asset-api-staging.service, /opt/asset-api-staging, 127.0.0.1:8082
 #
 # Everything it needs lives in the GitHub environment named by `environment` (Settings > Environments), so staging
 # and production have the same names with their own values:
@@ -46,7 +46,7 @@ jobs:
           HOST_KEY: ${{ vars.DEPLOY_HOST_KEY }}
           PORT: ${{ vars.DEPLOY_PORT || '22' }}
           SERVICE: ${{ inputs.environment == 'production' && 'asset-api' || 'asset-api-staging' }}
-          APP_PORT: ${{ inputs.environment == 'production' && '8080' || '8081' }}
+          APP_PORT: ${{ inputs.environment == 'production' && '8081' || '8082' }}
         run: |
           set -euo pipefail
           for v in SSH_KEY HOST LOGIN HOST_KEY; do

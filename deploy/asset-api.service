@@ -1,5 +1,5 @@
 # /etc/systemd/system/@SERVICE@.service (setup-server.sh fills in @SERVICE@, @PROFILE@ and @PORT@): asset-api for
-# production on 8080, asset-api-staging for staging on 8081. Both may run on one server.
+# production on 8081, asset-api-staging for staging on 8082. Both may run on one server.
 [Unit]
 Description=Asset API (@SERVICE@)
 Wants=network-online.target

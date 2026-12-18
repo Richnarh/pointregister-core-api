@@ -1,5 +1,5 @@
 # /etc/nginx/sites-available/@SERVICE@.conf (setup-server.sh fills in @API_DOMAIN@, @SERVICE@ and @UPSTREAM@).
-# api.<domain> (production, 127.0.0.1:8080) or api.staging.<domain> (staging, 127.0.0.1:8081): the API.
+# api.<domain> (production, 127.0.0.1:8081) or api.staging.<domain> (staging, 127.0.0.1:8082): the API.
 
 server {
     # "listen ... http2": Ubuntu 24.04 has Nginx 1.24 (the "http2 on;" directive came in 1.25.1)
