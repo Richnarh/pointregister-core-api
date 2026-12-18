@@ -1,5 +1,5 @@
-# /etc/nginx/sites-available/asset-http.conf (setup-server.sh fills in @APP_DOMAIN@, @API_DOMAIN@ and @WWW_DOMAIN@,
-# which is empty when there is no www name).
+# /etc/nginx/sites-available/asset-http.conf (setup-server.sh fills in @APP_DOMAIN@, @API_DOMAIN@ and @WWW_DOMAIN@;
+# the app's and the www name are empty when this server does not serve the web app).
 # Port 80: Let's Encrypt's challenges, and a redirect to HTTPS for everything else.
 
 server {

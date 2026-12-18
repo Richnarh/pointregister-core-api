@@ -2,23 +2,31 @@
 # One-time (and safe to re-run) set-up of an asset server: Ubuntu 24.04 LTS, Temurin JDK 25, Nginx, certbot (Let's
 # Encrypt), ufw (ports 22, 80 and 443 only), journald limits, the API's systemd unit and the nightly backup.
 #
-# Run as root from a copy of this deploy/ folder on the server, with the DNS records of both names already pointing
-# at it:
+# Run as root from a copy of this deploy/ folder on the server, with the DNS records of its names already pointing
+# at it. With the web apps on Cloudflare Workers (the usual set-up), only the API's name points here: leave
+# APP_DOMAIN, WWW_DOMAIN and STORAGE_ORIGINS out.
+#
+#   sudo API_DOMAIN=api.staging.pointregister.com CERT_EMAIL=ops@pointregister.com DEPLOY_USER=deploy \
+#        INSTALL_POSTGRES=yes ./setup-server.sh
+#
+# Serving the web app from this server as well (self-hosting):
 #
 #   sudo APP_DOMAIN=staging.pointregister.com API_DOMAIN=api.staging.pointregister.com \
 #        CERT_EMAIL=ops@pointregister.com DEPLOY_USER=deploy \
 #        STORAGE_ORIGINS="https://ik.imagekit.io https://upload.imagekit.io" \
 #        INSTALL_POSTGRES=yes ./setup-server.sh
 #
-#   APP_DOMAIN, API_DOMAIN  the web app's (with its landing page) and the API's names: pointregister.com and
-#                           api.pointregister.com in production
-#   WWW_DOMAIN              optional: a name redirected to APP_DOMAIN (production: www.pointregister.com), on
-#                           APP_DOMAIN's certificate
+#   API_DOMAIN              the API's name: api.pointregister.com in production
+#   APP_DOMAIN              optional: the web app's name (with its landing page), when this server serves it. Left
+#                           out, no web app site, certificate or release folder is set up, and one set up before is
+#                           switched off (its files and certificate stay)
+#   WWW_DOMAIN              optional, with APP_DOMAIN only: a name redirected to APP_DOMAIN, on APP_DOMAIN's
+#                           certificate
 #   CERT_EMAIL              Let's Encrypt's expiry notices go here. Running this script accepts the Let's Encrypt
 #                           Subscriber Agreement (https://letsencrypt.org/repository/) for these names.
 #   DEPLOY_USER             the existing account CI signs in as (its SSH key already in ~/.ssh/authorized_keys)
-#   STORAGE_ORIGINS         the ImageKit, R2 or S3 origins the browser uploads to and loads images from (space-separated;
-#                           required: staging and production refuse STORAGE_PROVIDER=local)
+#   STORAGE_ORIGINS         with APP_DOMAIN only (the web app's CSP): the ImageKit, R2 or S3 origins the browser
+#                           uploads to and loads images from (space-separated)
 #   INSTALL_POSTGRES        yes: a local PostgreSQL 16 listening on localhost only (staging). Production uses the
 #                           provider's managed PostgreSQL 16 with point-in-time recovery: leave it out.
 #
@@ -27,17 +35,23 @@
 set -Eeuo pipefail
 trap 'echo "setup-server.sh failed at line ${LINENO}" >&2' ERR
 
-: "${APP_DOMAIN:?set APP_DOMAIN}" "${API_DOMAIN:?set API_DOMAIN}" "${CERT_EMAIL:?set CERT_EMAIL}" "${DEPLOY_USER:?set DEPLOY_USER}"
-STORAGE_ORIGINS="${STORAGE_ORIGINS:?set STORAGE_ORIGINS (the ImageKit, R2 or S3 origins the CSP lets the browser reach)}"
-INSTALL_POSTGRES="${INSTALL_POSTGRES:-no}"
+: "${API_DOMAIN:?set API_DOMAIN}" "${CERT_EMAIL:?set CERT_EMAIL}" "${DEPLOY_USER:?set DEPLOY_USER}"
+APP_DOMAIN="${APP_DOMAIN:-}"
 WWW_DOMAIN="${WWW_DOMAIN:-}"
+STORAGE_ORIGINS="${STORAGE_ORIGINS:-}"
+INSTALL_POSTGRES="${INSTALL_POSTGRES:-no}"
+if [[ -n "${APP_DOMAIN}" ]]; then
+    [[ -n "${STORAGE_ORIGINS}" ]] || { echo "set STORAGE_ORIGINS (the ImageKit, R2 or S3 origins the web app's CSP lets the browser reach)" >&2; exit 1; }
+else
+    [[ -z "${WWW_DOMAIN}" ]] || { echo "WWW_DOMAIN redirects to APP_DOMAIN: set APP_DOMAIN too, or leave both out" >&2; exit 1; }
+fi
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 [[ "$(id -u)" -eq 0 ]] || { echo "run as root (sudo)" >&2; exit 1; }
 . /etc/os-release
 [[ "${ID}" == "ubuntu" && "${VERSION_ID}" == "24.04" ]] || { echo "expects Ubuntu 24.04, found ${PRETTY_NAME}" >&2; exit 1; }
 id "${DEPLOY_USER}" >/dev/null 2>&1 || { echo "user ${DEPLOY_USER} does not exist: create it and add CI's SSH key first" >&2; exit 1; }
-for name in "${APP_DOMAIN}" "${API_DOMAIN}" ${WWW_DOMAIN}; do
+for name in ${APP_DOMAIN} "${API_DOMAIN}" ${WWW_DOMAIN}; do
     [[ "${name}" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "not a host name: ${name}" >&2; exit 1; }
 done
 for origin in ${STORAGE_ORIGINS}; do
@@ -100,8 +114,10 @@ install -d -m 0755 -o root -g root /usr/local/lib/asset-backup
 # secrets: each file mode 600; the folder can be passed through but not listed
 install -d -m 0711 -o root -g root /etc/asset-api
 install -d -m 0700 -o assetbackup -g assetbackup /var/backups/asset
-# the web app's releases (the deploy user switches the `current` link)
-install -d -m 0755 -o "${DEPLOY_USER}" -g "${DEPLOY_USER}" /var/www/asset-app /var/www/asset-app/releases
+# the web app's releases, when this server serves it (the deploy user switches the `current` link)
+if [[ -n "${APP_DOMAIN}" ]]; then
+    install -d -m 0755 -o "${DEPLOY_USER}" -g "${DEPLOY_USER}" /var/www/asset-app /var/www/asset-app/releases
+fi
 install -d -m 0755 -o root -g root /var/www/letsencrypt
 
 if [[ ! -f /etc/asset-api/env ]]; then
@@ -137,7 +153,7 @@ nginx -t
 systemctl reload nginx || systemctl start nginx
 
 step "TLS certificates (Let's Encrypt, webroot)"
-for name in "${APP_DOMAIN}" "${API_DOMAIN}"; do
+for name in ${APP_DOMAIN} "${API_DOMAIN}"; do
     extra=()
     # the www name shares the app's certificate (--expand adds it to one issued before)
     [[ "${name}" == "${APP_DOMAIN}" && -n "${WWW_DOMAIN}" ]] && extra=(-d "${WWW_DOMAIN}" --expand)
@@ -152,7 +168,14 @@ systemctl enable --now certbot.timer
 certbot renew --dry-run
 
 step "Nginx, HTTPS sites"
-for site in asset-api asset-app; do
+sites=(asset-api)
+if [[ -n "${APP_DOMAIN}" ]]; then
+    sites+=(asset-app)
+else
+    # the web app is served elsewhere (Cloudflare Workers): a site enabled by an earlier run is switched off
+    rm -f /etc/nginx/sites-enabled/asset-app.conf
+fi
+for site in "${sites[@]}"; do
     render "${HERE}/nginx/sites/${site}.conf.template" > "/etc/nginx/sites-available/${site}.conf"
     ln -sfn "/etc/nginx/sites-available/${site}.conf" "/etc/nginx/sites-enabled/${site}.conf"
 done

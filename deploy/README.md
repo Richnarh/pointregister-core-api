@@ -37,15 +37,15 @@ internet ──443──> Nginx ─── api.<domain>  /api/v1/* proxied to the
      A missing origin shows in the browser as a CORS error.
    - The owner app's refresh cookie keeps working cross-origin because `<domain>` and `api.<domain>` are the same
      site. Keep the apps on subdomains of the API's domain: on another domain, `SameSite=Strict` would stop the cookie.
-   - `setup-server.sh` still asks for `APP_DOMAIN` and serves the web app from this server (`asset-app`,
-     `asset-www`). That set-up is only for self-hosting the web app; with the apps on Cloudflare, `<domain>` does not
-     point here.
+   - Run `setup-server.sh` without `APP_DOMAIN`, `WWW_DOMAIN` and `STORAGE_ORIGINS`: it then sets up the API's site
+     and certificate only. Give them only to serve the web app from this server too (self-hosting); a later run
+     without them switches that site off.
 2. A deploy account for CI, signing in with a key only:
    `adduser --disabled-password deploy`, then CI's public key in `/home/deploy/.ssh/authorized_keys`.
    Turn off password sign-in for SSH (`PasswordAuthentication no` in `/etc/ssh/sshd_config.d/`). SSH on a port other
    than 22: allow it in ufw before running the script, which allows only OpenSSH's port 22.
 3. Copy this folder to the server and run `setup-server.sh` as root. The comment at the top of the script lists
-   its settings. Running it accepts the Let's Encrypt Subscriber Agreement for the two names.
+   its settings. Running it accepts the Let's Encrypt Subscriber Agreement for the names it gets certificates for.
 
 The script installs Temurin JDK 25 (Adoptium's apt repository), Nginx, certbot, ufw, the PostgreSQL 16 client,
 rclone and age. With `INSTALL_POSTGRES=yes` (staging) it also installs PostgreSQL 16, which listens on localhost only.
