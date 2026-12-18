@@ -74,16 +74,36 @@ Then it does the following:
      database, with `no_check_bucket = true`. Its key may put and read objects in that bucket but not delete
      them, and the bucket's lifecycle rule keeps 35 days.
    - Run one now with `sudo systemctl start asset-db-backup`, then `journalctl -u asset-db-backup`.
-4. **First release:** push to `main` with the repository variables `STAGING_HOST`, `STAGING_USER` and
-   `STAGING_HOST_KEY` (the output of `ssh-keyscan -t ed25519 <host>`, checked against the server's own key) and the
-   secret `STAGING_SSH_KEY` set, or copy the JAR to `/opt/asset-api/asset-api.jar` and
-   `sudo systemctl start asset-api`.
+4. **First release:** set up the server's GitHub environment (below), then push to `main` (staging) or push a
+   version tag (production). Or copy the JAR to `/opt/asset-api/asset-api.jar` and `sudo systemctl start asset-api`.
 5. **Check it from outside:**
    - `curl -I https://api.<domain>/api/v1/actuator/health` shows `Strict-Transport-Security`,
      `Content-Security-Policy`, `X-Frame-Options: DENY` and `Referrer-Policy`.
    - `curl -I http://api.<domain>/` redirects to HTTPS.
    - `nmap -Pn <server>` shows only 22, 80 and 443 open.
    - An SSL Labs test of both names grades A or better.
+
+## Deploying with GitHub Actions
+
+`.github/workflows/api.yml` builds and tests every push and pull request, then `deploy.yml` deploys the JAR:
+- **Staging:** every push to `main`.
+- **Production:** a version tag on a commit of `main` (`git tag v1.4.0 && git push origin v1.4.0`), after a
+  reviewer of the `production` environment approves the run. A tag on another branch fails the build.
+- **By hand:** Actions > API > Run workflow, choosing the environment. For production, pick a tag as the ref.
+
+Each server has a GitHub environment (Settings > Environments) named `staging` or `production`, holding the same
+names with its own values:
+
+| Name | Kind | Value |
+|---|---|---|
+| `DEPLOY_HOST` | variable | the server's address |
+| `DEPLOY_USER` | variable | the CI account (`deploy`), key only, with `deploy/sudoers/asset-deploy` |
+| `DEPLOY_HOST_KEY` | variable | `ssh-keyscan -t ed25519 <host>`, checked against the server's own key (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server) |
+| `DEPLOY_PORT` | variable | optional, the SSH port when it is not 22 |
+| `DEPLOY_SSH_KEY` | secret | the private key made for this environment; its public half is in the CI account's `authorized_keys` |
+
+Give `production` required reviewers and limit its deployment refs to tags `v*`. Use a separate key for each
+environment. Staging and production are separate servers: each runs one `asset-api` on 127.0.0.1:8080.
 
 ## Releases and rollback
 
