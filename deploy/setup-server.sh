@@ -4,19 +4,21 @@
 # nightly backup.
 #
 # Each run sets up one instance; staging and production may share a server (run it once for each):
-#   production  asset-api.service on 127.0.0.1:8080, /opt/asset-api, /etc/asset-api/env, PostgreSQL cluster "main"
-#               (port 5432), the nightly backup
+#   production  asset-api.service on 127.0.0.1:8080, /opt/asset-api, /etc/asset-api/env, database "asset", the
+#               nightly backup
 #   staging     asset-api-staging.service on 127.0.0.1:8081, /opt/asset-api-staging, /etc/asset-api-staging/env,
-#               PostgreSQL cluster "staging" (port 5433: its own roles and passwords), no backup
+#               database "asset_staging", no backup
+# Both databases are on one PostgreSQL server (DB_HOST, port 5432). The roles are the server's, so the two
+# instances share them and their passwords: only the database name keeps them apart.
 #
 # Run as root from a copy of this deploy/ folder on the server, with the DNS records of the instance's names already
 # pointing at it. With the web apps on Cloudflare Workers (the usual set-up), only the API's name points here:
 # leave APP_DOMAIN, WWW_DOMAIN and STORAGE_ORIGINS out.
 #
-#   sudo INSTANCE=staging API_DOMAIN=api.staging.pointregister.com CERT_EMAIL=ops@pointregister.com \
-#        DEPLOY_USER=deploy-staging INSTALL_POSTGRES=yes ./setup-server.sh
 #   sudo INSTANCE=production API_DOMAIN=api.pointregister.com CERT_EMAIL=ops@pointregister.com \
-#        DEPLOY_USER=deploy INSTALL_POSTGRES=yes ./setup-server.sh
+#        DEPLOY_USER=deploy DB_HOST=95.111.245.241 ./setup-server.sh
+#   sudo INSTANCE=staging API_DOMAIN=api.staging.pointregister.com CERT_EMAIL=ops@pointregister.com \
+#        DEPLOY_USER=deploy-staging DB_HOST=95.111.245.241 ./setup-server.sh
 #
 # Serving the web app from this server as well (self-hosting; production only): add
 #   APP_DOMAIN=pointregister.com STORAGE_ORIGINS="https://ik.imagekit.io https://upload.imagekit.io"
@@ -36,8 +38,9 @@
 #                           staging key then cannot replace production's JAR
 #   STORAGE_ORIGINS         with APP_DOMAIN only (the web app's CSP): the ImageKit, R2 or S3 origins the browser
 #                           uploads to and loads images from (space-separated)
-#   INSTALL_POSTGRES        yes: a local PostgreSQL 16 listening on localhost only, the instance's own cluster. Leave
-#                           it out for production on the provider's managed PostgreSQL 16 (point-in-time recovery).
+#   DB_HOST                 the PostgreSQL server (127.0.0.1 when left out). Another host is reached over TLS
+#                           (sslmode=require); its firewall must accept port 5432 from this server only
+#   INSTALL_POSTGRES        yes: a local PostgreSQL 16 listening on localhost only (with DB_HOST left out)
 #
 # It does not write secrets: fill in /etc/<service>/env and (production) backup.env, backup.pgpass and rclone.conf
 # afterwards (deploy/README.md, "After the script").
@@ -51,9 +54,16 @@ STORAGE_ORIGINS="${STORAGE_ORIGINS:-}"
 INSTALL_POSTGRES="${INSTALL_POSTGRES:-no}"
 INSTANCE="${INSTANCE:-production}"
 case "${INSTANCE}" in
-    production) SERVICE=asset-api;         PROFILE=prod;    PORT=8080; UPSTREAM=asset_api;         SUFFIX="";         PG_CLUSTER=main;    PG_PORT=5432 ;;
-    staging)    SERVICE=asset-api-staging; PROFILE=staging; PORT=8081; UPSTREAM=asset_api_staging; SUFFIX="-staging"; PG_CLUSTER=staging; PG_PORT=5433 ;;
+    production) SERVICE=asset-api;         PROFILE=prod;    PORT=8080; UPSTREAM=asset_api;         SUFFIX="";         DB_NAME=asset ;;
+    staging)    SERVICE=asset-api-staging; PROFILE=staging; PORT=8081; UPSTREAM=asset_api_staging; SUFFIX="-staging"; DB_NAME=asset_staging ;;
     *) echo "INSTANCE is production or staging, not ${INSTANCE}" >&2; exit 1 ;;
+esac
+DB_HOST="${DB_HOST:-127.0.0.1}"
+[[ "${DB_HOST}" =~ ^[A-Za-z0-9.:-]+$ ]] || { echo "not a host: ${DB_HOST}" >&2; exit 1; }
+case "${DB_HOST}" in
+    127.0.0.1|localhost|::1) DB_SSL="" ; PG_SSLMODE=prefer ;;
+    *) DB_SSL="?sslmode=require"; PG_SSLMODE=require
+       [[ "${INSTALL_POSTGRES}" != "yes" ]] || { echo "INSTALL_POSTGRES=yes is for a local database: leave DB_HOST out" >&2; exit 1; } ;;
 esac
 [[ -z "${APP_DOMAIN}" || "${INSTANCE}" == "production" ]] || { echo "APP_DOMAIN: the web app is served with production only" >&2; exit 1; }
 if [[ -n "${APP_DOMAIN}" ]]; then
@@ -120,15 +130,7 @@ if [[ "${INSTALL_POSTGRES}" == "yes" ]]; then
     # Ubuntu's default is listen_addresses = 'localhost'; make sure nobody changed it
     grep -Eq "^\s*listen_addresses\s*=\s*'(\*|0\.0\.0\.0)'" /etc/postgresql/16/main/postgresql.conf \
         && { echo "PostgreSQL listens on every address: set listen_addresses = 'localhost'" >&2; exit 1; }
-    # staging gets a cluster of its own: the asset roles are cluster-wide, so sharing one would give staging
-    # production's passwords
-    if ! pg_lsclusters --no-header | awk '{print $1"/"$2}' | grep -qx "16/${PG_CLUSTER}"; then
-        pg_createcluster 16 "${PG_CLUSTER}" --port "${PG_PORT}" --start
-    fi
-    systemctl enable --now "postgresql@16-${PG_CLUSTER}"
-    grep -Eq "^\s*listen_addresses\s*=\s*'(\*|0\.0\.0\.0)'" "/etc/postgresql/16/${PG_CLUSTER}/postgresql.conf" \
-        && { echo "PostgreSQL ${PG_CLUSTER} listens on every address: set listen_addresses = 'localhost'" >&2; exit 1; }
-    echo "Create the roles and database once: sudo -u postgres psql -p ${PG_PORT} -v owner_pw=... -f scripts/db/create-roles.sql"
+    echo "Create the roles and database once: sudo -u postgres psql -v db=${DB_NAME} -v owner_pw=... -f scripts/db/create-roles.sql"
 fi
 
 step "Firewall: 22, 80 and 443 only"
@@ -160,9 +162,9 @@ install -d -m 0755 -o root -g root /var/www/letsencrypt
 
 if [[ ! -f "/etc/${SERVICE}/env" ]]; then
     install -m 0600 -o root -g root "${HERE}/env.example" "/etc/${SERVICE}/env"
-    # the instance's profile and database cluster (the env file's values win over the unit's)
+    # the instance's profile and database (the env file's values win over the unit's)
     sed -i -e "s|^SPRING_PROFILES_ACTIVE=.*|SPRING_PROFILES_ACTIVE=${PROFILE}|" \
-           -e "s|^DB_URL=jdbc:postgresql://127.0.0.1:5432/|DB_URL=jdbc:postgresql://127.0.0.1:${PG_PORT}/|" "/etc/${SERVICE}/env"
+           -e "s|^DB_URL=.*|DB_URL=jdbc:postgresql://${DB_HOST}:5432/${DB_NAME}${DB_SSL}|" "/etc/${SERVICE}/env"
     echo "Wrote /etc/${SERVICE}/env from env.example: fill it in before the first start"
 fi
 
@@ -252,6 +254,8 @@ install -m 0644 "${HERE}/backup/asset-db-backup.service" /etc/systemd/system/ass
 install -m 0644 "${HERE}/backup/asset-db-backup.timer" /etc/systemd/system/asset-db-backup.timer
 if [[ ! -f /etc/asset-api/backup.env ]]; then
     install -m 0600 -o root -g root "${HERE}/backup/backup.env.example" /etc/asset-api/backup.env
+    sed -i -e "s|^ENVIRONMENT=.*|ENVIRONMENT=prod|" -e "s|^PGHOST=.*|PGHOST=${DB_HOST}|" \
+           -e "s|^PGDATABASE=.*|PGDATABASE=${DB_NAME}|" -e "s|^PGSSLMODE=.*|PGSSLMODE=${PG_SSLMODE}|" /etc/asset-api/backup.env
     echo "Wrote /etc/asset-api/backup.env from the example: fill it in"
 fi
 for f in backup.pgpass rclone.conf; do

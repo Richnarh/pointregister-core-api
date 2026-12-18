@@ -11,7 +11,7 @@ share one server or have one each:
 | JAR | `/opt/asset-api/` | `/opt/asset-api-staging/` |
 | Settings | `/etc/asset-api/env` | `/etc/asset-api-staging/env` |
 | Logs | `journalctl -u asset-api`, `/var/log/asset-api/` | `journalctl -u asset-api-staging`, `/var/log/asset-api-staging/` |
-| Local database | cluster `main`, port 5432 | cluster `staging`, port 5433 (its own roles and passwords) |
+| Database | `asset` | `asset_staging` (same PostgreSQL server and port, `DB_HOST`) |
 | CI account | `deploy` | `deploy-staging` |
 | Nightly backup | yes | no |
 
@@ -28,7 +28,7 @@ internet ──443──> Nginx ─── api.<domain>  /api/v1/* proxied to the
                                  │
                           127.0.0.1:8080  asset-api.service, 127.0.0.1:8081 asset-api-staging.service (user assetapi)
                                  │
-                          PostgreSQL 16   local (a cluster per instance) or the provider's managed service
+                          PostgreSQL 16   DB_HOST:5432 (databases asset and asset_staging), over TLS when remote
 ```
 
 | File | Installed as |
@@ -69,8 +69,13 @@ internet ──443──> Nginx ─── api.<domain>  /api/v1/* proxied to the
    Encrypt Subscriber Agreement for the names it gets certificates for.
 
 The script installs Temurin JDK 25 (Adoptium's apt repository), Nginx, certbot, ufw, the PostgreSQL 16 client,
-rclone and age. With `INSTALL_POSTGRES=yes` it also installs PostgreSQL 16 and gives the instance its own cluster,
-which listens on localhost only.
+rclone and age. With `INSTALL_POSTGRES=yes` (no `DB_HOST`) it also installs PostgreSQL 16 here, listening on
+localhost only.
+
+**Both databases on one PostgreSQL server:** the migrations name the roles (`asset_owner`, `asset_app`,
+`asset_platform`, `asset_readonly`), and roles belong to the server, so staging and production share them and their
+passwords. Anyone holding staging's settings can therefore reach production's database. For separate passwords, put
+staging on another PostgreSQL server or a second cluster on another port.
 
 Then it does the following:
 - **ufw:** allows only ports 22, 80 and 443.
@@ -81,20 +86,21 @@ Then it does the following:
 
 ## After the script
 
-1. **Database (local PostgreSQL):** create the roles and the database once per instance, on its cluster's port
-   (5432 production, 5433 staging), with different passwords for each:
-   `sudo -u postgres psql -p 5433 -v owner_pw="'...'" -v app_pw="'...'" -v platform_pw="'...'" -v readonly_pw="'...'" -f scripts/db/create-roles.sql`.
-   In production, create the same roles on the managed database. It must allow connections from this server only
-   (the provider's firewall or private network).
+1. **Database:** on the database server, as a superuser, once per instance. The first run creates the roles with
+   these passwords; the second only adds its database:
+   `psql -v db=asset -v owner_pw="'...'" -v app_pw="'...'" -v platform_pw="'...'" -v readonly_pw="'...'" -f scripts/db/create-roles.sql`,
+   then the same with `-v db=asset_staging`. The database server must accept port 5432 from this server only (its
+   firewall, and `pg_hba.conf` lines `hostssl asset,asset_staging asset_owner,asset_app,asset_platform,asset_readonly <this server>/32 scram-sha-256`).
 2. **`/etc/asset-api/env`** (and `/etc/asset-api-staging/env`): every key in `env.example`. The script already set
-   the instance's `SPRING_PROFILES_ACTIVE` and the database port in `DB_URL`. In staging's file also change
+   the instance's `SPRING_PROFILES_ACTIVE` and `DB_URL` (host, database, TLS). Both files use the same database
+   passwords. In staging's file also change
    `APP_WEB_URL`, `CLIENT_URL` and `STORAGE_IMAGEKIT_FOLDER` to staging's, or its emails link to production. Generate each JWT key there
    (`openssl genpkey ...`), never on a laptop, and never share one between the instances.
 3. **Backups (production):**
    - `age-keygen -o asset-backup.key` on an operator's machine, not the server. Put the public key
      (`age1...`) in `AGE_RECIPIENT`, and store the private key offline in two places (password manager and a
      sealed copy). Without it no backup can be read.
-   - `/etc/asset-api/backup.pgpass`: `host:5432:asset:asset_readonly:<password>`.
+   - `/etc/asset-api/backup.pgpass`: `<DB_HOST>:5432:asset:asset_readonly:<password>`.
    - `/etc/asset-api/rclone.conf`: a remote named as in `OFFSITE`, at another provider or region than the
      database, with `no_check_bucket = true`. Its key may put and read objects in that bucket but not delete
      them, and the bucket's lifecycle rule keeps 35 days.
