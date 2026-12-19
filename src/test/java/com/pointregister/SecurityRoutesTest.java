@@ -138,6 +138,7 @@ class SecurityRoutesTest {
             "GET /public/verify/transfer/{publicCode}", "POST /webhooks/{channel}/{provider}",
             "GET /public/tenant/{token}", "POST /public/tenant/{token}/faults",
             "POST /billing/paystack/webhook", "GET /prices", "GET /sector-features", "GET /landing-texts",
+            "POST /enquiries",
             "GET /developer/shared/{token}", "GET /developer/shared/{token}/openapi.json",
             "GET /legal/{type}", "GET /legal/{type}/versions", "GET /legal/{type}/versions/{version}",
             "GET /legal/{type}/versions/{version}/pdf");

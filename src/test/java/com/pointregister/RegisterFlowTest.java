@@ -195,7 +195,10 @@ class RegisterFlowTest extends FlowTestSupport {
                 .isEqualTo("STOCKTAKE_UNRECONCILED");
         ok(api.post("/stocktakes/" + id + "/unknown-codes", manager.token(), Map.of("code", "NOT-OURS-1",
                 "note", "A contractor's tool, not ours")));
-        JsonNode closed = ok(api.post("/stocktakes/" + id + "/close", manager.token(), Map.of("version", version("/stocktakes/" + id, manager))))
+        // the manager settled differences by ignoring them, so someone else closes the count (segregation of duties)
+        assertThat(api.post("/stocktakes/" + id + "/close", manager.token(), Map.of("version", version("/stocktakes/" + id, manager))).error())
+                .isEqualTo("SEPARATE_CLOSER_REQUIRED");
+        JsonNode closed = ok(api.post("/stocktakes/" + id + "/close", owner.token(), Map.of("version", version("/stocktakes/" + id, manager))))
                 .data();
         assertThat(closed.path("status").asString()).isEqualTo("CLOSED");
         assertThat(ok(api.get("/assets/" + spare, manager.token())).data().path("locationId").asString()).isEqualTo(headStore);

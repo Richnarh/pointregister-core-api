@@ -125,8 +125,8 @@ class PublicSectorFlowTest extends FlowTestSupport {
         survey = s.path("survey").path("id").asString();
         assertThat(s.path("survey").path("number").asString()).matches("BOS-\\d{4}-00001");
         assertThat(s.path("items").size()).isEqualTo(5);
-        finding(s, car, map("finding", "MISSING"));
-        finding(s, laptop, map("finding", "OBSOLETE", "conditionSeen", "POOR"));
+        finding(s, car, map("finding", "MISSING", "cause", "THEFT_OR_LOSS"));
+        finding(s, laptop, map("finding", "OBSOLETE", "conditionSeen", "POOR", "cause", "OBSOLESCENCE"));
         finding(s, desk, map("finding", "SERVICEABLE", "conditionSeen", "GOOD"));
         // a condition recorded by mistake goes back to not recorded
         finding(s, desk, map("clearConditionSeen", true));
@@ -135,7 +135,8 @@ class PublicSectorFlowTest extends FlowTestSupport {
         assertThat(api.patch("/public-sector/board-surveys/" + survey + "/items/" + item(s, pickup).path("id").asString(), owner.token(),
                 map("version", item(s, pickup).path("version").asLong(), "finding", "UNSERVICEABLE", "recommendation", "KEEP")).error())
                 .isEqualTo("RECOMMENDATION_INVALID");
-        finding(s, pickup, map("finding", "UNSERVICEABLE", "recommendation", "DISPOSE_AUCTION"));
+        finding(s, pickup, map("finding", "UNSERVICEABLE", "recommendation", "DISPOSE_AUCTION", "cause", "FAIR_WEAR_AND_TEAR",
+                "estimatedValue", 15000));
         long version = ok(api.get("/public-sector/board-surveys/" + survey, owner.token())).data().path("survey").path("version").asLong();
         assertThat(api.post("/public-sector/board-surveys/" + survey + "/submit", owner.token(), map("version", version)).error())
                 .isEqualTo("FINDINGS_MISSING");
