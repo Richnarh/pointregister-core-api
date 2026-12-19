@@ -35,7 +35,7 @@ jobs:
           # also set it under Settings > Secrets > Dependabot: Dependabot's pull requests see only those secrets
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
         run: ./mvnw -B -Powasp -DskipTests verify
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: dependency-check-report
