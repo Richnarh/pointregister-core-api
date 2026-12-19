@@ -36,6 +36,16 @@ spring:
     username: ${MAIL_USERNAME:}
     password: ${MAIL_PASSWORD:}
     default-encoding: UTF-8
+    # A real SMTP server: MAIL_SMTP_AUTH=true and either MAIL_STARTTLS=true (port 587) or MAIL_SSL=true (port 465,
+    # TLS from the first byte). Off by default for Mailpit locally. A server that never answers fails within 10 s.
+    properties:
+      "[mail.smtp.auth]": ${MAIL_SMTP_AUTH:false}
+      "[mail.smtp.starttls.enable]": ${MAIL_STARTTLS:false}
+      "[mail.smtp.starttls.required]": ${MAIL_STARTTLS:false}
+      "[mail.smtp.ssl.enable]": ${MAIL_SSL:false}
+      "[mail.smtp.connectiontimeout]": 10000
+      "[mail.smtp.timeout]": 10000
+      "[mail.smtp.writetimeout]": 10000
   jackson:
     default-property-inclusion: non_null
 
@@ -58,6 +68,11 @@ management:
     web:
       exposure:
         include: health,info
+  health:
+    # the health endpoint is public: it does not open an SMTP connection per call, and a mail outage does not mark
+    # the API down (or roll a deploy back). Failed sends are logged by EmailService.
+    mail:
+      enabled: false
 
 app:
   web-url: ${APP_WEB_URL:http://localhost:4200}
