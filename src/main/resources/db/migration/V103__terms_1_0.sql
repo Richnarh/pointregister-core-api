@@ -5,6 +5,12 @@
 -- - Section 4's two open blanks (the hosting and backup providers) are worded without names; a later version may name
 --   them.
 -- The checks at the end fail if a blank ("___") or the banner is left anywhere. The drafts stay on record.
+-- V97's version check allowed only a date or a numbered draft: a numbered final version (1.0, 1.1) is allowed too.
+
+ALTER TABLE legal_document
+    DROP CONSTRAINT legal_document_version_check,
+    ADD CONSTRAINT legal_document_version_check
+        CHECK (version ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' OR version ~ '^[0-9]{1,3}\.[0-9]{1,3}(-draft)?$');
 
 DO $$
 DECLARE
