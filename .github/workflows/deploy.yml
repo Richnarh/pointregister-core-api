@@ -65,11 +65,16 @@ jobs:
           set -euo pipefail
           service="$1"; port="$2"
           cd "/opt/$service"
+          # up to 5 minutes: a first start migrates the whole database over the network. Quiet while the port is
+          # closed; the last attempt's error is printed if it never comes up.
           healthy() {
-            for i in $(seq 1 60); do
-              curl -fsS -o /dev/null "http://127.0.0.1:$port/api/v1/actuator/health" && return 0
-              sleep 2
+            for i in $(seq 1 100); do
+              curl -fsS -o /dev/null "http://127.0.0.1:$port/api/v1/actuator/health" 2>/dev/null && return 0
+              sleep 3
             done
+            curl -sS "http://127.0.0.1:$port/api/v1/actuator/health" || true
+            echo
+            sudo -n systemctl is-active "$service" || true
             return 1
           }
           if [ -f asset-api.jar ]; then cp -f asset-api.jar asset-api.jar.prev; fi
