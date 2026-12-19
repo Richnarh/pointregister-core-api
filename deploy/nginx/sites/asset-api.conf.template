@@ -11,6 +11,8 @@ server {
     ssl_certificate     /etc/letsencrypt/live/@API_DOMAIN@/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/@API_DOMAIN@/privkey.pem;
     include snippets/asset-tls.conf;
+    # the client's address behind Cloudflare's proxy (CF-Connecting-IP, from Cloudflare's ranges only)
+    include snippets/asset-cloudflare.conf;
 
     include snippets/asset-headers.conf;
     add_header Content-Security-Policy $asset_api_csp always;
@@ -21,6 +23,13 @@ server {
     error_log  /var/log/nginx/@SERVICE@.error.log warn;
 
     include snippets/asset-api-locations.conf;
+
+    # certificate renewals behind Cloudflare with "Always Use HTTPS": the edge sends Let's Encrypt's port-80 check
+    # here (asset-http.conf serves it on port 80)
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/letsencrypt;
+        default_type text/plain;
+    }
 
     location / {
         return 404;

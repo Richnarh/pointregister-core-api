@@ -187,7 +187,7 @@ systemctl enable "${SERVICE}"
 
 step "Nginx, port 80 first (certificates do not exist yet)"
 install -m 0644 "${HERE}/nginx/conf.d/asset-common.conf" /etc/nginx/conf.d/asset-common.conf
-for f in asset-tls asset-headers asset-proxy asset-api-locations; do
+for f in asset-tls asset-headers asset-proxy asset-api-locations asset-cloudflare; do
     install -m 0644 "${HERE}/nginx/snippets/${f}.conf" "/etc/nginx/snippets/${f}.conf"
 done
 rm -f /etc/nginx/sites-enabled/default

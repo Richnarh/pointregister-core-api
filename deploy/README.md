@@ -159,6 +159,24 @@ environment. On a shared server both environments have the same `DEPLOY_HOST` an
 - A tab still open on the old release asks for its old chunks when it opens a lazy route, and gets 404 after the
   switch. Reload the page; to avoid it, copy the previous release's hashed files into the new one before switching.
 
+## Cloudflare's proxy in front of the API
+
+The API names may sit behind Cloudflare's proxy (the orange cloud) for its DDoS protection:
+
+- **SSL/TLS mode: Full (strict).** The server has its own Let's Encrypt certificate. Never Flexible: Nginx sends plain
+  HTTP to HTTPS, so Flexible loops.
+- **Names one level deep.** Cloudflare's free certificate covers `<domain>` and `*.<domain>`: `api.<domain>` and
+  `api-staging.<domain>` work through the proxy, `api.staging.<domain>` fails the TLS handshake at Cloudflare (it needs
+  Advanced Certificate Manager, or DNS only).
+- **The client's address.** `snippets/asset-cloudflare.conf` (included in the asset sites) takes `CF-Connecting-IP` as
+  the address when the connection comes from Cloudflare's ranges, so Nginx's flood guard and the API's limits, sessions
+  and audit log see the person. Its list of ranges is from https://www.cloudflare.com/ips/: compare it now and then;
+  after a change, copy the file to `/etc/nginx/snippets/` and reload Nginx.
+- Certificate renewal works through the proxy: Let's Encrypt's check reaches the server on port 80, or on 443 when
+  Cloudflare's "Always Use HTTPS" redirects it (the API site serves `/.well-known/acme-challenge/` too).
+- The proxy protects only if attackers cannot go around it to the server's own address. Once both names are proxied,
+  let ports 80 and 443 in from Cloudflare's ranges only (ufw), keeping SSH open.
+
 ## Headers (Nginx)
 
 Both sites send the following:

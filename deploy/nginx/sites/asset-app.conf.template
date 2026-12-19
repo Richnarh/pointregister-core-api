@@ -17,6 +17,8 @@ server {
     ssl_certificate     /etc/letsencrypt/live/@APP_DOMAIN@/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/@APP_DOMAIN@/privkey.pem;
     include snippets/asset-tls.conf;
+    # the client's address behind Cloudflare's proxy (CF-Connecting-IP, from Cloudflare's ranges only)
+    include snippets/asset-cloudflare.conf;
 
     include snippets/asset-headers.conf;
     # Scripts only from this site and the Google and Apple sign-in libraries: no inline script runs. Styles may be
