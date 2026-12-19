@@ -6,7 +6,7 @@ share one server or have one each:
 
 | | production | staging |
 |---|---|---|
-| Name | `api.<domain>` | `api.staging.<domain>` |
+| Name | `api.<domain>` | `api-staging.<domain>` |
 | Service | `asset-api` on 127.0.0.1:8081 | `asset-api-staging` on 127.0.0.1:8082 |
 | JAR | `/opt/asset-api/` | `/opt/asset-api-staging/` |
 | Settings | `/etc/asset-api/env` | `/etc/asset-api-staging/env` |
@@ -24,7 +24,7 @@ browser ──> Cloudflare Workers: <domain> (the owner app, its landing page at
 
 internet ──443──> Nginx ─── api.<domain>  /api/v1/* proxied to the API
                                  │
-                  └─ api.staging.<domain>  the same, for staging
+                  └─ api-staging.<domain>  the same, for staging
                                  │
                           127.0.0.1:8081  asset-api.service, 127.0.0.1:8082 asset-api-staging.service (user assetapi)
                                  │
@@ -49,7 +49,7 @@ internet ──443──> Nginx ─── api.<domain>  /api/v1/* proxied to the
 ## Setting up a server
 
 1. A server with Ubuntu 24.04 LTS, and a DNS record for `api.<domain>` pointing at it (production:
-   `api.pointregister.com`; staging: e.g. `api.staging.<domain>`). The owner app (`<domain>`, with its landing page at
+   `api.pointregister.com`; staging: e.g. `api-staging.<domain>`). The owner app (`<domain>`, with its landing page at
    `/`) and the console (`console.<domain>`) run on Cloudflare Workers, deployed from their own repositories.
    - Set `CLIENT_URL` in the env file to both apps' origins (`https://pointregister.com,https://console.pointregister.com`).
      A missing origin shows in the browser as a CORS error.
@@ -167,7 +167,9 @@ The API names may sit behind Cloudflare's proxy (the orange cloud) for its DDoS 
   HTTP to HTTPS, so Flexible loops.
 - **Names one level deep.** Cloudflare's free certificate covers `<domain>` and `*.<domain>`: `api.<domain>` and
   `api-staging.<domain>` work through the proxy, `api.staging.<domain>` fails the TLS handshake at Cloudflare (it needs
-  Advanced Certificate Manager, or DNS only).
+  Advanced Certificate Manager, or DNS only). Renaming an instance: run setup-server.sh again with the new
+  `API_DOMAIN` (it rewrites the instance's sites and gets the new certificate), then remove the old name's certificate
+  (`sudo certbot delete --cert-name <old name>`) before its DNS record goes, or its renewals fail.
 - **The client's address.** `snippets/asset-cloudflare.conf` (included in the asset sites) takes `CF-Connecting-IP` as
   the address when the connection comes from Cloudflare's ranges, so Nginx's flood guard and the API's limits, sessions
   and audit log see the person. Its list of ranges is from https://www.cloudflare.com/ips/: compare it now and then;

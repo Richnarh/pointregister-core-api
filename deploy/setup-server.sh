@@ -17,14 +17,14 @@
 #
 #   sudo INSTANCE=production API_DOMAIN=api.pointregister.com CERT_EMAIL=ops@pointregister.com \
 #        DEPLOY_USER=deploy DB_HOST=95.111.245.241 ./setup-server.sh
-#   sudo INSTANCE=staging API_DOMAIN=api.staging.pointregister.com CERT_EMAIL=ops@pointregister.com \
+#   sudo INSTANCE=staging API_DOMAIN=api-staging.pointregister.com CERT_EMAIL=ops@pointregister.com \
 #        DEPLOY_USER=deploy-staging DB_HOST=95.111.245.241 ./setup-server.sh
 #
 # Serving the web app from this server as well (self-hosting; production only): add
 #   APP_DOMAIN=pointregister.com STORAGE_ORIGINS="https://ik.imagekit.io https://upload.imagekit.io"
 #
 #   INSTANCE                production (the default) or staging
-#   API_DOMAIN              the instance's API name: api.pointregister.com, api.staging.pointregister.com
+#   API_DOMAIN              the instance's API name: api.pointregister.com, api-staging.pointregister.com
 #   APP_DOMAIN              optional, production only: the web app's name (with its landing page), when this server
 #                           serves it. Left
 #                           out, no web app site, certificate or release folder is set up, and one set up before is
