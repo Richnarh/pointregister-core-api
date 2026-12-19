@@ -1,0 +1,22 @@
+# /etc/nginx/sites-available/@API_DOMAIN@, written by setup-server.sh: the instance's API, one file per name
+# (api.pointregister.com for production on 127.0.0.1:8081, api-staging.pointregister.com for staging on 8082). This
+# port-80 block comes first; the HTTPS block (asset-api.conf.template) follows once the certificate exists. A re-run
+# rewrites this file only: the other instance's file and other sites on the server are left as they are.
+# Port 80: Let's Encrypt's challenges, and a redirect to HTTPS for everything else.
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name @API_DOMAIN@;
+    # not Ubuntu's "combined" format: no client address, no query string (an http:// link with a token)
+    access_log /var/log/nginx/@SERVICE@.http.access.log asset;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/letsencrypt;
+        default_type text/plain;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}

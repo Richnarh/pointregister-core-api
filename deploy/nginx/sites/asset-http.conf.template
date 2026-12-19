@@ -1,12 +1,12 @@
-# /etc/nginx/sites-available/asset-http.conf (production) or asset-http-staging.conf: the instance's names on port 80
-# (setup-server.sh fills in @APP_DOMAIN@, @API_DOMAIN@ and @WWW_DOMAIN@; the app's and the www name are empty when
-# this server does not serve the web app). Other names are closed by asset-default.conf.
+# /etc/nginx/sites-available/asset-http.conf: the web app's names on port 80, installed only when this server serves
+# the web app (production with APP_DOMAIN; setup-server.sh fills in @APP_DOMAIN@ and @WWW_DOMAIN@). The API's port 80
+# is in its own file, /etc/nginx/sites-available/<api name>. Other names are closed by asset-default.conf.
 # Port 80: Let's Encrypt's challenges, and a redirect to HTTPS for everything else.
 
 server {
     listen 80;
     listen [::]:80;
-    server_name @APP_DOMAIN@ @API_DOMAIN@ @WWW_DOMAIN@;
+    server_name @APP_DOMAIN@ @WWW_DOMAIN@;
     # not Ubuntu's "combined" format: no client address, no query string (an http:// link with a token)
     access_log /var/log/nginx/asset-http.access.log asset;
 

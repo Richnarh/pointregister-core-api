@@ -1,5 +1,6 @@
-# /etc/nginx/sites-available/@SERVICE@.conf (setup-server.sh fills in @API_DOMAIN@, @SERVICE@ and @UPSTREAM@).
-# api.<domain> (production, 127.0.0.1:8081) or api-staging.<domain> (staging, 127.0.0.1:8082): the API.
+# The HTTPS half of /etc/nginx/sites-available/@API_DOMAIN@ (setup-server.sh writes it after asset-api-http.conf.template
+# and fills in @API_DOMAIN@, @SERVICE@ and @UPSTREAM@). api.<domain> (production, 127.0.0.1:8081) or
+# api-staging.<domain> (staging, 127.0.0.1:8082): the API.
 
 server {
     # "listen ... http2": Ubuntu 24.04 has Nginx 1.24 (the "http2 on;" directive came in 1.25.1)
@@ -25,7 +26,7 @@ server {
     include snippets/asset-api-locations.conf;
 
     # certificate renewals behind Cloudflare with "Always Use HTTPS": the edge sends Let's Encrypt's port-80 check
-    # here (asset-http.conf serves it on port 80)
+    # here (the port-80 block of this file serves it on port 80)
     location ^~ /.well-known/acme-challenge/ {
         root /var/www/letsencrypt;
         default_type text/plain;

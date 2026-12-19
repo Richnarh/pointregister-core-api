@@ -96,6 +96,51 @@ fi
 
 step() { echo; echo "== $*"; }
 
+# The API's site is one file named after its domain: /etc/nginx/sites-available/api.pointregister.com (production) or
+# api-staging.pointregister.com (staging), linked under the same name in sites-enabled. A re-run rewrites that file
+# only; a hand-made file of the same name is kept in BACKUP first.
+API_SITE="/etc/nginx/sites-available/${API_DOMAIN}"
+BACKUP="/root/nginx-old-$(date +%F)"
+keep_copy() {
+    install -d -m 0700 "${BACKUP}"
+    cp -p "$1" "${BACKUP}/$2"
+    echo "kept a copy of $1 in ${BACKUP}/$2"
+}
+# Switches off every other enabled site that names $1 (nginx would otherwise warn and serve only one of them)
+free_name() {
+    local pattern="server_name[^;]*[[:space:]]${1//./\\.}([[:space:];]|$)" f
+    for f in /etc/nginx/sites-enabled/*; do
+        [[ -e "${f}" || -L "${f}" ]] || continue
+        [[ "$(basename "${f}")" == "$1" ]] && continue
+        grep -qE "${pattern}" "${f}" 2>/dev/null || continue
+        if [[ -L "${f}" ]]; then
+            rm -f "${f}"
+            echo "switched off ${f}: ${1} is served by ${API_SITE}"
+        else
+            keep_copy "${f}" "$(basename "${f}").sites-enabled"
+            rm -f "${f}"
+        fi
+    done
+}
+# Port 80 always; HTTPS once the certificate exists
+write_api_site() {
+    if [[ -f "${API_SITE}" ]] && ! grep -q "written by setup-server.sh" "${API_SITE}"; then
+        keep_copy "${API_SITE}" "${API_DOMAIN}.sites-available"
+    fi
+    if [[ -f "/etc/nginx/sites-enabled/${API_DOMAIN}" && ! -L "/etc/nginx/sites-enabled/${API_DOMAIN}" ]]; then
+        keep_copy "/etc/nginx/sites-enabled/${API_DOMAIN}" "${API_DOMAIN}.sites-enabled"
+    fi
+    {
+        render "${HERE}/nginx/sites/asset-api-http.conf.template"
+        if [[ -f "/etc/letsencrypt/live/${API_DOMAIN}/fullchain.pem" ]]; then
+            echo
+            render "${HERE}/nginx/sites/asset-api.conf.template"
+        fi
+    } > "${API_SITE}.new"
+    mv "${API_SITE}.new" "${API_SITE}"
+    ln -sfn "${API_SITE}" "/etc/nginx/sites-enabled/${API_DOMAIN}"
+}
+
 # Fills @NAME@ placeholders; the values were checked above, so they hold no sed metacharacters
 render() {
     sed -e "s|@APP_DOMAIN@|${APP_DOMAIN}|g" \
@@ -191,20 +236,17 @@ for f in asset-tls asset-headers asset-proxy asset-api-locations asset-cloudflar
     install -m 0644 "${HERE}/nginx/snippets/${f}.conf" "/etc/nginx/snippets/${f}.conf"
 done
 rm -f /etc/nginx/sites-enabled/default
-# production's API site from an older set-up (checked at the top) carries its own default_server block: rewritten
-# now, so the API stays served while certbot runs (its certificate exists already); without one, switched off until
-# the HTTPS step below. asset-http.conf is rewritten just after.
-if [[ "${OLD_LAYOUT}" == "yes" ]] && grep -q default_server /etc/nginx/sites-enabled/asset-api.conf 2>/dev/null; then
-    if [[ -f "/etc/letsencrypt/live/${API_DOMAIN}/fullchain.pem" ]]; then
-        render "${HERE}/nginx/sites/asset-api.conf.template" > "/etc/nginx/sites-available/${SERVICE}.conf"
-    else
-        rm -f /etc/nginx/sites-enabled/asset-api.conf
-    fi
-fi
+# The API's own name is served by one file only: whatever else in sites-enabled names it (asset-api.conf and
+# asset-http.conf of an older set-up, a hand-made site) is switched off, a hand-made file kept in ${BACKUP}
+free_name "${API_DOMAIN}"
+# certificate there already (a re-run): written with its HTTPS block now, so the API stays served while certbot runs
+write_api_site
 install -m 0644 "${HERE}/nginx/sites/asset-default.conf" /etc/nginx/sites-available/asset-default.conf
 ln -sfn /etc/nginx/sites-available/asset-default.conf /etc/nginx/sites-enabled/asset-default.conf
-render "${HERE}/nginx/sites/asset-http.conf.template" > "/etc/nginx/sites-available/asset-http${SUFFIX}.conf"
-ln -sfn "/etc/nginx/sites-available/asset-http${SUFFIX}.conf" "/etc/nginx/sites-enabled/asset-http${SUFFIX}.conf"
+if [[ -n "${APP_DOMAIN}" ]]; then
+    render "${HERE}/nginx/sites/asset-http.conf.template" > /etc/nginx/sites-available/asset-http.conf
+    ln -sfn /etc/nginx/sites-available/asset-http.conf /etc/nginx/sites-enabled/asset-http.conf
+fi
 nginx -t
 systemctl reload nginx || systemctl start nginx
 
@@ -228,8 +270,7 @@ for name in ${APP_DOMAIN} "${API_DOMAIN}"; do
 done
 
 step "Nginx, HTTPS sites"
-render "${HERE}/nginx/sites/asset-api.conf.template" > "/etc/nginx/sites-available/${SERVICE}.conf"
-ln -sfn "/etc/nginx/sites-available/${SERVICE}.conf" "/etc/nginx/sites-enabled/${SERVICE}.conf"
+write_api_site
 sites=()
 if [[ -n "${APP_DOMAIN}" ]]; then
     sites+=(asset-app)
