@@ -167,8 +167,9 @@ public class PlatformPricingService {
 
     /** Runs work in the organisation, as the system with it bound. 404 {@code ORGANISATION_NOT_FOUND}. */
     <T> T inOrganisation(UUID org, Function<UUID, T> work) {
-        Integer n = db.inTransaction(jdbc -> jdbc.queryForObject("SELECT count(*) FROM organisation WHERE id = ? AND deleted_at IS NULL",
-                Integer.class, org));
+        // asset_platform reads only some of organisation's columns (V7, V14), not deleted_at: like the console's other
+        // organisation lookups, this checks the id alone
+        Integer n = db.inTransaction(jdbc -> jdbc.queryForObject("SELECT count(*) FROM organisation WHERE id = ?", Integer.class, org));
         if (n == null || n == 0) throw new ApiError(HttpStatus.NOT_FOUND, "Organisation not found", "ORGANISATION_NOT_FOUND");
         return SystemContext.run(() -> tx.execute(s -> {
             TenantSession.bind(cs.getEm(), org, null);

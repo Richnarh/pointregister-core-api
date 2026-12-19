@@ -121,7 +121,7 @@ class PublicSectorFlowTest extends FlowTestSupport {
     void aBoardOfSurveyFromConveningToApproval() {
         JsonNode s = ok(api.post("/public-sector/board-surveys", owner.token(), map("title", "Annual board of survey 2026", "branchId", head,
                 "chair", "Hon. Kwame Asare (Coordinating Director)", "members", List.of("Esi Boateng (Finance)", "Yaw Mensah (Works)"),
-                "allAssets", true))).data();
+                "technicalMember", "Yaw Mensah (Works)", "allAssets", true))).data();
         survey = s.path("survey").path("id").asString();
         assertThat(s.path("survey").path("number").asString()).matches("BOS-\\d{4}-00001");
         assertThat(s.path("items").size()).isEqualTo(5);

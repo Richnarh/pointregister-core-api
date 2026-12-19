@@ -190,6 +190,11 @@ class RegisterFlowTest extends FlowTestSupport {
             resolutions.add(r);
         }
         if (!resolutions.isEmpty()) ok(api.post("/stocktakes/" + id + "/reconcile", manager.token(), Map.of("lines", resolutions)));
+        // the unknown code is settled before the count closes: left off the register, with a reason
+        assertThat(api.post("/stocktakes/" + id + "/close", manager.token(), Map.of("version", version("/stocktakes/" + id, manager))).error())
+                .isEqualTo("STOCKTAKE_UNRECONCILED");
+        ok(api.post("/stocktakes/" + id + "/unknown-codes", manager.token(), Map.of("code", "NOT-OURS-1",
+                "note", "A contractor's tool, not ours")));
         JsonNode closed = ok(api.post("/stocktakes/" + id + "/close", manager.token(), Map.of("version", version("/stocktakes/" + id, manager))))
                 .data();
         assertThat(closed.path("status").asString()).isEqualTo("CLOSED");

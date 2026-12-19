@@ -284,8 +284,11 @@ class DemoBilling {
                     .param("org", d.org).update();
             return null;
         });
-        // a coupon entered during the trial: taken off the first invoice when the trial ends
-        d.as("owner", () -> subscriptions.applyCoupon(d.org, new SubscriptionService.CouponIn("WELCOME20")));
+        // a coupon entered during the trial: taken off the first invoice when the trial ends. The trial has no invoice
+        // yet, so the next start comes here again: the coupon is entered once (a second time answers COUPON_INVALID)
+        if (!orgs.has(d, "coupon_redemption")) {
+            d.as("owner", () -> subscriptions.applyCoupon(d.org, new SubscriptionService.CouponIn("WELCOME20")));
+        }
     }
 
     /** The subscription and its lines (made by enabling a sector; the job's first run makes them for an older organisation). */

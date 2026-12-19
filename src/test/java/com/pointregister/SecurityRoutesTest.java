@@ -113,6 +113,8 @@ class SecurityRoutesTest {
             "/billing/paystack/webhook",
             // the public price list, and the landing page's wording (global, no organisation data)
             "/prices", "/sector-features", "/landing-texts",
+            // the landing page's Enterprise enquiry form (rate limited per address, a honeypot and a minimum time)
+            "/enquiries",
             // the developer docs through a share link (the token is checked; the docs only, no organisation data)
             "/developer/shared/*", "/developer/shared/*/openapi.json",
             // the legal documents (terms, privacy, cookies, dpa), every published version and its PDF
