@@ -221,7 +221,11 @@ printf '#!/bin/sh\n# reload Nginx after certbot renews a certificate\nsystemctl 
     > /etc/letsencrypt/renewal-hooks/deploy/reload-nginx
 chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/reload-nginx
 systemctl enable --now certbot.timer
-certbot renew --dry-run
+# a renewal test of this instance's certificates only: another site's on the server (or an old name whose DNS record
+# is gone) does not stop the set-up
+for name in ${APP_DOMAIN} "${API_DOMAIN}"; do
+    certbot renew --dry-run --cert-name "${name}"
+done
 
 step "Nginx, HTTPS sites"
 render "${HERE}/nginx/sites/asset-api.conf.template" > "/etc/nginx/sites-available/${SERVICE}.conf"
