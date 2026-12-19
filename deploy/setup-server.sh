@@ -83,23 +83,13 @@ done
 for origin in ${STORAGE_ORIGINS}; do
     [[ "${origin}" =~ ^https://[A-Za-z0-9.*-]+(:[0-9]+)?$ ]] || { echo "not an https origin: ${origin}" >&2; exit 1; }
 done
-# A server set up before instances existed has production's sites with their own default_server blocks (now in
-# asset-default.conf). The production run rewrites them; a staging run first would leave Nginx unable to reload.
-OLD_LAYOUT=no
-for f in /etc/nginx/sites-enabled/asset-api.conf /etc/nginx/sites-enabled/asset-http.conf; do
-    if [[ -f "${f}" ]] && grep -q default_server "${f}"; then OLD_LAYOUT=yes; fi
-done
-if [[ "${OLD_LAYOUT}" == "yes" && "${INSTANCE}" != "production" ]]; then
-    echo "This server's Nginx sites are from an older set-up: run this script with INSTANCE=production first" >&2
-    exit 1
-fi
 
 step() { echo; echo "== $*"; }
 
-# The API's site is one file named after its domain: /etc/nginx/sites-available/api.pointregister.com (production) or
-# api-staging.pointregister.com (staging), linked under the same name in sites-enabled. A re-run rewrites that file
-# only; a hand-made file of the same name is kept in BACKUP first.
-API_SITE="/etc/nginx/sites-available/${API_DOMAIN}"
+# Each site is one file named after its domain: /etc/nginx/sites-available/api.pointregister.com (production) or
+# api-staging.pointregister.com (staging), and the web app's name when this server serves it, linked under the same
+# name in sites-enabled. A run rewrites its own instance's files only; a hand-made file of the same name is kept in
+# BACKUP first.
 BACKUP="/root/nginx-old-$(date +%F)"
 keep_copy() {
     install -d -m 0700 "${BACKUP}"
@@ -115,30 +105,38 @@ free_name() {
         grep -qE "${pattern}" "${f}" 2>/dev/null || continue
         if [[ -L "${f}" ]]; then
             rm -f "${f}"
-            echo "switched off ${f}: ${1} is served by ${API_SITE}"
+            echo "switched off ${f}: ${1} is served by /etc/nginx/sites-available/${1}"
         else
             keep_copy "${f}" "$(basename "${f}").sites-enabled"
             rm -f "${f}"
         fi
     done
 }
-# Port 80 always; HTTPS once the certificate exists
-write_api_site() {
-    if [[ -f "${API_SITE}" ]] && ! grep -q "written by setup-server.sh" "${API_SITE}"; then
-        keep_copy "${API_SITE}" "${API_DOMAIN}.sites-available"
+# write_site <name> <port-80 template> <HTTPS template>...: /etc/nginx/sites-available/<name>, linked under the same
+# name; port 80 always, the HTTPS blocks once <name>'s certificate exists
+write_site() {
+    local name="$1" http="$2" file="/etc/nginx/sites-available/$1" t
+    shift 2
+    if [[ -f "${file}" ]] && ! grep -q "written by setup-server.sh" "${file}"; then
+        keep_copy "${file}" "${name}.sites-available"
     fi
-    if [[ -f "/etc/nginx/sites-enabled/${API_DOMAIN}" && ! -L "/etc/nginx/sites-enabled/${API_DOMAIN}" ]]; then
-        keep_copy "/etc/nginx/sites-enabled/${API_DOMAIN}" "${API_DOMAIN}.sites-enabled"
+    if [[ -f "/etc/nginx/sites-enabled/${name}" && ! -L "/etc/nginx/sites-enabled/${name}" ]]; then
+        keep_copy "/etc/nginx/sites-enabled/${name}" "${name}.sites-enabled"
     fi
     {
-        render "${HERE}/nginx/sites/asset-api-http.conf.template"
-        if [[ -f "/etc/letsencrypt/live/${API_DOMAIN}/fullchain.pem" ]]; then
-            echo
-            render "${HERE}/nginx/sites/asset-api.conf.template"
+        render "${HERE}/nginx/sites/${http}.conf.template"
+        if [[ -f "/etc/letsencrypt/live/${name}/fullchain.pem" ]]; then
+            for t in "$@"; do echo; render "${HERE}/nginx/sites/${t}.conf.template"; done
         fi
-    } > "${API_SITE}.new"
-    mv "${API_SITE}.new" "${API_SITE}"
-    ln -sfn "${API_SITE}" "/etc/nginx/sites-enabled/${API_DOMAIN}"
+    } > "${file}.new"
+    mv "${file}.new" "${file}"
+    ln -sfn "${file}" "/etc/nginx/sites-enabled/${name}"
+}
+write_api_site() { write_site "${API_DOMAIN}" asset-api-http asset-api; }
+# the web app (APP_DOMAIN, production only), its www redirect in the same file: www is on the app's certificate
+write_app_site() {
+    if [[ -n "${WWW_DOMAIN}" ]]; then write_site "${APP_DOMAIN}" asset-app-http asset-app asset-www
+    else write_site "${APP_DOMAIN}" asset-app-http asset-app; fi
 }
 
 # Fills @NAME@ placeholders; the values were checked above, so they hold no sed metacharacters
@@ -236,17 +234,25 @@ for f in asset-tls asset-headers asset-proxy asset-api-locations asset-cloudflar
     install -m 0644 "${HERE}/nginx/snippets/${f}.conf" "/etc/nginx/snippets/${f}.conf"
 done
 rm -f /etc/nginx/sites-enabled/default
-# The API's own name is served by one file only: whatever else in sites-enabled names it (asset-api.conf and
-# asset-http.conf of an older set-up, a hand-made site) is switched off, a hand-made file kept in ${BACKUP}
-free_name "${API_DOMAIN}"
-# certificate there already (a re-run): written with its HTTPS block now, so the API stays served while certbot runs
-write_api_site
-install -m 0644 "${HERE}/nginx/sites/asset-default.conf" /etc/nginx/sites-available/asset-default.conf
-ln -sfn /etc/nginx/sites-available/asset-default.conf /etc/nginx/sites-enabled/asset-default.conf
-if [[ -n "${APP_DOMAIN}" ]]; then
-    render "${HERE}/nginx/sites/asset-http.conf.template" > /etc/nginx/sites-available/asset-http.conf
-    ln -sfn /etc/nginx/sites-available/asset-http.conf /etc/nginx/sites-enabled/asset-http.conf
+# Sites of the older layouts, gone (each run removes its own instance's): asset-default.conf's default_server blocks
+# clash with another app's on this server, and the asset-api / asset-http files are now one file per domain
+if [[ "${INSTANCE}" == "production" ]]; then
+    old_sites=(asset-default.conf asset-api.conf asset-http.conf asset-app.conf asset-www.conf)
+else
+    old_sites=(asset-api-staging.conf asset-http-staging.conf)
 fi
+for f in "${old_sites[@]}"; do
+    if [[ -e "/etc/nginx/sites-enabled/${f}" || -L "/etc/nginx/sites-enabled/${f}" || -e "/etc/nginx/sites-available/${f}" ]]; then
+        rm -f "/etc/nginx/sites-enabled/${f}" "/etc/nginx/sites-available/${f}"
+        echo "removed the old site ${f}"
+    fi
+done
+# Each name is served by one file only: whatever else in sites-enabled names it (a hand-made site) is switched off,
+# a hand-made file kept in ${BACKUP}
+for name in "${API_DOMAIN}" ${APP_DOMAIN} ${WWW_DOMAIN}; do free_name "${name}"; done
+# certificate there already (a re-run): written with its HTTPS block now, so the site stays served while certbot runs
+write_api_site
+[[ -z "${APP_DOMAIN}" ]] || write_app_site
 nginx -t
 systemctl reload nginx || systemctl start nginx
 
@@ -271,23 +277,7 @@ done
 
 step "Nginx, HTTPS sites"
 write_api_site
-sites=()
-if [[ -n "${APP_DOMAIN}" ]]; then
-    sites+=(asset-app)
-elif [[ "${INSTANCE}" == "production" ]]; then
-    # the web app is served elsewhere (Cloudflare Workers): a site enabled by an earlier run is switched off
-    rm -f /etc/nginx/sites-enabled/asset-app.conf
-fi
-for site in "${sites[@]}"; do
-    render "${HERE}/nginx/sites/${site}.conf.template" > "/etc/nginx/sites-available/${site}.conf"
-    ln -sfn "/etc/nginx/sites-available/${site}.conf" "/etc/nginx/sites-enabled/${site}.conf"
-done
-if [[ -n "${WWW_DOMAIN}" ]]; then
-    render "${HERE}/nginx/sites/asset-www.conf.template" > /etc/nginx/sites-available/asset-www.conf
-    ln -sfn /etc/nginx/sites-available/asset-www.conf /etc/nginx/sites-enabled/asset-www.conf
-elif [[ "${INSTANCE}" == "production" ]]; then
-    rm -f /etc/nginx/sites-enabled/asset-www.conf
-fi
+[[ -z "${APP_DOMAIN}" ]] || write_app_site
 nginx -t
 systemctl reload nginx
 

@@ -1,4 +1,4 @@
-# /etc/nginx/sites-available/asset-app.conf (setup-server.sh fills in @APP_DOMAIN@, @API_ORIGIN@ and
+# The HTTPS part of /etc/nginx/sites-available/@APP_DOMAIN@ (setup-server.sh fills in @APP_DOMAIN@, @API_ORIGIN@ and
 # @STORAGE_ORIGINS@). <domain> (pointregister.com): the Angular build, with /api/v1 proxied to the API (the build calls
 # the API at '/api/v1', so the web app needs no CORS and the refresh cookie stays first-party). The public landing page
 # is the app's own prerendered "/" (index.html); every other route boots the app from index.csr.html.

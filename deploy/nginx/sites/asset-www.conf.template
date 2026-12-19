@@ -1,5 +1,5 @@
-# /etc/nginx/sites-available/asset-www.conf (setup-server.sh fills in @APP_DOMAIN@ and @WWW_DOMAIN@; installed only
-# when WWW_DOMAIN is set). www.<domain> answers with a permanent redirect to <domain>, path and query kept. Its name is
+# The www part of /etc/nginx/sites-available/@APP_DOMAIN@ (setup-server.sh fills in @APP_DOMAIN@ and @WWW_DOMAIN@;
+# written only when WWW_DOMAIN is set). www.<domain> answers with a permanent redirect to <domain>, path and query kept. Its name is
 # on <domain>'s certificate.
 
 server {
@@ -12,7 +12,7 @@ server {
     include snippets/asset-tls.conf;
     include snippets/asset-headers.conf;
 
-    access_log /var/log/nginx/asset-http.access.log asset;
+    access_log /var/log/nginx/asset-app.http.access.log asset;
 
     location / {
         return 301 https://@APP_DOMAIN@$request_uri;

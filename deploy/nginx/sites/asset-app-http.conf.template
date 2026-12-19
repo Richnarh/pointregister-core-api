@@ -1,6 +1,6 @@
-# /etc/nginx/sites-available/asset-http.conf: the web app's names on port 80, installed only when this server serves
-# the web app (production with APP_DOMAIN; setup-server.sh fills in @APP_DOMAIN@ and @WWW_DOMAIN@). The API's port 80
-# is in its own file, /etc/nginx/sites-available/<api name>. Other names are closed by asset-default.conf.
+# /etc/nginx/sites-available/@APP_DOMAIN@, written by setup-server.sh only when this server serves the web app
+# (production with APP_DOMAIN): this port-80 block for the app's and the www name, then (once the certificate exists)
+# asset-app.conf.template and asset-www.conf.template. The API's site is its own file, named after the API's domain.
 # Port 80: Let's Encrypt's challenges, and a redirect to HTTPS for everything else.
 
 server {
@@ -8,7 +8,7 @@ server {
     listen [::]:80;
     server_name @APP_DOMAIN@ @WWW_DOMAIN@;
     # not Ubuntu's "combined" format: no client address, no query string (an http:// link with a token)
-    access_log /var/log/nginx/asset-http.access.log asset;
+    access_log /var/log/nginx/asset-app.http.access.log asset;
 
     location ^~ /.well-known/acme-challenge/ {
         root /var/www/letsencrypt;

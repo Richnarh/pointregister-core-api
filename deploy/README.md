@@ -38,14 +38,13 @@ internet ──443──> Nginx ─── api.<domain>  /api/v1/* proxied to the
 | `env.example` | `/etc/asset-api/env` or `/etc/asset-api-staging/env` (fill in; root, mode 600) |
 | `nginx/conf.d/asset-common.conf` | `/etc/nginx/conf.d/` |
 | `nginx/snippets/*.conf` | `/etc/nginx/snippets/` |
-| `nginx/sites/asset-api-http.conf.template` + `asset-api.conf.template` | one file per API, named after its domain: `/etc/nginx/sites-available/api.pointregister.com` (production) or `api-staging.pointregister.com` (staging), linked under the same name in `sites-enabled/`. A re-run rewrites only that instance's file; any other enabled site naming the same domain is switched off (a hand-made file kept in `/root/nginx-old-<date>/`) |
-| `nginx/sites/asset-http`, `asset-app`, `asset-www` templates | `/etc/nginx/sites-available/` (names filled in), only when this server serves the web app (`APP_DOMAIN`) |
+| `nginx/sites/asset-api-http.conf.template` + `asset-api.conf.template` | one file per API, named after its domain: `/etc/nginx/sites-available/api.pointregister.com` (production) or `api-staging.pointregister.com` (staging), linked under the same name in `sites-enabled/`. A run rewrites only its own instance's file and removes that instance's sites of the older layout (`asset-api.conf`, `asset-http.conf`, `asset-default.conf`, … for production; `asset-api-staging.conf`, `asset-http-staging.conf` for staging); any other enabled site naming the same domain is switched off (a hand-made file kept in `/root/nginx-old-<date>/`) |
+| `nginx/sites/asset-app-http`, `asset-app`, `asset-www` templates | one file named after the web app's domain (`/etc/nginx/sites-available/pointregister.com`), only when this server serves the web app (`APP_DOMAIN`) |
 | `journald/asset.conf` | `/etc/systemd/journald.conf.d/` |
 | `backup/asset-db-backup.{service,timer}` | `/etc/systemd/system/` |
 | `backup/asset-db-backup.sh`, `asset-db-restore-test.sh` | `/usr/local/lib/asset-backup/` (root's) |
 | `backup/backup.env.example` | `/etc/asset-api/backup.env` (fill in; root, mode 600) |
 | `sudoers/asset-deploy` | `/etc/sudoers.d/asset-deploy` or `asset-deploy-staging` |
-| `nginx/sites/asset-default.conf` | `/etc/nginx/sites-available/` (closes names no site serves) |
 
 ## Setting up a server
 
